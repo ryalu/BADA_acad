@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { BookOpen, RefreshCw, Search } from "lucide-react";
+import { BookOpen, Layers, RefreshCw, Search } from "lucide-react";
 import type { Book, StudentUser } from "../../types";
 import { ALL_BADA_LEVELS } from "../../utils/bookHelpers";
 import { getBookLevelRank } from "./worksheetThemes";
@@ -8,6 +8,7 @@ import {
   type WorksheetNameMode,
   type WorksheetPrintMode
 } from "./worksheetPrinter";
+import { TeacherVocabWorksheetStudio } from "./TeacherVocabWorksheetStudio";
 
 interface TeacherWorksheetsTabProps {
   users: StudentUser[];
@@ -26,6 +27,7 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
   onSelectStudent,
   onDataUpdated
 }) => {
+  const [activeSection, setActiveSection] = useState<"books" | "vocab">("books");
   const [bookLevelFilter, setBookLevelFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [nameMode, setNameMode] = useState<WorksheetNameMode>("none");
@@ -123,7 +125,7 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
         <div>
           <h2 className="text-2xl font-bold text-slate-900">오프라인 학습지 관리</h2>
           <p className="text-sm text-slate-600 mt-1">
-            주차별 1~5일차 활동지 또는 표지·원서 본문·4주 워크시트가 합쳐진 한 달 활동책을 PDF로 인쇄할 수 있습니다.
+            원서 4주 활동책 또는 BADA 바다 영단어 활동지(8종) · 테스트지를 PDF로 인쇄할 수 있습니다.
           </p>
         </div>
 
@@ -167,6 +169,44 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
           )}
         </div>
       </div>
+
+      {/* Top Sub-tab Switcher: Storybook vs Vocabulary */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setActiveSection("books")}
+          className={`px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 transition ${
+            activeSection === "books"
+              ? "btn-slate-glass"
+              : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
+          }`}
+        >
+          <BookOpen className="w-3.5 h-3.5" />
+          원서 학습지 · 활동책
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSection("vocab")}
+          className={`px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 transition ${
+            activeSection === "vocab"
+              ? "btn-slate-glass"
+              : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5" />
+          영단어 활동지 · 테스트지
+        </button>
+      </div>
+
+      {activeSection === "vocab" ? (
+        <TeacherVocabWorksheetStudio
+          users={users}
+          currentUser={currentUser}
+          nameMode={nameMode}
+          onSelectStudent={onSelectStudent}
+        />
+      ) : (
+        <>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5">
@@ -309,6 +349,8 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
           </tbody>
         </table>
       </div>
+        </>
+      )}
     </div>
   );
 };
