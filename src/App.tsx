@@ -483,6 +483,9 @@ export default function App() {
             phonicsCurriculum={phonicsCurriculum}
             initialSubview={currSubview}
             onBackHome={() => navigate("/student")}
+            onUserUpdated={(updatedUser) => {
+              setUsers((prev) => prev.map((u) => (u.id === updatedUser.id ? updatedUser : u)));
+            }}
             onCompleteAgeTrack={handleCompleteAgeTrack}
           />
         )}

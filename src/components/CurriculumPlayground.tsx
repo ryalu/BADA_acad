@@ -7,7 +7,7 @@ import {
 } from "../data/phonicsCurriculum";
 import { PhonicsShellStudio } from "./curriculum/PhonicsShellStudio";
 import { ClassCardStudio } from "./curriculum/ClassCardStudio";
-import { AgeTrackStudio } from "./curriculum/AgeTrackStudio";
+import { GrammarStudio } from "./grammar/GrammarStudio";
 
 interface CurriculumPlaygroundProps {
   user: StudentUser;
@@ -15,6 +15,7 @@ interface CurriculumPlaygroundProps {
   phonicsCurriculum?: PhonicsCurriculumTier[];
   initialSubview?: "hub" | "phonics" | "classcard" | "upper";
   onBackHome: () => void;
+  onUserUpdated?: (user: StudentUser) => void;
   onCompleteAgeTrack?: () => Promise<void> | void;
 }
 
@@ -24,6 +25,7 @@ export const CurriculumPlayground: React.FC<CurriculumPlaygroundProps> = ({
   phonicsCurriculum,
   initialSubview = "hub",
   onBackHome,
+  onUserUpdated,
   onCompleteAgeTrack
 }) => {
   const phonicsModule = useMemo(
@@ -140,14 +142,11 @@ export const CurriculumPlayground: React.FC<CurriculumPlaygroundProps> = ({
 
             <div className="border border-slate-200 rounded-2xl p-6 flex flex-col justify-between gap-4 bg-slate-50/50">
               <div className="space-y-2">
-                <span className="inline-block text-xs font-bold px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">
-                  7세 · 8세 · 9세 연령별 맞춤
-                </span>
                 <h3 className="text-lg font-bold text-slate-900">
-                  연령별 유창성 · 문장 훈련
+                  문장·문법 탐험
                 </h3>
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  7세 알파벳·쉐도잉, 8세 파닉스·단어 인지, 9세 품사·1~3형식 문장 말하기를 연습합니다.
+                  내 단계에 맞는 문장 놀이와 원서 문장 살펴보기를 바로 시작합니다.
                 </p>
               </div>
               <button
@@ -155,7 +154,7 @@ export const CurriculumPlayground: React.FC<CurriculumPlaygroundProps> = ({
                 onClick={() => setSubview("upper")}
                 className="w-full py-2.5 px-4 rounded-xl btn-water-glass text-sm font-bold inline-flex items-center justify-center gap-1.5"
               >
-                맞춤 훈련 열기
+                문장·문법 탐험 열기
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -179,7 +178,13 @@ export const CurriculumPlayground: React.FC<CurriculumPlaygroundProps> = ({
       )}
 
       {subview === "upper" && (
-        <AgeTrackStudio studentAge={user.age || 8} onCompleteToday={onCompleteAgeTrack} />
+        <GrammarStudio
+          user={user}
+          book={book}
+          onUserUpdated={onUserUpdated}
+          onCompleteToday={onCompleteAgeTrack}
+          onBackHome={onBackHome}
+        />
       )}
     </div>
   );

@@ -309,6 +309,21 @@ function initSqliteDatabase() {
 
     CREATE INDEX IF NOT EXISTS idx_seasonal_songs_track ON seasonal_songs(is_active, track, updated_at DESC);
     CREATE INDEX IF NOT EXISTS idx_student_song_progress_user ON student_song_progress(user_id, song_id);
+
+    CREATE TABLE IF NOT EXISTS student_grammar_progress (
+      user_id TEXT PRIMARY KEY,
+      current_stage INTEGER NOT NULL DEFAULT 1,
+      current_unit_id TEXT NOT NULL DEFAULT 's1_u1',
+      completed_units_json TEXT NOT NULL DEFAULT '[]',
+      warmup_done_date TEXT,
+      lesson_done_date TEXT,
+      weak_tags_json TEXT NOT NULL DEFAULT '{}',
+      weak_streaks_json TEXT NOT NULL DEFAULT '{}',
+      unit_mastery_json TEXT NOT NULL DEFAULT '{}',
+      stage_boss_json TEXT NOT NULL DEFAULT '{}',
+      total_stars INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   const upsertPhonicsStmt = sqliteDb.prepare(`
@@ -345,11 +360,15 @@ function initSqliteDatabase() {
     "ALTER TABLE vocab_chunks ADD COLUMN speaking_questions_json TEXT DEFAULT '[]'",
     "ALTER TABLE vocab_chunks ADD COLUMN page_illustrations_json TEXT DEFAULT '[]'",
     "ALTER TABLE vocab_chunks ADD COLUMN worksheets_json TEXT DEFAULT '{}'",
+    "ALTER TABLE vocab_chunks ADD COLUMN grammar_json TEXT DEFAULT '{}'",
     "ALTER TABLE vocab_bank ADD COLUMN image_url TEXT",
     "ALTER TABLE vocab_bank ADD COLUMN is_abstract INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE student_vocab_progress ADD COLUMN s1_quiz_mode TEXT NOT NULL DEFAULT 'meaning'",
     "ALTER TABLE student_vocab_progress ADD COLUMN pronunciation_done_date TEXT",
-    "ALTER TABLE student_vocab_progress ADD COLUMN pronunciation_cycle_json TEXT NOT NULL DEFAULT '{}'"
+    "ALTER TABLE student_vocab_progress ADD COLUMN pronunciation_cycle_json TEXT NOT NULL DEFAULT '{}'",
+    "ALTER TABLE student_grammar_progress ADD COLUMN weak_streaks_json TEXT NOT NULL DEFAULT '{}'",
+    "ALTER TABLE student_grammar_progress ADD COLUMN unit_mastery_json TEXT NOT NULL DEFAULT '{}'",
+    "ALTER TABLE student_grammar_progress ADD COLUMN stage_boss_json TEXT NOT NULL DEFAULT '{}'"
   ];
   for (const sql of alterStmts) {
     try {

@@ -3,6 +3,7 @@ import { Download, MessageCircle, RefreshCw, RotateCcw } from "lucide-react";
 import type { Book, SeasonalSong, StudentRecording, StudentUser, TeacherQuestion } from "../../types";
 import { playSoftTone } from "../../utils/speech";
 import { TeacherVocabPanel } from "./TeacherVocabPanel";
+import { TeacherGrammarPanel } from "./TeacherGrammarPanel";
 
 interface TeacherCoachingTabProps {
   users: StudentUser[];
@@ -413,6 +414,7 @@ export const TeacherCoachingTab: React.FC<TeacherCoachingTabProps> = ({
       </div>
 
       <TeacherVocabPanel student={currentUser} />
+      <TeacherGrammarPanel student={currentUser} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 pt-6 border-t border-[#e5dcc9]">
         <div className="space-y-4">

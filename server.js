@@ -49,7 +49,12 @@ const {
   toggleSeasonalSong,
   deleteSeasonalSong,
   listStudentSongProgress,
-  updateStudentSongProgress
+  updateStudentSongProgress,
+  getStudentGrammarState,
+  completeGrammarWarmup,
+  completeGrammarUnit,
+  completeGrammarStageBoss,
+  updateStudentGrammarSettings
 } = require("./db");
 const {
   evaluatePopoSpeech,
@@ -682,6 +687,91 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    // 4-D. 10-Stage Storybook Grammar & Daily 5-Minute Gym APIs
+    if (pathname === "/api/grammar/state" && req.method === "GET") {
+      try {
+        const userId = String(urlObj.searchParams.get("userId") || "stu_hajun").trim();
+        const bookId = String(urlObj.searchParams.get("bookId") || "").trim();
+        const state = await getStudentGrammarState(userId, bookId);
+        return sendJson(res, 200, { ok: true, ...state });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/grammar/warmup-complete" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const state = await completeGrammarWarmup({
+          userId: String(body.userId || "").trim(),
+          weakTags: Array.isArray(body.weakTags) ? body.weakTags : [],
+          cleanTags: Array.isArray(body.cleanTags) ? body.cleanTags : [],
+          earnedStars: Number(body.earnedStars) || 5
+        });
+        return sendJson(res, 200, { ok: true, ...state });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/grammar/unit-complete" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const result = await completeGrammarUnit({
+          userId: String(body.userId || "").trim(),
+          unitId: String(body.unitId || "").trim(),
+          firstTryCorrect:
+            body.firstTryCorrect !== undefined && body.firstTryCorrect !== null
+              ? Number(body.firstTryCorrect)
+              : null,
+          totalRounds:
+            body.totalRounds !== undefined && body.totalRounds !== null
+              ? Number(body.totalRounds)
+              : null,
+          weakTags: Array.isArray(body.weakTags) ? body.weakTags : [],
+          earnedStars: Number(body.earnedStars) || 10
+        });
+        return sendJson(res, 200, { ok: true, ...result });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/grammar/stage-boss-complete" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const result = await completeGrammarStageBoss({
+          userId: String(body.userId || "").trim(),
+          stage: Number(body.stage) || 1,
+          firstTryCorrect: Number(body.firstTryCorrect) || 0,
+          totalRounds: Number(body.totalRounds) || 8,
+          weakTags: Array.isArray(body.weakTags) ? body.weakTags : [],
+          earnedStars: Number(body.earnedStars) || 20
+        });
+        return sendJson(res, 200, { ok: true, ...result });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/grammar/settings" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const state = await updateStudentGrammarSettings({
+          userId: String(body.userId || "").trim(),
+          currentStage: Number(body.currentStage) || 1,
+          currentUnitId: String(body.currentUnitId || "").trim(),
+          resetWeakTags: Boolean(body.resetWeakTags),
+          resetTodayLesson: Boolean(body.resetTodayLesson),
+          resetCurrentUnitDay: Boolean(body.resetCurrentUnitDay),
+          markCurrentUnitMastered: Boolean(body.markCurrentUnitMastered)
+        });
+        return sendJson(res, 200, { ok: true, ...state });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
     // 5. Teacher SaaS 4th-Week AI Recommended Questions endpoint
     if (pathname === "/api/teacher/questions" && req.method === "POST") {
       const body = await parseJsonBody(req);
@@ -763,12 +853,24 @@ const server = http.createServer(async (req, res) => {
       if (!text) {
         return sendJson(res, 400, { error: "text is required" });
       }
-      const isSingleWord = !/\s/.test(text);
-      const rawSpeed = Number(body.speed) || 0.90;
-      const speed = isSingleWord ? 0.85 : rawSpeed < 0.85 ? 0.80 : 0.90;
-      const voice = String(body.voice || process.env.OPENAI_TTS_VOICE || "shimmer");
+      const persona = String(body.persona || "default").trim();
+      const isPopoKo = persona === "popo_ko";
+      const isSingleWord = !isPopoKo && !/\s/.test(text);
+      const rawSpeed = Number(body.speed) || (isPopoKo ? 1.02 : 0.90);
+      const speed = isPopoKo
+        ? Math.min(1.15, Math.max(0.85, rawSpeed))
+        : isSingleWord
+          ? 0.85
+          : rawSpeed < 0.85
+            ? 0.80
+            : 0.90;
+      const voice = isPopoKo
+        ? String(body.voice || "coral")
+        : String(body.voice || process.env.OPENAI_TTS_VOICE || "shimmer");
       const crypto = require("node:crypto");
-      const rawKey = `v3|${voice}|${speed.toFixed(2)}|${text}`;
+      const rawKey = isPopoKo
+        ? `v4_popo_ko|${voice}|${speed.toFixed(2)}|${text}`
+        : `v3|${voice}|${speed.toFixed(2)}|${text}`;
       const cacheKey = crypto.createHash("sha256").update(rawKey).digest("hex");
       if (!global.__badaTtsCache) global.__badaTtsCache = new Map();
       const cache = global.__badaTtsCache;
@@ -797,9 +899,11 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
-      const instructions = isSingleWord
-        ? "Speak with a bright, sweet, youthful voice like a friendly young older-sister or teen storyteller. Pronounce this single English word clearly, crisply, and at a cheerful, confident volume so elementary phonics beginners can hear every sound distinctly."
-        : "Read aloud with a bright, sweet, youthful voice like a friendly young storyteller reading a picture book to kids. Use lively natural melody, gentle pauses at commas, warm enthusiasm, and crisp articulation.";
+      const instructions = isPopoKo
+        ? "You are Popo, an adorable, cheerful baby sea whale mascot talking in Korean to a 7-year-old child. Speak naturally with a bright, cute, warm cartoon-character voice, gentle playful intonation, and friendly energy—never stiff, formal, or robotic."
+        : isSingleWord
+          ? "Speak with a bright, sweet, youthful voice like a friendly young older-sister or teen storyteller. Pronounce this single English word clearly, crisply, and at a cheerful, confident volume so elementary phonics beginners can hear every sound distinctly."
+          : "Read aloud with a bright, sweet, youthful voice like a friendly young storyteller reading a picture book to kids. Use lively natural melody, gentle pauses at commas, warm enthusiasm, and crisp articulation.";
 
       let ttsRes = await fetch("https://api.openai.com/v1/audio/speech", {
         method: "POST",

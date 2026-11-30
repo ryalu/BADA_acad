@@ -200,16 +200,13 @@ function speakWithBrowserStoryteller(
   playSegmentAt(0);
 }
 
-async function tryPlayServerNeuralTts(
-  spokenText: string,
-  rate: number,
+async function playAudioFromServerTts(
+  payload: Record<string, unknown>,
+  cacheKey: string,
   onEnd: (() => void) | null,
   token: number
 ): Promise<boolean> {
   if (serverTtsStatus === "unavailable") return false;
-  const isSingle = !/\s/.test(spokenText);
-  const speed = isSingle ? 0.85 : rate < 0.85 ? 0.80 : 0.90;
-  const cacheKey = `v3|${speed.toFixed(2)}|${spokenText}`;
 
   try {
     let url = audioBlobCache.get(cacheKey);
@@ -217,7 +214,7 @@ async function tryPlayServerNeuralTts(
       const res = await fetch("/api/tts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: spokenText, speed })
+        body: JSON.stringify(payload)
       });
       if (res.status === 204 || !res.ok) {
         if (res.status === 204) serverTtsStatus = "unavailable";
@@ -262,6 +259,18 @@ async function tryPlayServerNeuralTts(
   }
 }
 
+async function tryPlayServerNeuralTts(
+  spokenText: string,
+  rate: number,
+  onEnd: (() => void) | null,
+  token: number
+): Promise<boolean> {
+  const isSingle = !/\s/.test(spokenText);
+  const speed = isSingle ? 0.85 : rate < 0.85 ? 0.80 : 0.90;
+  const cacheKey = `v3|${speed.toFixed(2)}|${spokenText}`;
+  return playAudioFromServerTts({ text: spokenText, speed }, cacheKey, onEnd, token);
+}
+
 export function speakEnglish(
   text: string,
   rate = 0.92,
@@ -283,6 +292,23 @@ export function speakEnglish(
       speakWithBrowserStoryteller(spokenText, rate, pitch, onEnd, token);
     }
   })();
+}
+
+/**
+ * Plays natural baby-whale Popo Korean speech via OpenAI gpt-4o-mini-tts (/api/tts persona=popo_ko).
+ * Silently returns false if neural TTS is unavailable (never falls back to robotic browser speechSynthesis).
+ */
+export async function speakPopoKorean(text: string): Promise<boolean> {
+  const clean = String(text || "").trim();
+  if (!clean || serverTtsStatus === "unavailable") return false;
+  stopAllSpeech();
+  const token = playbackToken;
+  return playAudioFromServerTts(
+    { text: clean, persona: "popo_ko", speed: 1.02 },
+    `popo_ko|${clean}`,
+    null,
+    token
+  );
 }
 
 const PHONEME_TTS_MAP: Record<string, string> = {

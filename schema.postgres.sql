@@ -253,3 +253,27 @@ CREATE TABLE IF NOT EXISTS student_song_progress (
 
 CREATE INDEX IF NOT EXISTS idx_seasonal_songs_track ON seasonal_songs(is_active, track, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_student_song_progress_user ON student_song_progress(user_id, song_id);
+
+-- ============================================================================
+-- 10-STAGE STORYBOOK GRAMMAR CURRICULUM & DAILY 5-MINUTE GRAMMAR GYM
+-- ============================================================================
+ALTER TABLE vocab_chunks ADD COLUMN IF NOT EXISTS grammar_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+CREATE TABLE IF NOT EXISTS student_grammar_progress (
+  user_id VARCHAR(80) PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  current_stage INTEGER NOT NULL DEFAULT 1,
+  current_unit_id VARCHAR(40) NOT NULL DEFAULT 's1_u1',
+  completed_units_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  warmup_done_date VARCHAR(20),
+  lesson_done_date VARCHAR(20),
+  weak_tags_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  weak_streaks_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  unit_mastery_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  stage_boss_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  total_stars INTEGER NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE student_grammar_progress ADD COLUMN IF NOT EXISTS weak_streaks_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE student_grammar_progress ADD COLUMN IF NOT EXISTS unit_mastery_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE student_grammar_progress ADD COLUMN IF NOT EXISTS stage_boss_json JSONB NOT NULL DEFAULT '{}'::jsonb;

@@ -10,6 +10,7 @@ const booksMod = require("./db/books");
 const mediaMod = require("./db/media");
 const vocabMod = require("./db/vocab");
 const songsMod = require("./db/songs");
+const grammarMod = require("./db/grammar");
 
 const {
   getPgPool,
@@ -233,5 +234,11 @@ module.exports = {
   toggleSeasonalSong: songsMod.toggleSeasonalSong,
   deleteSeasonalSong: songsMod.deleteSeasonalSong,
   listStudentSongProgress: songsMod.listStudentSongProgress,
-  updateStudentSongProgress: songsMod.updateStudentSongProgress
+  updateStudentSongProgress: songsMod.updateStudentSongProgress,
+  getOrAnalyzeBookGrammar: grammarMod.getOrAnalyzeBookGrammar,
+  getStudentGrammarState: grammarMod.getStudentGrammarState,
+  completeGrammarWarmup: grammarMod.completeGrammarWarmup,
+  completeGrammarUnit: grammarMod.completeGrammarUnit,
+  completeGrammarStageBoss: grammarMod.completeGrammarStageBoss,
+  updateStudentGrammarSettings: grammarMod.updateStudentGrammarSettings
 };

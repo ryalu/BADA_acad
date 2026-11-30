@@ -550,3 +550,90 @@ export interface StudentSongProgress {
   updated_at?: string;
 }
 
+export type GrammarPos =
+  | "noun"
+  | "verb_be"
+  | "verb_action"
+  | "adj"
+  | "adv"
+  | "prep"
+  | "det"
+  | "pron"
+  | "conj"
+  | "aux";
+
+export type GrammarRole = "S" | "V" | "O" | "C" | "M";
+
+export interface GrammarToken {
+  word: string;
+  pos: GrammarPos;
+  role: GrammarRole;
+  mod_group: number | null;
+}
+
+export interface GrammarModifierSpan {
+  start_idx: number;
+  end_idx: number;
+  text: string;
+  kind: string;
+}
+
+export interface BookGrammarSentence {
+  index: number;
+  en: string;
+  kr: string;
+  pattern: string;
+  grammar_points: string[];
+  tokens: GrammarToken[];
+  modifier_spans: GrammarModifierSpan[];
+  question_transform: {
+    question_en: string;
+    helper: string;
+  };
+}
+
+export interface BookGrammarData {
+  version: number;
+  analyzed_at?: string;
+  sentences: BookGrammarSentence[];
+}
+
+export interface GrammarUnitMastery {
+  days_done: number;
+  last_done_date?: string | null;
+  best_accuracy?: number;
+  mastered: boolean;
+}
+
+export interface GrammarStageBossRecord {
+  passed: boolean;
+  best_accuracy: number;
+  attempts: number;
+  last_attempt_date?: string | null;
+}
+
+export interface StudentGrammarProgress {
+  user_id: string;
+  current_stage: number;
+  current_unit_id: string;
+  completed_units: string[];
+  warmup_done_date?: string | null;
+  lesson_done_date?: string | null;
+  weak_tags: Record<string, number>;
+  weak_streaks: Record<string, number>;
+  unit_mastery: Record<string, GrammarUnitMastery>;
+  stage_boss: Record<string, GrammarStageBossRecord>;
+  total_stars: number;
+  updated_at?: string;
+}
+
+export interface StudentGrammarState {
+  progress: StudentGrammarProgress;
+  todayKst: string;
+  warmupDoneToday: boolean;
+  lessonDoneToday: boolean;
+  stageBossReady: boolean;
+  currentUnitDay: 1 | 2 | 3;
+  bookGrammar: BookGrammarData;
+}
+

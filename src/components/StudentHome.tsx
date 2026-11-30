@@ -10,8 +10,16 @@ import {
   Sparkles,
   X
 } from "lucide-react";
-import type { Book, SeasonalSong, StudentSongProgress, StudentUser, StudentVocabState } from "../types";
+import type {
+  Book,
+  SeasonalSong,
+  StudentGrammarState,
+  StudentSongProgress,
+  StudentUser,
+  StudentVocabState
+} from "../types";
 import { getStudentCurrentWeek } from "../utils/bookHelpers";
+import { GRAMMAR_STAGES } from "../data/grammarCurriculum";
 import { getSeasonVisualMeta, pickRecommendedSongForStudent } from "../utils/songHelpers";
 import { BookCover } from "./BookCover";
 import {
@@ -140,6 +148,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
 
   const [vocabState, setVocabState] = useState<StudentVocabState | null>(null);
   const [songProgressMap, setSongProgressMap] = useState<Record<string, StudentSongProgress>>({});
+  const [grammarState, setGrammarState] = useState<StudentGrammarState | null>(null);
   const [showTreasureModal, setShowTreasureModal] = useState(false);
   const [animPearls, setAnimPearls] = useState(0);
 
@@ -174,12 +183,37 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
         // ignore
       }
     };
+    const loadGrammar = async () => {
+      try {
+        const res = await fetch(
+          `/api/grammar/state?userId=${encodeURIComponent(user.id)}&bookId=${encodeURIComponent(
+            book.id || user.current_book_id || ""
+          )}`
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active && data.ok) {
+          setGrammarState({
+            progress: data.progress,
+            todayKst: data.todayKst,
+            warmupDoneToday: data.warmupDoneToday,
+            lessonDoneToday: data.lessonDoneToday,
+            stageBossReady: Boolean(data.stageBossReady),
+            currentUnitDay: Number(data.currentUnitDay || 1) as 1 | 2 | 3,
+            bookGrammar: data.bookGrammar
+          });
+        }
+      } catch {
+        // ignore
+      }
+    };
     void loadVocab();
     void loadSongs();
+    void loadGrammar();
     return () => {
       active = false;
     };
-  }, [user.id]);
+  }, [user.id, book.id, user.current_book_id]);
 
   useEffect(() => {
     if (!showTreasureModal) return;
@@ -199,14 +233,9 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
   const popoStageIdx =
     animPearls <= 0 ? 0 : Math.min(3, Math.floor((animPearls - 1) / 3));
 
-  const ageNum = user.age || 8;
-  const ageTrackNum = ageNum <= 7 ? 7 : ageNum === 8 ? 8 : 9;
-  const ageFocusTags =
-    ageTrackNum === 7
-      ? ["알파벳 음가", "짧은 문장 쉐도잉", "기초 어휘"]
-      : ageTrackNum === 8
-        ? ["소리 블렌딩", "단어 인지 퀴즈", "패턴 읽기"]
-        : ["품사 블록", "1~3형식 문장", "직접 말하기"];
+  const grammarStageNum = grammarState?.progress.current_stage || 1;
+  const grammarStageMeta =
+    GRAMMAR_STAGES.find((s) => s.stage === grammarStageNum) || GRAMMAR_STAGES[0];
 
   const currentVocabStage = vocabState?.progress.current_stage || 1;
   const s1Unit = vocabState?.units.stage1.find(
@@ -461,7 +490,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
           )}
         </section>
 
-        {/* Card 3: Age-Specific Curriculum */}
+        {/* Card 3: Clean Direct-Play Grammar Stage Card */}
         <section className="card-clear-glass rounded-3xl p-6 flex flex-col justify-between gap-5 overflow-hidden">
           {todayAgeDone && <PopoCompleteStamp />}
 
@@ -469,69 +498,28 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-800 text-xs font-extrabold">
                 <Layers className="w-3.5 h-3.5 text-emerald-700" />
-                03 · 연령별 커리큘럼
+                03 · 문장·문법 탐험
+              </span>
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-700 text-xs font-bold">
+                {todayAgeDone ? "탐험 완료" : `Stage ${grammarStageNum}`}
               </span>
             </div>
 
-            <div className="rounded-2xl bg-white/40 border border-white/75 backdrop-blur-sm p-4 space-y-2.5">
-              {ageTrackNum === 7 ? (
-                <div className="flex items-center gap-2">
-                  {["Aa", "Bb", "Cc"].map((letter) => (
-                    <span
-                      key={letter}
-                      className="storybook-font flex-1 py-2 rounded-xl bg-white/55 border border-white/80 text-center text-lg font-black text-sky-900"
-                    >
-                      {letter}
-                    </span>
-                  ))}
-                </div>
-              ) : ageTrackNum === 8 ? (
-                <div className="flex items-center justify-center gap-2 storybook-font">
-                  <span className="px-3 py-1.5 rounded-xl bg-sky-100/80 text-sky-900 text-lg font-black">
-                    c
-                  </span>
-                  <span className="text-slate-400 font-bold">+</span>
-                  <span className="px-3 py-1.5 rounded-xl bg-amber-100/80 text-amber-900 text-lg font-black">
-                    at
-                  </span>
-                  <span className="text-slate-400 font-bold">=</span>
-                  <span className="px-3.5 py-1.5 rounded-xl surface-water-glass text-slate-900 text-lg font-black">
-                    cat
-                  </span>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-1.5 storybook-font">
-                  <span className="px-2.5 py-1.5 rounded-xl bg-sky-50/85 border border-sky-200 text-sky-800 text-sm font-black">
-                    Popo <span className="text-[10px] font-sans">명사</span>
-                  </span>
-                  <span className="px-2.5 py-1.5 rounded-xl bg-amber-50/85 border border-amber-200 text-amber-800 text-sm font-black">
-                    is <span className="text-[10px] font-sans">동사</span>
-                  </span>
-                  <span className="px-2.5 py-1.5 rounded-xl bg-emerald-50/85 border border-emerald-200 text-emerald-800 text-sm font-black">
-                    happy <span className="text-[10px] font-sans">형용사</span>
-                  </span>
-                </div>
-              )}
-
-              <div className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                {ageTrackNum === 7
-                  ? "7세 · 알파벳 & 짧은 쉐도잉"
-                  : ageTrackNum === 8
-                    ? "8세 · 소리 조합 & 단어 인지"
-                    : "9세 · 품사 & 1~3형식 말하기"}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              {ageFocusTags.map((tag) => (
-                <span
-                  key={tag}
-                  className="px-3 py-1.5 rounded-xl bg-white/45 border border-white/80 text-xs font-bold text-slate-800"
-                >
-                  {tag}
+            <div className="rounded-2xl bg-white/40 border border-white/75 backdrop-blur-sm p-4 flex items-center gap-4">
+              <div className="w-16 h-16 rounded-2xl surface-water-glass border border-sky-300 flex flex-col items-center justify-center shrink-0">
+                <span className="text-[10px] font-black text-sky-700">STAGE</span>
+                <span className="storybook-font text-2xl font-black text-sky-900 leading-none">
+                  {grammarStageNum}
                 </span>
-              ))}
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="text-xs font-bold text-sky-800">
+                  {user.level} · Stage {grammarStageNum}
+                </div>
+                <div className="text-sm font-extrabold text-slate-900 truncate">
+                  {grammarStageMeta.titleKr}
+                </div>
+              </div>
             </div>
           </div>
 
@@ -550,7 +538,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
               onClick={onOpenAgeTrack}
               className="w-full py-3.5 px-5 rounded-2xl btn-water-glass text-base font-extrabold inline-flex items-center justify-center gap-2"
             >
-              연령별 훈련
+              문장 탐험 시작
               <ArrowRight className="w-4 h-4" />
             </button>
           )}

@@ -2269,10 +2269,299 @@ async function analyzeSongLyricsWithLLM({ title = "", rawLyrics = "", track = "j
   }
 }
 
+const GRAMMAR_BE_WORDS = new Set(["am", "is", "are", "was", "were"]);
+const GRAMMAR_AUX_WORDS = new Set(["can", "will", "could", "would", "should", "may", "must", "do", "does", "did"]);
+const GRAMMAR_DET_WORDS = new Set(["a", "an", "the", "my", "your", "his", "her", "our", "their", "its", "this", "that", "these", "those", "some", "many"]);
+const GRAMMAR_PRON_WORDS = new Set(["i", "you", "he", "she", "it", "we", "they", "me", "him", "her", "us", "them"]);
+const GRAMMAR_PREP_WORDS = new Set(["in", "on", "at", "to", "for", "from", "into", "out", "across", "through", "over", "under", "by", "with", "of", "near", "behind", "between", "above"]);
+const GRAMMAR_CONJ_WORDS = new Set(["and", "but", "or", "so", "because", "when", "while", "if", "where"]);
+const GRAMMAR_ADV_WORDS = new Set(["fast", "slowly", "quickly", "happily", "brightly", "together", "always", "often", "very", "here", "there", "tonight", "today", "now", "high"]);
+const GRAMMAR_LINKING_VERBS = new Set(["am", "is", "are", "was", "were", "feel", "feels", "felt", "look", "looks", "looked", "sound", "sounds", "become", "becomes", "seem", "seems"]);
+
+function buildDeterministicBookGrammar(book = {}) {
+  const fullText = String(book.full_text || "").trim();
+  const sentencesRaw = fullText
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 10);
+  const existingTrans = Array.isArray(book.sentence_translations) ? book.sentence_translations : [];
+
+  const sentences = sentencesRaw.map((sentText, sIdx) => {
+    const rawWords = sentText.split(/\s+/).filter(Boolean);
+    const transHit =
+      existingTrans.find((t) => String(t?.en || "").trim().toLowerCase() === sentText.toLowerCase()) ||
+      existingTrans[sIdx];
+    const kr = String(transHit?.kr || translateSentenceToKorean(sentText)).trim();
+
+    const tokens = [];
+    const modifierSpans = [];
+    let verbSeen = false;
+    let modGroupId = 0;
+
+    for (let i = 0; i < rawWords.length; i += 1) {
+      const displayWord = rawWords[i];
+      const low = displayWord.replace(/[^a-zA-Z'-]/g, "").toLowerCase();
+      const lex = lookupLexiconWithStemming(low);
+      let pos = "noun";
+      if (GRAMMAR_BE_WORDS.has(low)) pos = "verb_be";
+      else if (GRAMMAR_AUX_WORDS.has(low)) pos = "aux";
+      else if (GRAMMAR_PREP_WORDS.has(low)) pos = "prep";
+      else if (GRAMMAR_CONJ_WORDS.has(low)) pos = "conj";
+      else if (GRAMMAR_DET_WORDS.has(low)) pos = "det";
+      else if (GRAMMAR_PRON_WORDS.has(low)) pos = "pron";
+      else if (GRAMMAR_ADV_WORDS.has(low) || low.endsWith("ly")) pos = "adv";
+      else if (lex && lex.pos && lex.pos.includes("형용사")) pos = "adj";
+      else if (lex && lex.pos && lex.pos.includes("동사")) pos = "verb_action";
+      else if (!verbSeen && i > 0 && /(s|ed|ing)$/.test(low) && !["grass", "class", "dress"].includes(low)) {
+        pos = "verb_action";
+      }
+
+      if (pos === "verb_be" || pos === "verb_action") {
+        verbSeen = true;
+      }
+
+      tokens.push({
+        word: displayWord,
+        pos,
+        role: "M",
+        mod_group: null
+      });
+    }
+
+    // Identify prepositional modifier spans (prep + det/adj* + noun/pron)
+    let cursor = 0;
+    while (cursor < tokens.length) {
+      const tok = tokens[cursor];
+      if (tok.pos === "prep" && cursor + 1 < tokens.length) {
+        const startIdx = cursor;
+        let endIdx = cursor + 1;
+        while (endIdx + 1 < tokens.length) {
+          const nextPos = tokens[endIdx].pos;
+          if (nextPos === "noun" || nextPos === "pron") break;
+          if (nextPos === "det" || nextPos === "adj") {
+            endIdx += 1;
+          } else {
+            break;
+          }
+        }
+        const spanId = modGroupId;
+        modGroupId += 1;
+        for (let k = startIdx; k <= endIdx; k += 1) {
+          tokens[k].mod_group = spanId;
+          tokens[k].role = "M";
+        }
+        modifierSpans.push({
+          start_idx: startIdx,
+          end_idx: endIdx,
+          text: tokens.slice(startIdx, endIdx + 1).map((t) => t.word).join(" "),
+          kind: "전치사 꾸밈말"
+        });
+        cursor = endIdx + 1;
+        continue;
+      }
+      cursor += 1;
+    }
+
+    // Assign sentence roles S / V / O / C / M on non-modifier tokens
+    let seenMainVerb = false;
+    let mainVerbWord = "";
+    let mainVerbIdx = -1;
+    for (let i = 0; i < tokens.length; i += 1) {
+      const t = tokens[i];
+      if (t.mod_group !== null || t.pos === "adv" || t.pos === "conj") {
+        t.role = "M";
+        continue;
+      }
+      if (!seenMainVerb) {
+        if (t.pos === "verb_be" || t.pos === "verb_action") {
+          t.role = "V";
+          seenMainVerb = true;
+          mainVerbIdx = i;
+          mainVerbWord = t.word.replace(/[^a-zA-Z]/g, "").toLowerCase();
+        } else if (t.pos === "aux") {
+          t.role = "V";
+        } else {
+          t.role = "S";
+        }
+      } else {
+        if (GRAMMAR_LINKING_VERBS.has(mainVerbWord) && (t.pos === "adj" || t.pos === "noun" || t.pos === "det")) {
+          t.role = "C";
+        } else {
+          t.role = "O";
+        }
+      }
+    }
+
+    const hasObj = tokens.some((t) => t.role === "O");
+    const hasComp = tokens.some((t) => t.role === "C");
+    const pattern = hasObj ? "3형식" : hasComp ? "2형식" : "1형식";
+
+    // Build simple question transformation
+    let questionEn = sentText;
+    let helper = "do";
+    const bareWords = rawWords.map((w, idx) => (idx === rawWords.length - 1 ? w.replace(/[.!?]+$/, "") : w));
+    if (mainVerbIdx >= 0 && tokens[mainVerbIdx]?.pos === "verb_be") {
+      helper = mainVerbWord;
+      const vWord = bareWords[mainVerbIdx];
+      const rest = bareWords.filter((_, idx) => idx !== mainVerbIdx);
+      if (rest[0] && rest[0].toLowerCase() !== "i") {
+        rest[0] = rest[0].charAt(0).toLowerCase() + rest[0].slice(1);
+      }
+      const capV = vWord.charAt(0).toUpperCase() + vWord.slice(1);
+      questionEn = `${capV} ${rest.join(" ")}?`;
+    } else if (mainVerbIdx >= 0) {
+      const subjTokens = tokens.slice(0, mainVerbIdx).filter((t) => t.role === "S");
+      const firstSubjLow = (subjTokens[0]?.word || "").replace(/[^a-zA-Z]/g, "").toLowerCase();
+      const usesDoes =
+        mainVerbWord.endsWith("s") && !["they", "we", "you", "i"].includes(firstSubjLow);
+      helper = usesDoes ? "does" : "do";
+      const baseVerb = usesDoes && mainVerbWord.endsWith("es") && /(ches|shes|xes|sses|goes)$/.test(mainVerbWord)
+        ? bareWords[mainVerbIdx].slice(0, -2)
+        : usesDoes && mainVerbWord.endsWith("s")
+          ? bareWords[mainVerbIdx].slice(0, -1)
+          : bareWords[mainVerbIdx];
+      const rebuilt = bareWords.map((w, idx) => {
+        if (idx === 0 && w.toLowerCase() !== "i") return w.charAt(0).toLowerCase() + w.slice(1);
+        if (idx === mainVerbIdx) return baseVerb;
+        return w;
+      });
+      questionEn = `${helper === "does" ? "Does" : "Do"} ${rebuilt.join(" ")}?`;
+    }
+
+    const posTags = [...new Set(tokens.map((t) => t.pos))];
+    return {
+      index: sIdx,
+      en: sentText,
+      kr,
+      pattern,
+      grammar_points: [pattern, ...(modifierSpans.length > 0 ? ["수식어"] : []), ...posTags.slice(0, 3)],
+      tokens,
+      modifier_spans: modifierSpans,
+      question_transform: {
+        question_en: questionEn,
+        helper
+      }
+    };
+  });
+
+  return {
+    version: 1,
+    analyzed_at: new Date().toISOString(),
+    sentences
+  };
+}
+
+async function analyzeBookGrammarWithLLM(book = {}) {
+  const fallback = buildDeterministicBookGrammar(book);
+  if (!fallback.sentences.length) return fallback;
+
+  const openaiKey = String(process.env.OPENAI_API_KEY || "").trim();
+  if (!openaiKey) return fallback;
+
+  try {
+    const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${openaiKey}`
+      },
+      body: JSON.stringify({
+        model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+        temperature: 0.15,
+        max_tokens: 3500,
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are an English elementary grammar analyzer for BADA English. " +
+              "For each sentence, inspect its EXACT space-separated word tokens in order (`0..N-1`) and return JSON: " +
+              "{ \"sentences\": [ { \"index\": 0, \"pattern\": \"1형식\"|\"2형식\"|\"3형식\"|\"4형식\"|\"5형식\", " +
+              "\"grammar_points\": [\"주어+동사\", \"전치사\", ...], " +
+              "\"tokens\": [ { \"word\": \"exact token\", \"pos\": \"noun\"|\"verb_be\"|\"verb_action\"|\"adj\"|\"adv\"|\"prep\"|\"det\"|\"pron\"|\"conj\"|\"aux\", \"role\": \"S\"|\"V\"|\"O\"|\"C\"|\"M\", \"mod_group\": null|0|1 } ], " +
+              "\"modifier_spans\": [ { \"start_idx\": 4, \"end_idx\": 7, \"text\": \"on the sandy floor\", \"kind\": \"전치사 꾸밈말\" } ], " +
+              "\"question_transform\": { \"question_en\": \"Is ...?\" or \"Does ...?\", \"helper\": \"be\"|\"do\"|\"does\"|\"did\" } } ] }. " +
+              "Every token array MUST preserve the exact number and spelling of tokens in the sentence."
+          },
+          {
+            role: "user",
+            content: JSON.stringify({
+              title: book.title || "",
+              level: book.level || "Level 2",
+              sentences: fallback.sentences.map((s) => ({
+                index: s.index,
+                en: s.en,
+                tokens: s.tokens.map((t) => t.word)
+              }))
+            })
+          }
+        ]
+      })
+    });
+
+    if (!resp.ok) return fallback;
+    const data = await resp.json();
+    const parsed = JSON.parse(data?.choices?.[0]?.message?.content || "{}");
+    const llmSents = Array.isArray(parsed.sentences) ? parsed.sentences : [];
+
+    const merged = fallback.sentences.map((fbS, idx) => {
+      const m = llmSents.find((item) => Number(item?.index) === idx) || llmSents[idx];
+      if (!m || !Array.isArray(m.tokens) || m.tokens.length !== fbS.tokens.length) {
+        return fbS;
+      }
+      const cleanTokens = fbS.tokens.map((fbTok, ti) => {
+        const lt = m.tokens[ti] || {};
+        return {
+          word: fbTok.word,
+          pos: String(lt.pos || fbTok.pos),
+          role: String(lt.role || fbTok.role),
+          mod_group: lt.mod_group === null || lt.mod_group === undefined ? null : Number(lt.mod_group)
+        };
+      });
+      const cleanSpans = Array.isArray(m.modifier_spans)
+        ? m.modifier_spans
+            .filter((sp) => Number.isFinite(Number(sp?.start_idx)) && Number.isFinite(Number(sp?.end_idx)))
+            .map((sp) => ({
+              start_idx: Number(sp.start_idx),
+              end_idx: Number(sp.end_idx),
+              text: String(sp.text || ""),
+              kind: String(sp.kind || "전치사 꾸밈말")
+            }))
+        : fbS.modifier_spans;
+
+      return {
+        ...fbS,
+        pattern: String(m.pattern || fbS.pattern),
+        grammar_points: Array.isArray(m.grammar_points) && m.grammar_points.length ? m.grammar_points.map(String) : fbS.grammar_points,
+        tokens: cleanTokens,
+        modifier_spans: cleanSpans,
+        question_transform:
+          m.question_transform && m.question_transform.question_en
+            ? {
+                question_en: String(m.question_transform.question_en),
+                helper: String(m.question_transform.helper || fbS.question_transform.helper)
+              }
+            : fbS.question_transform
+      };
+    });
+
+    return {
+      version: 1,
+      analyzed_at: new Date().toISOString(),
+      sentences: merged
+    };
+  } catch (err) {
+    console.warn("⚠️ [BADA Grammar AI] 원서 문법 분석 fallback:", err.message);
+    return fallback;
+  }
+}
+
 module.exports = {
   analyzeTextWithLLM,
   analyzeTextWithLLMAsync,
   analyzeSongLyricsWithLLM,
+  analyzeBookGrammarWithLLM,
   generatePageIllustrationsWithLLM,
   analyzePronunciationWithLLM,
   generateParentFeedbackMessage,
