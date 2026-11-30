@@ -20,6 +20,7 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
   const [bookKrText, setBookKrText] = useState("");
   const [bookResultMsg, setBookResultMsg] = useState("");
   const [bookSaving, setBookSaving] = useState(false);
+  const [bookRegenerating, setBookRegenerating] = useState(false);
 
   const handleCreateBook = async () => {
     if (!bookEnText.trim()) {
@@ -67,6 +68,33 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
       setBookResultMsg("저장 요청 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.");
     } finally {
       setBookSaving(false);
+    }
+  };
+
+  const handleRegenerateBookAI = async () => {
+    if (!editingBookId || bookRegenerating || bookSaving) return;
+    setBookRegenerating(true);
+    setBookResultMsg("");
+    try {
+      const res = await fetch("/api/books/illustrations/regenerate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bookId: editingBookId, fullReanalyze: true })
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        if (Array.isArray(data.books)) {
+          onDataUpdated({ books: data.books });
+        }
+        setBookResultMsg("AI 분석 및 표지·삽화 재생성 완료");
+        playSoftTone(820, 0.18);
+      } else {
+        setBookResultMsg(data.error || "AI 분석·삽화 재생성에 실패했습니다.");
+      }
+    } catch {
+      setBookResultMsg("AI 분석·삽화 재생성 요청 중 오류가 발생했습니다.");
+    } finally {
+      setBookRegenerating(false);
     }
   };
 
@@ -168,7 +196,7 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
               rows={5}
               value={bookEnText}
               onChange={(e) => setBookEnText(e.target.value)}
-              placeholder="등록할 영어 원서 전체 문장을 입력하세요..."
+              placeholder="등록할 영어 원서 전체 문장을 입력하세요 (마침표가 없는 운율·동요 텍스트도 줄바꿈(Enter)으로 구분하면 페이지가 알맞게 나뉩니다)"
               className="w-full px-3.5 py-2.5 rounded-xl bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-slate-500 text-sm"
             />
           </div>
@@ -186,18 +214,31 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
             />
           </div>
 
-          <button
-            type="button"
-            onClick={handleCreateBook}
-            disabled={bookSaving}
-            className="px-5 py-2.5 rounded-full btn-slate-glass text-sm font-bold disabled:opacity-60"
-          >
-            {bookSaving
-              ? "저장 및 AI 분석 중..."
-              : editingBookId
-                ? "수정 내용 저장하기"
-                : "신규 원서 등록하기"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleCreateBook}
+              disabled={bookSaving || bookRegenerating}
+              className="px-5 py-2.5 rounded-full btn-slate-glass text-sm font-bold disabled:opacity-60"
+            >
+              {bookSaving
+                ? "저장 및 AI 분석 중..."
+                : editingBookId
+                  ? "수정 내용 저장하기"
+                  : "신규 원서 등록하기"}
+            </button>
+
+            {editingBookId && (
+              <button
+                type="button"
+                onClick={handleRegenerateBookAI}
+                disabled={bookSaving || bookRegenerating}
+                className="px-4 py-2.5 rounded-full bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 text-sm font-bold disabled:opacity-60 transition"
+              >
+                {bookRegenerating ? "AI 분석 · 삽화 재생성 중..." : "AI 분석 · 삽화 다시 생성"}
+              </button>
+            )}
+          </div>
 
           {bookResultMsg && (
             <p className="text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3">

@@ -313,11 +313,22 @@ const server = http.createServer(async (req, res) => {
         const body = await parseJsonBody(req);
         const bookId = String(body.bookId || "").trim();
         if (!bookId) throw new Error("bookId is required.");
+        const onlyIllustrations = body.fullReanalyze ? false : true;
         if (body.async) {
-          ensureBookIllustrations(bookId, { force: true, onlyIllustrations: true }).catch(() => {});
+          ensureBookIllustrations(bookId, { force: true, onlyIllustrations }).catch(() => {});
           return sendJson(res, 200, { ok: true, status: "started", bookId });
         }
-        const result = await ensureBookIllustrations(bookId, { force: true, onlyIllustrations: true });
+        const result = await ensureBookIllustrations(bookId, { force: true, onlyIllustrations });
+        if (body.fullReanalyze) {
+          await getOrCreateBookWorksheets(bookId, true).catch(() => {});
+          const updatedBootstrap = await getAllBootstrapData();
+          return sendJson(res, 200, {
+            ok: true,
+            bookId,
+            ...result,
+            books: updatedBootstrap.books
+          });
+        }
         return sendJson(res, 200, { ok: true, bookId, ...result });
       } catch (err) {
         return sendJson(res, 400, { ok: false, error: err.message });
@@ -973,7 +984,9 @@ const server = http.createServer(async (req, res) => {
       const ext = path.extname(absPath).toLowerCase();
       const contentType = MIME_TYPES[ext] || "application/octet-stream";
       const headers = { ...SECURITY_HEADERS, "Content-Type": contentType };
-      if ([".jpg", ".jpeg", ".png", ".webp", ".svg", ".woff2"].includes(ext)) {
+      if (absPath === path.join(SERVE_DIR, "index.html")) {
+        headers["Cache-Control"] = "no-cache, no-store, must-revalidate";
+      } else if ([".jpg", ".jpeg", ".png", ".webp", ".svg", ".woff2"].includes(ext)) {
         headers["Cache-Control"] = "public, max-age=86400";
       }
       res.writeHead(200, headers);
@@ -981,10 +994,26 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // Do not serve SPA index.html for missing static assets/API files (prevents CSS/JS MIME errors)
+    if (
+      pathname.startsWith("/assets/") ||
+      pathname.startsWith("/vocab-images/") ||
+      pathname.startsWith("/api/") ||
+      /\.(css|js|mjs|map|png|jpg|jpeg|webp|svg|ico|woff|woff2|json|mp3|wav)$/i.test(pathname)
+    ) {
+      res.writeHead(404, { ...SECURITY_HEADERS, "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Not Found");
+      return;
+    }
+
     // Fallback to index.html for SPA routes (/student, /student/learn, /student/curriculum, /teacher/*)
     const indexPath = path.join(SERVE_DIR, "index.html");
     if (fs.existsSync(indexPath)) {
-      res.writeHead(200, { ...SECURITY_HEADERS, "Content-Type": "text/html; charset=utf-8" });
+      res.writeHead(200, {
+        ...SECURITY_HEADERS,
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-cache, no-store, must-revalidate"
+      });
       fs.createReadStream(indexPath).pipe(res);
       return;
     }

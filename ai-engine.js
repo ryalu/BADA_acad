@@ -445,16 +445,112 @@ function generateBookSpeakingQuestions(sentences, vocabList, chunks, coreExpress
   return questions.slice(0, 4);
 }
 
+const HONORIFIC_END_RE = /(?:^|\s)(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|Prof)\.$/i;
+const NO_BREAK_BEFORE_CAP = new Set([
+  "the", "a", "an", "and", "or", "but", "in", "on", "at", "to", "for", "of",
+  "with", "from", "by", "into", "over", "under", "my", "your", "his", "her",
+  "our", "their", "its", "little", "big", "old", "baby", "mr", "mrs", "ms", "dr", "miss"
+]);
+
+function splitUnpunctuatedLongSegment(seg) {
+  const trimmed = String(seg || "").trim();
+  if (!trimmed || trimmed.length <= 95 || /[.!?]/.test(trimmed)) return [trimmed].filter(Boolean);
+
+  // 1) Semicolon-delimited clauses
+  if ((trimmed.match(/;/g) || []).length >= 2) {
+    const parts = trimmed.split(/;\s+/).map((s) => s.trim()).filter(Boolean);
+    if (parts.length >= 2) return parts;
+  }
+
+  // 2) Comma-heavy rhythmic lines without periods
+  if ((trimmed.match(/,/g) || []).length >= 3) {
+    const clauses = trimmed.split(/,\s+/).map((s) => s.trim()).filter(Boolean);
+    const grouped = [];
+    let buf = "";
+    for (const c of clauses) {
+      if (buf && buf.length + c.length + 2 > 75) {
+        grouped.push(buf);
+        buf = c;
+      } else {
+        buf = buf ? `${buf}, ${c}` : c;
+      }
+    }
+    if (buf) grouped.push(buf);
+    if (grouped.length >= 2) return grouped;
+  }
+
+  // 3) Copy-paste lines where newlines/periods were stripped (multiple capitalized clause starts)
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  const capSplits = [];
+  let cur = [];
+  for (let i = 0; i < words.length; i += 1) {
+    const w = words[i];
+    const prevBare = cur.length > 0 ? cur[cur.length - 1].replace(/[^a-zA-Z]/g, "").toLowerCase() : "";
+    const isCapStart = /^[A-Z](?:[a-z']*)$/.test(w);
+    if (cur.length >= 2 && isCapStart && !NO_BREAK_BEFORE_CAP.has(prevBare)) {
+      capSplits.push(cur.join(" "));
+      cur = [w];
+    } else {
+      cur.push(w);
+    }
+  }
+  if (cur.length > 0) capSplits.push(cur.join(" "));
+  if (capSplits.length >= 3 && capSplits.every((c) => c.split(/\s+/).length >= 2)) {
+    return capSplits;
+  }
+
+  // 4) Pure run-on fallback (>130 chars, no punctuation/capitals): split every ~11 words
+  if (trimmed.length > 130 && words.length > 14) {
+    const chunks = [];
+    for (let i = 0; i < words.length; i += 11) {
+      chunks.push(words.slice(i, i + 11).join(" "));
+    }
+    return chunks;
+  }
+
+  return [trimmed];
+}
+
+function splitTextIntoSentences(rawText) {
+  const normalized = String(rawText || "").replace(/\r\n?/g, "\n").trim();
+  if (!normalized) return [];
+
+  const lines = normalized
+    .split(/\n+/)
+    .map((line) => line.replace(/[ \t]+/g, " ").trim())
+    .filter(Boolean);
+
+  const out = [];
+  for (const line of lines) {
+    const rawParts = line
+      .split(/(?<=[.!?]["'”’)\]]?)\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    // Re-merge splits caused by honorifics (Mr., Mrs., Dr., etc.)
+    const merged = [];
+    for (const part of rawParts) {
+      if (merged.length > 0 && HONORIFIC_END_RE.test(merged[merged.length - 1])) {
+        merged[merged.length - 1] = `${merged[merged.length - 1]} ${part}`;
+      } else {
+        merged.push(part);
+      }
+    }
+
+    for (const piece of merged) {
+      out.push(...splitUnpunctuatedLongSegment(piece));
+    }
+  }
+  return out;
+}
+
 /**
  * Extracts vocabulary (including per-word Korean glosses), breathing chunks,
  * sentence-by-sentence Korean translations, and expression speaking questions.
  */
 function analyzeTextWithLLM(rawText, level = "Level 2", customKoreanText = "") {
+  const sentences = splitTextIntoSentences(rawText);
   const cleanText = rawText.trim().replace(/\s+/g, " ");
-  const sentences = cleanText
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
 
   // 1. Extract ALL unique story words (prioritizing content words, up to 45 words so every word has DB meaning!)
   const functionSkipForFlashcard = new Set(["the", "a", "an", "and", "but", "or", "is", "are", "was", "were", "in", "on", "at", "to", "for", "of", "by"]);
@@ -765,7 +861,9 @@ async function analyzeTextWithExternalLLM(rawText, level = "Level 2") {
     "4) sentence_translations: array of {index, en, kr} for EVERY sentence in order. CRITICAL TONE: Translate `kr` in a warm, gentle Korean children's picture-book storytelling voice (그림책 동화 구연체: ~해요, ~예요, ~보아요, ~답니다, ~했어요!). NEVER use stiff declarative '~다.' or harsh imperative '~해라/~봐라'. " +
     "5) speaking_questions: 3-4 items of {en (question encouraging the student to USE the expressions learned, not just plot trivia), kr (Korean subtitle/guide), target (expected English sample answer), expression}.";
 
-  const userPrompt = `Level: ${level}\nStory text:\n${rawText.trim()}`;
+  const sentences = splitTextIntoSentences(rawText);
+  const numberedSentences = sentences.map((s, i) => `${i}: ${s}`).join("\n");
+  const userPrompt = `Level: ${level}\nStory text:\n${rawText.trim()}\n\nPre-segmented sentences (0-indexed — align sentence_translations and chunks strictly to these indices):\n${numberedSentences}`;
 
   try {
     let rawJsonText = "";
@@ -823,20 +921,49 @@ async function analyzeTextWithExternalLLM(rawText, level = "Level 2") {
 }
 
 function splitSentencesIntoPages(rawText) {
-  const sentences = String(rawText || "")
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
+  const normalized = String(rawText || "").replace(/\r\n?/g, "\n").trim();
+  if (!normalized) return [];
+
+  // Respect intentional blank-line page breaks for standard picture books (2..12 spreads)
+  const rawBlocks = normalized
+    .split(/\n{2,}/)
+    .map((b) => b.trim())
     .filter(Boolean);
+  if (rawBlocks.length >= 2 && rawBlocks.length <= 12) {
+    const blockSentences = rawBlocks.map((b) => splitTextIntoSentences(b));
+    const validExplicit = blockSentences.every(
+      (sents) => sents.length >= 1 && sents.length <= 4 && sents.join(" ").length <= 220
+    );
+    if (validExplicit) {
+      return blockSentences.map((sents, idx) => ({
+        page_index: idx,
+        sentences: sents,
+        text: sents.join(" ")
+      }));
+    }
+  }
+
+  const sentences = splitTextIntoSentences(normalized);
+  if (sentences.length === 0) return [];
+
+  const avgLen = sentences.reduce((acc, s) => acc + s.length, 0) / sentences.length;
+  const maxPerPage =
+    sentences.length > 26 && avgLen <= 45
+      ? 4
+      : sentences.length > 14 && avgLen <= 45
+        ? 3
+        : 2;
+
   const pages = [];
   let buffer = [];
   let charCount = 0;
 
   for (const en of sentences) {
     const shouldBreakBefore =
-      buffer.length >= 2 ||
+      buffer.length >= maxPerPage ||
       (buffer.length >= 1 && (charCount + en.length > 135 || en.length > 90));
     if (shouldBreakBefore) {
-      pages.push({ page_index: pages.length, text: buffer.join(" ") });
+      pages.push({ page_index: pages.length, sentences: [...buffer], text: buffer.join(" ") });
       buffer = [];
       charCount = 0;
     }
@@ -844,7 +971,7 @@ function splitSentencesIntoPages(rawText) {
     charCount += en.length;
   }
   if (buffer.length > 0) {
-    pages.push({ page_index: pages.length, text: buffer.join(" ") });
+    pages.push({ page_index: pages.length, sentences: [...buffer], text: buffer.join(" ") });
   }
   return pages;
 }
@@ -902,18 +1029,19 @@ async function generatePageIllustrationsWithLLM({ title = "", fullText = "", lev
       },
       body: JSON.stringify({
         model: process.env.OPENAI_MODEL || "gpt-4o-mini",
-        temperature: 0.25,
-        max_tokens: 4000,
+        temperature: 0.5,
+        max_tokens: 4500,
         response_format: { type: "json_object" },
         messages: [
           {
             role: "system",
             content:
-              "You are a children's picture-book art director designing ONE unified illustrated storybook where the FRONT COVER and EVERY INSIDE SPREAD look painted by the exact same artist with 100% consistent characters, palette, lighting, and tone. " +
-              "Step 1: Define `art_style_bible` (explicit medium, brushwork, warm pastel palette, sunlit/cozy lighting shared across the cover and every page) and `character_sheet` (exact fixed visual design of EVERY character — species, colors, clothes/accessories, proportions — AND species rule: if the protagonist is an owl or woodland animal like Little Hoo, ALL classmates, teachers, and background characters MUST also be cute woodland animals like owls, bunnies, squirrels, bears, NEVER human children; if Popo is a baby blue whale, Popo always keeps the exact sky-blue body and cream belly). " +
-              "Step 2: Define `cover_scene` for the vertical picture-book front cover: place the protagonist and main setting charmingly in the middle 55% of the composition, keep the top 22% calm/airy sky, canopy, or clean pastel backdrop for overlaid title text, and keep the bottom 18% uncluttered ground for a nameplate — STRICTLY NO text, letters, numbers, logos, or borders in the image. " +
-              "Step 3: For each inside page, write `scene_action` using the exact same `art_style_bible` and `character_sheet`, depicting EVERY concrete noun/object clearly with NO text anywhere in the image. " +
-              "Return ONLY JSON: { \"art_style_bible\": \"...\", \"character_sheet\": \"...\", \"cover_scene\": \"...\", \"pages\": [ { \"page_index\": 0, \"scene_caption_kr\": \"짧은 한국어 장면 설명 (~해요 체)\", \"key_objects\": [\"starfish\", \"sandy floor\"], \"scene_action\": \"...\" } ] }."
+              "You are a versatile picture-book & storybook art director designing ONE visually unified illustrated book where the FRONT COVER and EVERY INSIDE SPREAD look created by the exact same studio/artist with 100% consistent characters, palette, lighting, and atmosphere. " +
+              "Step 1 (Analyze THIS book & choose a tailored visual style): Read the book's title, reading level, genre, emotional energy, setting, and pacing. Pick the ONE rendering style that truly fits THIS story's atmosphere — do NOT default to soft pastel watercolor for every book. Freely select across a wide visual spectrum: e.g., vibrant stylized 3D CGI animation, crisp bright modern 2D cel-shaded cartoon, bold tactile gouache/graphic printmaking illustration, lively stop-motion claymation diorama, dynamic adventure comic art with dramatic lighting, atmospheric cinematic digital painting, OR delicate colored-pencil/wash ONLY when the story itself feels quiet, tender, or dreamy. Lock the chosen medium, color mood (bright/vivid, crisp/playful, moody/dramatic, or warm/cozy as appropriate), lighting, and rendering finish inside `art_style_bible` so the cover and every spread of THIS book match seamlessly. " +
+              "Step 2 (Story-grounded `character_sheet` — strict text fidelity & in-book consistency): Derive EVERY protagonist, supporting character, and recurring hero prop strictly from THIS book's title and text. NEVER invent unrelated animals, birds, whales, or mascots that are not in the text. If specific animals or creatures appear in the story, keep their exact species, colors, markings, clothing, and proportions identical on every page. If the story features humans or revolves around actions with everyday objects/food/letters/scenes without naming an animal lead, design a consistent recurring cast of 1-3 expressive human characters (with fixed hair, outfits, and accessories) and/or a consistent iconic hero object and setting whose look stays unmistakably coherent from cover through final page. " +
+              "Step 3 (`cover_scene`): Design a vertical front-cover composition featuring this story's actual main cast/subject and setting in the middle 55%, keeping clean calm backdrop space in the top 22% for title overlay and uncluttered ground in the bottom 18% — STRICTLY ZERO text, letters, words, numbers, logos, or frames in the artwork. " +
+              "Step 4 (`pages`): For each page index (0..N-1), write `scene_action` faithfully showing the concrete actions, emotions, and objects of that page in the exact same `art_style_bible` and `character_sheet`. Even if the text mentions alphabet letters or counting words, depict the physical objects, characters, and actions visually without drawing written text, letters, or numbers inside the artwork. " +
+              "Return ONLY JSON: { \"book_mood\": \"...\", \"chosen_style_category\": \"...\", \"art_style_bible\": \"...\", \"character_sheet\": \"...\", \"cover_scene\": \"...\", \"pages\": [ { \"page_index\": 0, \"scene_caption_kr\": \"짧은 한국어 장면 설명 (~해요 체)\", \"key_objects\": [\"object1\", \"object2\"], \"scene_action\": \"...\" } ] }."
           },
           {
             role: "user",
@@ -928,13 +1056,13 @@ async function generatePageIllustrationsWithLLM({ title = "", fullText = "", lev
     const parsed = JSON.parse(data?.choices?.[0]?.message?.content || "{}");
     const styleBible = String(
       parsed.art_style_bible ||
-        "Consistent warm painterly children's picture-book illustration, soft sunlit pastel palette, gentle rounded shapes, cohesive storybook tone, ZERO text or letters anywhere."
+        "Consistent high-craft book illustration with a cohesive rendering medium, expressive lighting, vivid character acting, and unified color palette across cover and every page, ZERO text or letters anywhere."
     ).trim();
     const characterSheet = String(parsed.character_sheet || "").trim();
     const sharedPrefix = `${styleBible}${characterSheet ? ` Characters (identical appearance on cover and every page): ${characterSheet}.` : ""}`;
     const coverScene = String(
       parsed.cover_scene ||
-        `Iconic warm picture-book cover scene for "${title}", protagonist centered in their sunlit world, calm open sky/backdrop in top 22% and calm ground in bottom 18%.`
+        `Iconic picture-book cover scene for "${title}" starring the exact characters and setting from the story, open backdrop in top 22% and calm ground in bottom 18%.`
     ).trim();
     const llmPages = Array.isArray(parsed.pages) ? parsed.pages : [];
 
@@ -942,7 +1070,7 @@ async function generatePageIllustrationsWithLLM({ title = "", fullText = "", lev
       const match =
         llmPages.find((lp) => Number(lp.page_index) === p.page_index) || llmPages[p.page_index];
       const sceneAction = String(match?.scene_action || match?.image_prompt || p.text).trim();
-      const visualPrompt = `${sharedPrefix} Inside story spread for page ${p.page_index + 1}: ${sceneAction}. Wide horizontal 3:2 children's book illustration matching the front cover artwork seamlessly, ZERO text, letters, or numbers in the image.`;
+      const visualPrompt = `${sharedPrefix} Wide horizontal 3:2 book illustration for page ${p.page_index + 1}: ${sceneAction}. Match the exact rendering style, palette, lighting, and character/prop designs of the front cover. STRICTLY ZERO text, letters, words, numbers, captions, or speech bubbles anywhere in the image.`;
       return {
         kind: "page",
         page_index: p.page_index,
@@ -953,7 +1081,7 @@ async function generatePageIllustrationsWithLLM({ title = "", fullText = "", lev
       };
     });
 
-    const coverPrompt = `${sharedPrefix} Vertical 2:3 full-bleed children's picture-book front cover illustration for "${title}": ${coverScene}. Main subject framed in the middle 55%, calm airy open backdrop in the top 22%, uncluttered ground in the bottom 18%, STRICTLY ZERO text, title letters, numbers, or frames anywhere in the artwork.`;
+    const coverPrompt = `${sharedPrefix} Vertical 2:3 full-bleed book front cover artwork for "${title}": ${coverScene}. Main subject framed cleanly in the middle 55%, open calm backdrop in the top 22%, uncluttered ground in the bottom 18%. STRICTLY ZERO text, title letters, words, numbers, logos, or frames anywhere in the artwork.`;
     const allJobs = [
       ...pageJobs,
       {
@@ -1704,10 +1832,7 @@ async function generateBookWorksheetsWithLLM(book) {
   const chunks = Array.isArray(book?.chunks) ? book.chunks : [];
   const translations = Array.isArray(book?.sentence_translations) ? book.sentence_translations : [];
 
-  const sentences = fullText
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const sentences = splitTextIntoSentences(fullText);
 
   const ctx = { title, level, sentences, vocab, chunks, translations };
   const openaiKey = process.env.OPENAI_API_KEY || "";
@@ -2280,11 +2405,7 @@ const GRAMMAR_LINKING_VERBS = new Set(["am", "is", "are", "was", "were", "feel",
 
 function buildDeterministicBookGrammar(book = {}) {
   const fullText = String(book.full_text || "").trim();
-  const sentencesRaw = fullText
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .slice(0, 10);
+  const sentencesRaw = splitTextIntoSentences(fullText).slice(0, 10);
   const existingTrans = Array.isArray(book.sentence_translations) ? book.sentence_translations : [];
 
   const sentences = sentencesRaw.map((sentText, sIdx) => {
@@ -2558,6 +2679,8 @@ async function analyzeBookGrammarWithLLM(book = {}) {
 }
 
 module.exports = {
+  splitTextIntoSentences,
+  splitSentencesIntoPages,
   analyzeTextWithLLM,
   analyzeTextWithLLMAsync,
   analyzeSongLyricsWithLLM,

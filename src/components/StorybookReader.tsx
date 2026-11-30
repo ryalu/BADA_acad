@@ -1159,7 +1159,10 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
                 type="button"
                 onClick={() => {
                   stopVoiceSession();
-                  speakEnglish(book.full_text, weekNum <= 2 ? 0.78 : 0.9, 1.04);
+                  const fullSpoken = sentences
+                    .map((s) => (/[.!?]["'”’)\]]?$/.test(s) ? s : `${s}.`))
+                    .join(" ");
+                  speakEnglish(fullSpoken || book.full_text, weekNum <= 2 ? 0.78 : 0.9, 1.04);
                 }}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700 text-[11px] font-bold transition"
               >

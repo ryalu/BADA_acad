@@ -3,6 +3,7 @@
  */
 
 const {
+  splitSentencesIntoPages,
   analyzeTextWithLLM,
   analyzeTextWithLLMAsync,
   generatePageIllustrationsWithLLM,
@@ -467,7 +468,16 @@ async function runEnsureBookIllustrations(cleanId, options = {}) {
     );
     const src = existingRes.rows[0]?.extraction_source || "";
     const existingIllus = parseJsonField(existingRes.rows[0]?.page_illustrations_json, []);
-    if (!force && src.startsWith("EXTERNAL_LLM_") && existingIllus.length > 0 && Boolean(existingIllus[0]?.image_url)) {
+    const expectedPageCount = splitSentencesIntoPages(b.full_text).length;
+    const existingStoryPages = existingIllus.filter(
+      (p) => p && !p.is_cover && Number(p.page_index) >= 0 && p.image_url
+    );
+    if (
+      !force &&
+      src.startsWith("EXTERNAL_LLM_") &&
+      existingStoryPages.length > 0 &&
+      existingStoryPages.length === expectedPageCount
+    ) {
       return { updated: 0, skipped: 1, engine: "postgresql" };
     }
 
@@ -542,7 +552,16 @@ async function runEnsureBookIllustrations(cleanId, options = {}) {
     .get(tHash);
   const src = existing?.extraction_source || "";
   const existingIllus = parseJsonField(existing?.page_illustrations_json, []);
-  if (!force && src.startsWith("EXTERNAL_LLM_") && existingIllus.length > 0 && Boolean(existingIllus[0]?.image_url)) {
+  const expectedPageCount = splitSentencesIntoPages(b.full_text).length;
+  const existingStoryPages = existingIllus.filter(
+    (p) => p && !p.is_cover && Number(p.page_index) >= 0 && p.image_url
+  );
+  if (
+    !force &&
+    src.startsWith("EXTERNAL_LLM_") &&
+    existingStoryPages.length > 0 &&
+    existingStoryPages.length === expectedPageCount
+  ) {
     return { updated: 0, skipped: 1, engine: "sqlite" };
   }
 

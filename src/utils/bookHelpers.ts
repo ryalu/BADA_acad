@@ -67,12 +67,103 @@ export function getStudentCurrentWeek(user?: StudentUser | null): 1 | 2 | 3 | 4 
   return 4;
 }
 
+const HONORIFIC_END_RE = /(?:^|\s)(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|Prof)\.$/i;
+const NO_BREAK_BEFORE_CAP = new Set([
+  "the", "a", "an", "and", "or", "but", "in", "on", "at", "to", "for", "of",
+  "with", "from", "by", "into", "over", "under", "my", "your", "his", "her",
+  "our", "their", "its", "little", "big", "old", "baby", "mr", "mrs", "ms", "dr", "miss"
+]);
+
+function splitUnpunctuatedLongSegment(seg: string): string[] {
+  const trimmed = String(seg || "").trim();
+  if (!trimmed || trimmed.length <= 95 || /[.!?]/.test(trimmed)) return [trimmed].filter(Boolean);
+
+  if ((trimmed.match(/;/g) || []).length >= 2) {
+    const parts = trimmed.split(/;\s+/).map((s) => s.trim()).filter(Boolean);
+    if (parts.length >= 2) return parts;
+  }
+
+  if ((trimmed.match(/,/g) || []).length >= 3) {
+    const clauses = trimmed.split(/,\s+/).map((s) => s.trim()).filter(Boolean);
+    const grouped: string[] = [];
+    let buf = "";
+    for (const c of clauses) {
+      if (buf && buf.length + c.length + 2 > 75) {
+        grouped.push(buf);
+        buf = c;
+      } else {
+        buf = buf ? `${buf}, ${c}` : c;
+      }
+    }
+    if (buf) grouped.push(buf);
+    if (grouped.length >= 2) return grouped;
+  }
+
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  const capSplits: string[] = [];
+  let cur: string[] = [];
+  for (let i = 0; i < words.length; i += 1) {
+    const w = words[i];
+    const prevBare = cur.length > 0 ? cur[cur.length - 1].replace(/[^a-zA-Z]/g, "").toLowerCase() : "";
+    const isCapStart = /^[A-Z](?:[a-z']*)$/.test(w);
+    if (cur.length >= 2 && isCapStart && !NO_BREAK_BEFORE_CAP.has(prevBare)) {
+      capSplits.push(cur.join(" "));
+      cur = [w];
+    } else {
+      cur.push(w);
+    }
+  }
+  if (cur.length > 0) capSplits.push(cur.join(" "));
+  if (capSplits.length >= 3 && capSplits.every((c) => c.split(/\s+/).length >= 2)) {
+    return capSplits;
+  }
+
+  if (trimmed.length > 130 && words.length > 14) {
+    const chunks: string[] = [];
+    for (let i = 0; i < words.length; i += 11) {
+      chunks.push(words.slice(i, i + 11).join(" "));
+    }
+    return chunks;
+  }
+
+  return [trimmed];
+}
+
+export function splitTextIntoSentences(rawText: string): string[] {
+  const normalized = String(rawText || "").replace(/\r\n?/g, "\n").trim();
+  if (!normalized) return [];
+
+  const lines = normalized
+    .split(/\n+/)
+    .map((line) => line.replace(/[ \t]+/g, " ").trim())
+    .filter(Boolean);
+
+  const out: string[] = [];
+  for (const line of lines) {
+    const rawParts = line
+      .split(/(?<=[.!?]["'”’)\]]?)\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const merged: string[] = [];
+    for (const part of rawParts) {
+      if (merged.length > 0 && HONORIFIC_END_RE.test(merged[merged.length - 1])) {
+        merged[merged.length - 1] = `${merged[merged.length - 1]} ${part}`;
+      } else {
+        merged.push(part);
+      }
+    }
+
+    for (const piece of merged) {
+      out.push(...splitUnpunctuatedLongSegment(piece));
+    }
+  }
+  return out;
+}
+
 export function getBookSentences(book?: Book | null): string[] {
   if (!book || !book.full_text) return [];
-  return book.full_text
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  return splitTextIntoSentences(book.full_text);
 }
 
 export function getSentenceKoreanMeaning(book: Book | null | undefined, sentence: string, sIdx = -1): string {
@@ -104,12 +195,46 @@ export function getSentenceKoreanMeaning(book: Book | null | undefined, sentence
 }
 
 /**
- * Splits a book's sentences into context-aware spreads (1-2 sentences per spread)
- * so children can flip pages like a real book without vertical scrolling.
+ * Splits a book's sentences into context-aware spreads (respecting blank lines or
+ * adapting density for short-line rhymes vs prose) matching the backend pipeline 1-to-1.
  */
 export function splitBookIntoContextPages(book?: Book | null): BookPageSpread[] {
-  const sentences = getBookSentences(book);
+  if (!book || !book.full_text) return [];
+  const normalized = String(book.full_text || "").replace(/\r\n?/g, "\n").trim();
+  if (!normalized) return [];
+
+  const rawBlocks = normalized
+    .split(/\n{2,}/)
+    .map((b) => b.trim())
+    .filter(Boolean);
+  if (rawBlocks.length >= 2 && rawBlocks.length <= 12) {
+    const blockSentences = rawBlocks.map((b) => splitTextIntoSentences(b));
+    const validExplicit = blockSentences.every(
+      (sents) => sents.length >= 1 && sents.length <= 4 && sents.join(" ").length <= 220
+    );
+    if (validExplicit) {
+      let runningIdx = 0;
+      return blockSentences.map((sents, pageIndex) => ({
+        pageIndex,
+        sentences: sents.map((en) => {
+          const sentenceIndex = runningIdx;
+          runningIdx += 1;
+          return { sentenceIndex, en, kr: getSentenceKoreanMeaning(book, en, sentenceIndex) };
+        })
+      }));
+    }
+  }
+
+  const sentences = splitTextIntoSentences(normalized);
   if (!sentences.length) return [];
+
+  const avgLen = sentences.reduce((acc, s) => acc + s.length, 0) / sentences.length;
+  const maxPerPage =
+    sentences.length > 26 && avgLen <= 45
+      ? 4
+      : sentences.length > 14 && avgLen <= 45
+        ? 3
+        : 2;
 
   const spreads: BookPageSpread[] = [];
   let buffer: { sentenceIndex: number; en: string; kr: string }[] = [];
@@ -118,7 +243,7 @@ export function splitBookIntoContextPages(book?: Book | null): BookPageSpread[] 
   sentences.forEach((en, idx) => {
     const kr = getSentenceKoreanMeaning(book, en, idx);
     const shouldBreakBefore =
-      buffer.length >= 2 ||
+      buffer.length >= maxPerPage ||
       (buffer.length >= 1 && (charCount + en.length > 135 || en.length > 90));
 
     if (shouldBreakBefore) {
