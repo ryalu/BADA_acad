@@ -19,6 +19,25 @@ interface TeacherWorksheetsTabProps {
   onDataUpdated: (payload: { books?: Book[] }) => void;
 }
 
+const GOAL_BADGE_MAP: Record<string, { label: string; cls: string }> = {
+  alphabet_phonics: {
+    label: "알파벳·파닉스형",
+    cls: "bg-amber-50 text-amber-800 border-amber-200"
+  },
+  sight_fluency: {
+    label: "유창성·낭독형",
+    cls: "bg-emerald-50 text-emerald-800 border-emerald-200"
+  },
+  grammar_expression: {
+    label: "문장·표현확장형",
+    cls: "bg-indigo-50 text-indigo-800 border-indigo-200"
+  },
+  story_comprehension: {
+    label: "스토리·독해형",
+    cls: "bg-sky-50 text-sky-800 border-sky-200"
+  }
+};
+
 export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
   users,
   books,
@@ -260,7 +279,21 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
                 return (
                   <tr key={b.id} className="hover:bg-[#f4efe5]/55 transition">
                     <td className="py-3.5 pr-3 align-top">
-                      <div className="text-[11px] font-bold text-slate-500">{b.level}</div>
+                      <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                        <span className="text-[11px] font-bold text-slate-500">{b.level}</span>
+                        {(() => {
+                          const gMeta =
+                            GOAL_BADGE_MAP[b.learning_goal || "story_comprehension"] ||
+                            GOAL_BADGE_MAP.story_comprehension;
+                          return (
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${gMeta.cls}`}
+                            >
+                              {gMeta.label}
+                            </span>
+                          );
+                        })()}
+                      </div>
                       <div className="text-sm font-bold text-slate-900">{b.title}</div>
                       <div className="text-xs text-slate-500">{b.subtitle_kr}</div>
                     </td>

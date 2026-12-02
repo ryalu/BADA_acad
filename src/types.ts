@@ -86,6 +86,38 @@ export interface PageIllustration {
   key_objects?: string[];
   image_url?: string;
   svg?: string;
+  source?: "ai" | "uploaded" | "prepared";
+}
+
+export type BookLearningGoal =
+  | "story_comprehension"
+  | "alphabet_phonics"
+  | "sight_fluency"
+  | "grammar_expression";
+
+export type BookArtStylePreset =
+  | "auto"
+  | "3d_cgi"
+  | "cartoon_2d"
+  | "gouache_graphic"
+  | "storybook_watercolor"
+  | "claymation"
+  | "adventure_comic"
+  | "cinematic_digital";
+
+export interface BookPageBlueprint {
+  page_index: number;
+  sentences: string[];
+  kr?: string[];
+  scene_note?: string;
+}
+
+export interface BookArtDirection {
+  style_preset?: BookArtStylePreset;
+  character_note?: string;
+  art_style_bible?: string;
+  character_sheet?: string;
+  has_prepared_art?: boolean;
 }
 
 export interface WorksheetVocabItem {
@@ -186,6 +218,10 @@ export interface Book {
   full_text: string;
   text_hash?: string;
   cover_theme?: string;
+  learning_goal?: BookLearningGoal;
+  pages?: BookPageBlueprint[];
+  art_direction?: BookArtDirection;
+  cover_version?: string;
   vocab: VocabItem[];
   chunks: ChunkItem[];
   core_expressions: CoreExpression[];

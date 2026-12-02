@@ -358,6 +358,51 @@ function renderMatchingColumns(
     </div>`;
 }
 
+function extractAlphabetPhonicsEntries(
+  targetBook: Book,
+  words: WorksheetVocabItem[],
+  origin: string
+) {
+  const byLetter = new Map<
+    string,
+    { letterUpper: string; letterLower: string; pairLabel: string; word: string; meaning_kr: string; thumbHtml: string }
+  >();
+  const sentences = getBookSentences(targetBook);
+  for (const s of sentences) {
+    const cleanToks = s.split(/\s+/).map((t) => t.replace(/[^a-zA-Z]/g, "")).filter(Boolean);
+    if (cleanToks.length >= 2 && cleanToks[0].length === 1) {
+      const upper = cleanToks[0].toUpperCase();
+      if (!byLetter.has(upper)) {
+        const contentWord =
+          cleanToks.find((w, idx) => idx > 0 && w.toLowerCase().startsWith(upper.toLowerCase()) && w.length >= 2) ||
+          cleanToks[cleanToks.length - 1];
+        const matchedV = words.find((w) => w.word.toLowerCase() === contentWord.toLowerCase());
+        byLetter.set(upper, {
+          letterUpper: upper,
+          letterLower: upper.toLowerCase(),
+          pairLabel: `${upper} ${upper.toLowerCase()}`,
+          word: matchedV?.word || contentWord,
+          meaning_kr: matchedV?.meaning_kr || contentWord,
+          thumbHtml: renderVocabThumb(matchedV?.image_url, contentWord, origin, 48)
+        });
+      }
+    }
+  }
+  for (const w of words) {
+    const ch = String(w.word || "").replace(/[^a-zA-Z]/g, "").slice(0, 1).toUpperCase();
+    if (!ch || byLetter.has(ch)) continue;
+    byLetter.set(ch, {
+      letterUpper: ch,
+      letterLower: ch.toLowerCase(),
+      pairLabel: `${ch} ${ch.toLowerCase()}`,
+      word: w.word,
+      meaning_kr: w.meaning_kr,
+      thumbHtml: renderVocabThumb(w.image_url, w.word, origin, 48)
+    });
+  }
+  return Array.from(byLetter.values()).slice(0, 5);
+}
+
 function buildWeek1Pages({
   targetBook,
   data,
@@ -378,94 +423,196 @@ function buildWeek1Pages({
   const setB = words.slice(4, 8).length >= 2 ? words.slice(4, 8) : words.slice(0, 4);
   const levelRank = getBookLevelRank(targetBook.level);
   const supportEarlyShadow = levelRank <= 3;
+  const learningGoal = targetBook.learning_goal || "story_comprehension";
 
-  // Week 1 · Day 1 (KR): 그림-단어 선 잇기 + 그림자 따라쓰기
-  const day1 = wrapWorksheetPage({
-    bookTitle: targetBook.title,
-    weekNum: 1,
-    dayNum: 1,
-    theme,
-    nameMode,
-    studentName,
-    pageLabel: "Week 1 · Day 1",
-    bodyHtml: `
-      <div class="q-block">
-        <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 그림과 뜻을 보고 알맞은 영단어와 선으로 이어 보세요.</div>
-        ${renderMatchingColumns(
-          setA.map((w) => ({
-            labelHtml: `<div class="match-left-row">${renderVocabThumb(w.image_url, w.word, origin, 54)}<span class="kr-label">${escHtml(w.meaning_kr)}</span></div>`
-          })),
-          setA.map((w) => ({
-            labelHtml: `<span class="en-word-big">${escHtml(w.word)}</span>`
-          }))
-        )}
-      </div>
-      <div class="q-block">
-        <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 큰 소리로 읽으며 그림자 글씨를 따라 써 보세요.</div>
-        <div class="two-col">
-          ${setA
-            .map(
-              (w) => `
-              <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
-                <div class="trace-head">
-                  <strong class="kr-label">${escHtml(w.meaning_kr)}</strong>
-                  <span class="en-chip">${escHtml(w.word)}</span>
-                </div>
-                ${renderRuledSvgBlock({ text: w.word, showShadow: true, fontSize: 31, maxChars: 14, svgWidth: 245, theme })}
-              </div>`
-            )
-            .join("")}
-        </div>
-      </div>`
-  });
+  let day1: string;
+  let day2: string;
 
-  // Week 1 · Day 2 (EN): Circle the matching word. + Read and trace.
-  const day2 = wrapWorksheetPage({
-    bookTitle: targetBook.title,
-    weekNum: 1,
-    dayNum: 2,
-    theme,
-    nameMode,
-    studentName,
-    pageLabel: "Week 1 · Day 2",
-    bodyHtml: `
-      <div class="q-block">
-        <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> Circle the matching word.</div>
-        <div class="list-stack">
-          ${setB
-            .map((w, idx) => {
-              const choices = shuffleChoicesDeterministic([w.word, ...(w.distractors || [])], idx);
-              return `
-                <div class="choice-row" style="border-color:${theme.softBorder};">
-                  <div class="choice-prompt">
-                    ${renderVocabThumb(w.image_url, w.word, origin, 54)}
-                    <span class="kr-label">${escHtml(w.meaning_kr)}</span>
-                  </div>
-                  <div class="choice-pills">
-                    ${choices.map((c) => `<span class="circle-opt">${escHtml(c)}</span>`).join("")}
-                  </div>
-                </div>`;
-            })
-            .join("")}
+  if (learningGoal === "alphabet_phonics") {
+    const alphaItems = extractAlphabetPhonicsEntries(targetBook, words, origin);
+    const matchSet = alphaItems.slice(0, 4);
+    const allLetters = ["A", "B", "C", "D", "E", "F", "M", "P", "S", "T"];
+
+    day1 = wrapWorksheetPage({
+      bookTitle: targetBook.title,
+      weekNum: 1,
+      dayNum: 1,
+      theme,
+      nameMode,
+      studentName,
+      pageLabel: "Week 1 · Day 1",
+      bodyHtml: `
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 그림과 단어의 첫소리 알파벳(대·소문자)을 선으로 이어 보세요.</div>
+          ${renderMatchingColumns(
+            matchSet.map((it) => ({
+              labelHtml: `<span class="en-word-big">${escHtml(it.pairLabel)}</span>`
+            })),
+            matchSet.map((it) => ({
+              labelHtml: `<div class="match-left-row">${it.thumbHtml}<span class="en-chunk">${escHtml(it.word)}</span> <span class="kr-small">(${escHtml(it.meaning_kr)})</span></div>`
+            }))
+          )}
         </div>
-      </div>
-      <div class="q-block">
-        <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> Read and trace.</div>
-        <div class="two-col">
-          ${setB
-            .map(
-              (w) => `
-              <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
-                <div class="trace-head">
-                  <strong class="kr-label">${escHtml(w.meaning_kr)}</strong>
-                </div>
-                ${renderRuledSvgBlock({ text: w.word, showShadow: true, fontSize: 31, maxChars: 14, svgWidth: 245, theme })}
-              </div>`
-            )
-            .join("")}
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 첫소리 알파벳과 단어를 소리 내어 읽으며 3선 노트에 따라 써 보세요.</div>
+          <div class="two-col">
+            ${matchSet
+              .map(
+                (it) => `
+                <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                  <div class="trace-head">
+                    <strong class="kr-label">${escHtml(it.meaning_kr)}</strong>
+                    <span class="en-chip">${escHtml(it.pairLabel)} · ${escHtml(it.word)}</span>
+                  </div>
+                  ${renderRuledSvgBlock({ text: `${it.letterUpper}${it.letterLower} ${it.word}`, showShadow: true, fontSize: 28, maxChars: 16, svgWidth: 245, theme })}
+                </div>`
+              )
+              .join("")}
+          </div>
+        </div>`
+    });
+
+    day2 = wrapWorksheetPage({
+      bookTitle: targetBook.title,
+      weekNum: 1,
+      dayNum: 2,
+      theme,
+      nameMode,
+      studentName,
+      pageLabel: "Week 1 · Day 2",
+      bodyHtml: `
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> Beginning Sound! 그림과 뜻을 보고 알맞은 첫소리 알파벳에 동그라미 하세요.</div>
+          <div class="list-stack">
+            ${setB
+              .map((w, idx) => {
+                const targetCh = (w.word.replace(/[^a-zA-Z]/g, "").slice(0, 1) || "A").toUpperCase();
+                const d1 = allLetters.find((ch) => ch !== targetCh) || "B";
+                const d2 = allLetters.find((ch) => ch !== targetCh && ch !== d1) || "C";
+                const choices = shuffleChoicesDeterministic(
+                  [`${targetCh} ${targetCh.toLowerCase()}`, `${d1} ${d1.toLowerCase()}`, `${d2} ${d2.toLowerCase()}`],
+                  idx
+                );
+                return `
+                  <div class="choice-row" style="border-color:${theme.softBorder};">
+                    <div class="choice-prompt">
+                      ${renderVocabThumb(w.image_url, w.word, origin, 52)}
+                      <span class="kr-label">${escHtml(w.meaning_kr)}</span>
+                    </div>
+                    <div class="choice-pills">
+                      ${choices.map((c) => `<span class="circle-opt">${escHtml(c)}</span>`).join("")}
+                    </div>
+                  </div>`;
+              })
+              .join("")}
+          </div>
         </div>
-      </div>`
-  });
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> Read the word aloud and trace it neatly.</div>
+          <div class="two-col">
+            ${setB
+              .map(
+                (w) => `
+                <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                  <div class="trace-head">
+                    <strong class="kr-label">${escHtml(w.meaning_kr)}</strong>
+                  </div>
+                  ${renderRuledSvgBlock({ text: w.word, showShadow: true, fontSize: 31, maxChars: 14, svgWidth: 245, theme })}
+                </div>`
+              )
+              .join("")}
+          </div>
+        </div>`
+    });
+  } else {
+    // Week 1 · Day 1 (KR): 그림-단어 선 잇기 + 그림자 따라쓰기
+    day1 = wrapWorksheetPage({
+      bookTitle: targetBook.title,
+      weekNum: 1,
+      dayNum: 1,
+      theme,
+      nameMode,
+      studentName,
+      pageLabel: "Week 1 · Day 1",
+      bodyHtml: `
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 그림과 뜻을 보고 알맞은 영단어와 선으로 이어 보세요.</div>
+          ${renderMatchingColumns(
+            setA.map((w) => ({
+              labelHtml: `<div class="match-left-row">${renderVocabThumb(w.image_url, w.word, origin, 54)}<span class="kr-label">${escHtml(w.meaning_kr)}</span></div>`
+            })),
+            setA.map((w) => ({
+              labelHtml: `<span class="en-word-big">${escHtml(w.word)}</span>`
+            }))
+          )}
+        </div>
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 큰 소리로 읽으며 그림자 글씨를 따라 써 보세요.</div>
+          <div class="two-col">
+            ${setA
+              .map(
+                (w) => `
+                <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                  <div class="trace-head">
+                    <strong class="kr-label">${escHtml(w.meaning_kr)}</strong>
+                    <span class="en-chip">${escHtml(w.word)}</span>
+                  </div>
+                  ${renderRuledSvgBlock({ text: w.word, showShadow: true, fontSize: 31, maxChars: 14, svgWidth: 245, theme })}
+                </div>`
+              )
+              .join("")}
+          </div>
+        </div>`
+    });
+
+    // Week 1 · Day 2 (EN): Circle the matching word. + Read and trace.
+    day2 = wrapWorksheetPage({
+      bookTitle: targetBook.title,
+      weekNum: 1,
+      dayNum: 2,
+      theme,
+      nameMode,
+      studentName,
+      pageLabel: "Week 1 · Day 2",
+      bodyHtml: `
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> Circle the matching word.</div>
+          <div class="list-stack">
+            ${setB
+              .map((w, idx) => {
+                const choices = shuffleChoicesDeterministic([w.word, ...(w.distractors || [])], idx);
+                return `
+                  <div class="choice-row" style="border-color:${theme.softBorder};">
+                    <div class="choice-prompt">
+                      ${renderVocabThumb(w.image_url, w.word, origin, 54)}
+                      <span class="kr-label">${escHtml(w.meaning_kr)}</span>
+                    </div>
+                    <div class="choice-pills">
+                      ${choices.map((c) => `<span class="circle-opt">${escHtml(c)}</span>`).join("")}
+                    </div>
+                  </div>`;
+              })
+              .join("")}
+          </div>
+        </div>
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> Read and trace.</div>
+          <div class="two-col">
+            ${setB
+              .map(
+                (w) => `
+                <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                  <div class="trace-head">
+                    <strong class="kr-label">${escHtml(w.meaning_kr)}</strong>
+                  </div>
+                  ${renderRuledSvgBlock({ text: w.word, showShadow: true, fontSize: 31, maxChars: 14, svgWidth: 245, theme })}
+                </div>`
+              )
+              .join("")}
+          </div>
+        </div>`
+    });
+  }
 
   // Week 1 · Day 3 (KR): 빠진 알파벳 채우기 + 따라 쓰기
   const day3Words = words.slice(0, 5);
@@ -619,42 +766,153 @@ function buildWeek2Pages({
   const setA = chunks.slice(0, 4);
   const levelRank = getBookLevelRank(targetBook.level);
   const supportEarlyShadow = levelRank <= 3;
+  const learningGoal = targetBook.learning_goal || "story_comprehension";
 
-  // Week 2 · Day 1 (KR): 한-영 덩어리 선 잇기 + 따라 쓰기
-  const day1 = wrapWorksheetPage({
-    bookTitle: targetBook.title,
-    weekNum: 2,
-    dayNum: 1,
-    theme,
-    nameMode,
-    studentName,
-    pageLabel: "Week 2 · Day 1",
-    bodyHtml: `
-      <div class="q-block">
-        <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 우리말과 같은 뜻의 영어 표현을 선으로 이어 보세요.</div>
-        ${renderMatchingColumns(
-          setA.map((c) => ({ labelHtml: `<span class="kr-label">${escHtml(c.daily_kr || c.kr)}</span>` })),
-          setA.map((c) => ({ labelHtml: `<span class="en-chunk">${escHtml(c.en)}</span>` }))
-        )}
-      </div>
-      <div class="q-block">
-        <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 그림자 글씨를 따라 쓰며 소리 내어 읽어 보세요.</div>
-        <div class="list-stack">
-          ${setA.slice(0, 3)
-            .map(
-              (c) => `
-              <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
-                <div class="trace-head">
-                  <strong class="kr-label">${escHtml(c.daily_kr || c.kr)}</strong>
-                  <span class="en-chip">${escHtml(c.en)}</span>
-                </div>
-                ${renderRuledSvgBlock({ text: c.en, showShadow: true, fontSize: 27, maxChars: 30, svgWidth: 490, theme })}
-              </div>`
-            )
-            .join("")}
+  let day1: string;
+  if (learningGoal === "alphabet_phonics") {
+    const rhythmLines = data.sentenceItems.slice(0, 4);
+    day1 = wrapWorksheetPage({
+      bookTitle: targetBook.title,
+      weekNum: 2,
+      dayNum: 1,
+      theme,
+      nameMode,
+      studentName,
+      pageLabel: "Week 2 · Day 1",
+      bodyHtml: `
+        <div class="q-block q-block-grow">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 리듬과 첫소리를 살려 3번 소리 내어 읽고 □에 표시(✓)한 뒤 따라 써 보세요.</div>
+          <div class="list-stack list-stack-grow">
+            ${rhythmLines
+              .map(
+                (s) => `
+                <div class="speak-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                  <div class="speak-top">
+                    <strong class="kr-big-prompt">${escHtml(s.en)} <span class="kr-small">(${escHtml(s.daily_kr || s.kr)})</span></strong>
+                    <div class="check-trio"><span>□</span><span>□</span><span>□</span></div>
+                  </div>
+                  ${renderRuledSvgBlock({
+                    text: s.en,
+                    showShadow: true,
+                    fontSize: 25,
+                    maxChars: 34,
+                    svgWidth: 490,
+                    theme
+                  })}
+                </div>`
+              )
+              .join("")}
+          </div>
+        </div>`
+    });
+  } else if (learningGoal === "sight_fluency") {
+    day1 = wrapWorksheetPage({
+      bookTitle: targetBook.title,
+      weekNum: 2,
+      dayNum: 1,
+      theme,
+      nameMode,
+      studentName,
+      pageLabel: "Week 2 · Day 1",
+      bodyHtml: `
+        <div class="q-block q-block-grow">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 호흡 덩어리( / )를 느끼며 3번 유창하게 소리 내어 읽고 □에 체크(✓)해 보세요.</div>
+          <div class="list-stack list-stack-grow">
+            ${setA
+              .map(
+                (c) => `
+                <div class="speak-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                  <div class="speak-top">
+                    <strong class="kr-big-prompt">/ ${escHtml(c.en)} / <span class="kr-small">(${escHtml(c.daily_kr || c.kr)})</span></strong>
+                    <div class="check-trio"><span>□</span><span>□</span><span>□</span></div>
+                  </div>
+                  ${renderRuledSvgBlock({
+                    text: c.en,
+                    showShadow: supportEarlyShadow,
+                    fontSize: 26,
+                    maxChars: 32,
+                    svgWidth: 490,
+                    theme
+                  })}
+                </div>`
+              )
+              .join("")}
+          </div>
+        </div>`
+    });
+  } else if (learningGoal === "grammar_expression") {
+    day1 = wrapWorksheetPage({
+      bookTitle: targetBook.title,
+      weekNum: 2,
+      dayNum: 1,
+      theme,
+      nameMode,
+      studentName,
+      pageLabel: "Week 2 · Day 1",
+      bodyHtml: `
+        <div class="q-block q-block-grow">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 문장의 핵심 자리(빈칸)에 알맞은 단어를 채우고 전체 표현을 바르게 써 보세요.</div>
+          <div class="list-stack list-stack-grow">
+            ${setA
+              .map(
+                (c, idx) => `
+                <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                  <div class="trace-head">
+                    <span class="q-mini-num">${idx + 1}</span>
+                    <strong class="kr-label">${escHtml(c.daily_kr || c.kr)}</strong>
+                  </div>
+                  <div class="blank-line-en">${escHtml(c.blank_en)}</div>
+                  ${renderRuledSvgBlock({
+                    text: c.en,
+                    showShadow: false,
+                    fontSize: 25,
+                    maxChars: 34,
+                    svgWidth: 490,
+                    theme
+                  })}
+                </div>`
+              )
+              .join("")}
+          </div>
+        </div>`
+    });
+  } else {
+    // Week 2 · Day 1 (KR): 한-영 덩어리 선 잇기 + 따라 쓰기
+    day1 = wrapWorksheetPage({
+      bookTitle: targetBook.title,
+      weekNum: 2,
+      dayNum: 1,
+      theme,
+      nameMode,
+      studentName,
+      pageLabel: "Week 2 · Day 1",
+      bodyHtml: `
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 우리말과 같은 뜻의 영어 표현을 선으로 이어 보세요.</div>
+          ${renderMatchingColumns(
+            setA.map((c) => ({ labelHtml: `<span class="kr-label">${escHtml(c.daily_kr || c.kr)}</span>` })),
+            setA.map((c) => ({ labelHtml: `<span class="en-chunk">${escHtml(c.en)}</span>` }))
+          )}
         </div>
-      </div>`
-  });
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 그림자 글씨를 따라 쓰며 소리 내어 읽어 보세요.</div>
+          <div class="list-stack">
+            ${setA.slice(0, 3)
+              .map(
+                (c) => `
+                <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                  <div class="trace-head">
+                    <strong class="kr-label">${escHtml(c.daily_kr || c.kr)}</strong>
+                    <span class="en-chip">${escHtml(c.en)}</span>
+                  </div>
+                  ${renderRuledSvgBlock({ text: c.en, showShadow: true, fontSize: 27, maxChars: 30, svgWidth: 490, theme })}
+                </div>`
+              )
+              .join("")}
+          </div>
+        </div>`
+    });
+  }
 
   // Week 2 · Day 2 (EN): Look at the picture. Circle the right expression. + Trace.
   const firstScene = toAssetUrl(pageIllustrations[0]?.image_url || theme.coverImageUrl, origin);
@@ -857,64 +1115,110 @@ function buildWeek3Pages({
   const sents = data.sentenceItems;
   const levelRank = getBookLevelRank(targetBook.level);
   const showShadowW34 = levelRank <= 3;
+  const learningGoal = targetBook.learning_goal || "story_comprehension";
 
-  // Week 3 · Day 1 (KR): 이야기 장면 순서 번호 매기기 + 핵심 문장 쓰기 (Pre~Lv3 그림자)
-  const sceneCards = sents.slice(0, 4).map((s, idx) => ({
-    idx,
-    en: s.en,
-    kr: s.kr,
-    img: toAssetUrl(pageIllustrations[idx]?.image_url || theme.coverImageUrl, origin)
-  }));
-  const mixedScenes = rotateArray(sceneCards, 1);
+  let day1: string;
+  if (learningGoal === "sight_fluency") {
+    day1 = wrapWorksheetPage({
+      bookTitle: targetBook.title,
+      weekNum: 3,
+      dayNum: 1,
+      theme,
+      nameMode,
+      studentName,
+      pageLabel: "Week 3 · Day 1",
+      bodyHtml: `
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 반복 패턴의 단어를 바꿔 보며 3번 유창하게 소리 내어 읽어 보세요.</div>
+          <div class="list-stack">
+            ${data.patternSwaps.slice(0, 3)
+              .map(
+                (ps) => `
+                <div class="speak-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                  <div class="speak-top">
+                    <strong class="kr-big-prompt">${escHtml(ps.pattern_en)} <span class="kr-small">(${escHtml(ps.base_kr)})</span></strong>
+                    <div class="check-trio"><span>□</span><span>□</span><span>□</span></div>
+                  </div>
+                  ${renderRuledSvgBlock({ text: ps.example_en || ps.base_en, showShadow: showShadowW34, fontSize: 24, maxChars: 34, svgWidth: 490, theme })}
+                </div>`
+              )
+              .join("")}
+          </div>
+        </div>
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 오늘의 핵심 문장을 막힘없이 2번 써 보세요.</div>
+          <div class="list-stack">
+            ${sents.slice(0, 2)
+              .map(
+                (s) => `
+                <div class="trace-card" style="border-color:${theme.softBorder};">
+                  <div class="trace-head"><strong class="kr-label">${escHtml(s.kr)}</strong></div>
+                  ${renderRuledSvgBlock({ text: s.en, showShadow: showShadowW34, fontSize: 24, maxChars: 34, svgWidth: 490, theme })}
+                </div>`
+              )
+              .join("")}
+          </div>
+        </div>`
+    });
+  } else {
+    // Week 3 · Day 1 (KR): 이야기 장면 순서 번호 매기기 + 핵심 문장 쓰기 (Pre~Lv3 그림자)
+    const sceneCards = sents.slice(0, 4).map((s, idx) => ({
+      idx,
+      en: s.en,
+      kr: s.kr,
+      img: toAssetUrl(pageIllustrations[idx]?.image_url || theme.coverImageUrl, origin)
+    }));
+    const mixedScenes = rotateArray(sceneCards, 1);
 
-  const day1 = wrapWorksheetPage({
-    bookTitle: targetBook.title,
-    weekNum: 3,
-    dayNum: 1,
-    theme,
-    nameMode,
-    studentName,
-    pageLabel: "Week 3 · Day 1",
-    bodyHtml: `
-      <div class="q-block">
-        <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 원서 이야기 순서대로 ( ) 안에 1, 2, 3 번호를 적어 보세요.</div>
-        <div class="two-col">
-          ${mixedScenes
-            .map(
-              (sc) => `
-              <div class="order-scene-card" style="border-color:${theme.softBorder};">
-                <div class="order-head">
-                  <span class="order-circle">( &nbsp;&nbsp; )</span>
-                  <span class="kr-small">${escHtml(sc.kr || sc.en)}</span>
-                </div>
-                ${
-                  sc.img
-                    ? `<img src="${escHtml(sc.img)}" alt="Scene" class="order-thumb" />`
-                    : ""
-                }
-              </div>`
-            )
-            .join("")}
+    day1 = wrapWorksheetPage({
+      bookTitle: targetBook.title,
+      weekNum: 3,
+      dayNum: 1,
+      theme,
+      nameMode,
+      studentName,
+      pageLabel: "Week 3 · Day 1",
+      bodyHtml: `
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 원서 이야기 순서대로 ( ) 안에 1, 2, 3 번호를 적어 보세요.</div>
+          <div class="two-col">
+            ${mixedScenes
+              .map(
+                (sc) => `
+                <div class="order-scene-card" style="border-color:${theme.softBorder};">
+                  <div class="order-head">
+                    <span class="order-circle">( &nbsp;&nbsp; )</span>
+                    <span class="kr-small">${escHtml(sc.kr || sc.en)}</span>
+                  </div>
+                  ${
+                    sc.img
+                      ? `<img src="${escHtml(sc.img)}" alt="Scene" class="order-thumb" />`
+                      : ""
+                  }
+                </div>`
+              )
+              .join("")}
+          </div>
         </div>
-      </div>
-      <div class="q-block">
-        <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 이야기 문장을 3선 노트에 바르게 써 보세요.</div>
-        <div class="list-stack">
-          ${sents.slice(0, 2)
-            .map(
-              (s) => `
-              <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
-                <div class="trace-head">
-                  <strong class="kr-label">${escHtml(s.kr)}</strong>
-                </div>
-                ${showShadowW34 ? "" : `<div class="model-line-en">${escHtml(s.en)}</div>`}
-                ${renderRuledSvgBlock({ text: s.en, showShadow: showShadowW34, fontSize: 24, maxChars: 34, svgWidth: 490, theme })}
-              </div>`
-            )
-            .join("")}
-        </div>
-      </div>`
-  });
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 이야기 문장을 3선 노트에 바르게 써 보세요.</div>
+          <div class="list-stack">
+            ${sents.slice(0, 2)
+              .map(
+                (s) => `
+                <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                  <div class="trace-head">
+                    <strong class="kr-label">${escHtml(s.kr)}</strong>
+                  </div>
+                  ${showShadowW34 ? "" : `<div class="model-line-en">${escHtml(s.en)}</div>`}
+                  ${renderRuledSvgBlock({ text: s.en, showShadow: showShadowW34, fontSize: 24, maxChars: 34, svgWidth: 490, theme })}
+                </div>`
+              )
+              .join("")}
+          </div>
+        </div>`
+    });
+  }
 
   // Week 3 · Day 2 (EN): Read and circle O or X. + Write the sentences.
   const day2 = wrapWorksheetPage({
@@ -1087,45 +1391,95 @@ function buildWeek4Pages({
   const sents = data.sentenceItems;
   const levelRank = getBookLevelRank(targetBook.level);
   const showShadowW34 = levelRank <= 3;
+  const learningGoal = targetBook.learning_goal || "story_comprehension";
 
-  // Week 4 · Day 1 (EN): Put the parts in order and write the sentence.
-  const day1 = wrapWorksheetPage({
-    bookTitle: targetBook.title,
-    weekNum: 4,
-    dayNum: 1,
-    theme,
-    nameMode,
-    studentName,
-    pageLabel: "Week 4 · Day 1",
-    bodyHtml: `
-      <div class="q-block q-block-grow">
-        <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> Put the parts in order and write the sentence.</div>
-        <div class="list-stack list-stack-grow">
-          ${sents.slice(0, 3)
-            .map(
-              (s, idx) => `
-              <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
-                <div class="trace-head">
-                  <span class="q-mini-num">${idx + 1}</span>
-                  <strong class="kr-label">${escHtml(s.kr)}</strong>
-                </div>
-                <div class="scramble-row">
-                  ${(s.scrambled_chunks || []).map((p) => `<span class="word-tile">${escHtml(p)}</span>`).join("")}
-                </div>
-                ${renderRuledSvgBlock({
-                  text: s.en,
-                  showShadow: showShadowW34,
-                  fontSize: 24,
-                  maxChars: 34,
-                  svgWidth: 490,
-                  theme
-                })}
-              </div>`
-            )
-            .join("")}
-        </div>
-      </div>`
-  });
+  let day1: string;
+  if (learningGoal === "grammar_expression") {
+    const coreExprs =
+      targetBook.core_expressions && targetBook.core_expressions.length > 0
+        ? targetBook.core_expressions.slice(0, 3)
+        : data.patternSwaps.slice(0, 3).map((p, idx) => ({
+            rank: idx + 1,
+            expression: p.pattern_en,
+            meaning_kr: p.pattern_kr,
+            pattern_note: p.example_en
+          }));
+    day1 = wrapWorksheetPage({
+      bookTitle: targetBook.title,
+      weekNum: 4,
+      dayNum: 1,
+      theme,
+      nameMode,
+      studentName,
+      pageLabel: "Week 4 · Day 1",
+      bodyHtml: `
+        <div class="q-block q-block-grow">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 원서의 핵심 표현 구조를 활용해 나만의 새로운 영어 문장을 영작해 보세요.</div>
+          <div class="list-stack list-stack-grow">
+            ${coreExprs
+              .map(
+                (expr, idx) => `
+                <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                  <div class="trace-head">
+                    <span class="q-mini-num">${idx + 1}</span>
+                    <strong class="en-chunk">${escHtml(expr.expression)}</strong>
+                    <span class="kr-small">${escHtml(expr.meaning_kr)}</span>
+                  </div>
+                  ${expr.pattern_note ? `<div class="kr-small" style="margin-bottom:4px;">활용 예: ${escHtml(expr.pattern_note)}</div>` : ""}
+                  ${renderRuledSvgBlock({
+                    text: "",
+                    showShadow: false,
+                    fontSize: 24,
+                    maxChars: 34,
+                    svgWidth: 490,
+                    theme
+                  })}
+                </div>`
+              )
+              .join("")}
+          </div>
+        </div>`
+    });
+  } else {
+    // Week 4 · Day 1 (EN): Put the parts in order and write the sentence.
+    day1 = wrapWorksheetPage({
+      bookTitle: targetBook.title,
+      weekNum: 4,
+      dayNum: 1,
+      theme,
+      nameMode,
+      studentName,
+      pageLabel: "Week 4 · Day 1",
+      bodyHtml: `
+        <div class="q-block q-block-grow">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> Put the parts in order and write the sentence.</div>
+          <div class="list-stack list-stack-grow">
+            ${sents.slice(0, 3)
+              .map(
+                (s, idx) => `
+                <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                  <div class="trace-head">
+                    <span class="q-mini-num">${idx + 1}</span>
+                    <strong class="kr-label">${escHtml(s.kr)}</strong>
+                  </div>
+                  <div class="scramble-row">
+                    ${(s.scrambled_chunks || []).map((p) => `<span class="word-tile">${escHtml(p)}</span>`).join("")}
+                  </div>
+                  ${renderRuledSvgBlock({
+                    text: s.en,
+                    showShadow: showShadowW34,
+                    fontSize: 24,
+                    maxChars: 34,
+                    svgWidth: 490,
+                    theme
+                  })}
+                </div>`
+              )
+              .join("")}
+          </div>
+        </div>`
+    });
+  }
 
   // Week 4 · Day 2 (KR): 고민 없이 한 -> 영 즉답 말하기 & 쓰기
   const recallItems = [
@@ -1389,7 +1743,9 @@ export function buildWorksheetDocumentHtml({
   );
 
   const customCoverEndpoint = targetBook.has_custom_cover
-    ? `/api/books/cover?bookId=${encodeURIComponent(targetBook.id)}&v=${encodeURIComponent(targetBook.text_hash || "1")}`
+    ? `/api/books/cover?bookId=${encodeURIComponent(targetBook.id)}&v=${encodeURIComponent(
+        targetBook.cover_version || targetBook.text_hash || "1"
+      )}`
     : "";
   const resolvedCoverUrl = toAssetUrl(
     coverIll?.image_url ||

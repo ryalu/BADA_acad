@@ -1,0 +1,42 @@
+{
+  "id": "example_custom_book",
+  "title": "Sample Alphabet Rhythm Book",
+  "subtitle_kr": "예시 알파벳 리듬 원서 (이 폴더를 복사해 새 책을 구성하세요)",
+  "level": "Pre-Level",
+  "grade_recommended": "유치 ~ 초등 1학년",
+  "learning_goal": "alphabet_phonics",
+  "cover_theme": "aqua",
+  "cover_image": "cover.jpg",
+  "art_direction": {
+    "style_preset": "cartoon_2d",
+    "character_note": "주인공 소녀는 초록색 멜빵치마와 노란 머리핀, 갈색 단발머리이며, 매 페이지 소품 색상을 정확히 유지합니다."
+  },
+  "pages": [
+    {
+      "page_index": 0,
+      "sentences": [
+        "A sees an apple",
+        "B bites it"
+      ],
+      "kr": [
+        "A가 사과를 보아요",
+        "B가 한 입 베어 물어요"
+      ],
+      "scene_note": "빨간 사과를 발견한 주인공과 친구들이 밝게 웃는 장면",
+      "image": "page_01.jpg"
+    },
+    {
+      "page_index": 1,
+      "sentences": [
+        "C cuts a cake",
+        "D shares it with everyone"
+      ],
+      "kr": [
+        "C가 케이크를 잘라요",
+        "D가 모두와 함께 나눠 먹어요"
+      ],
+      "scene_note": "식탁 위 케이크를 함께 나누는 따뜻한 장면",
+      "image": "page_02.jpg"
+    }
+  ]
+}

@@ -29,6 +29,8 @@ const {
   ensureBookIllustrations,
   getIllustrationJobStatus,
   reanalyzeAllBooksWithLLM,
+  uploadBookIllustration,
+  regenerateSingleBookIllustration,
   saveStudentRecording,
   listStudentRecordings,
   getCachedTtsAudio,
@@ -57,6 +59,7 @@ const {
   updateStudentGrammarSettings
 } = require("./db");
 const {
+  planBookPagesWithLLM,
   evaluatePopoSpeech,
   evaluateWordPronunciationWithAI,
   generateTeacherQuestions,
@@ -344,13 +347,57 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, ...status });
     }
 
+    if (pathname === "/api/books/illustrations/upload" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req, 6 * 1024 * 1024);
+        const result = await uploadBookIllustration(body);
+        const updatedBootstrap = await getAllBootstrapData();
+        return sendJson(res, 200, {
+          ok: true,
+          bookId: body.bookId,
+          ...result,
+          books: updatedBootstrap.books
+        });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/books/illustrations/regenerate-page" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const result = await regenerateSingleBookIllustration(body);
+        const updatedBootstrap = await getAllBootstrapData();
+        return sendJson(res, 200, {
+          ok: true,
+          bookId: body.bookId,
+          ...result,
+          books: updatedBootstrap.books
+        });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/books/plan-pages" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const pages = await planBookPagesWithLLM(body);
+        return sendJson(res, 200, { ok: true, pages });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
     // 2-B. Register New Book into DB (so it appears in Student Assignment Dropdown)
     if (pathname === "/api/books/create" && req.method === "POST") {
       const body = await parseJsonBody(req);
       try {
         const created = await createBook(body);
         const updatedBootstrap = await getAllBootstrapData();
-        ensureBookIllustrations(created.book.id).catch(() => {});
+        if (!body.skipAutoIllustrations) {
+          ensureBookIllustrations(created.book.id).catch(() => {});
+        }
         getOrCreateBookWorksheets(created.book.id, false).catch(() => {});
         return sendJson(res, 200, {
           ok: true,
@@ -369,7 +416,9 @@ const server = http.createServer(async (req, res) => {
         const body = await parseJsonBody(req);
         const updated = await updateBook(body);
         const updatedBootstrap = await getAllBootstrapData();
-        ensureBookIllustrations(updated.book.id).catch(() => {});
+        if (!body.skipAutoIllustrations) {
+          ensureBookIllustrations(updated.book.id).catch(() => {});
+        }
         getOrCreateBookWorksheets(updated.book.id, true).catch(() => {});
         return sendJson(res, 200, {
           ok: true,

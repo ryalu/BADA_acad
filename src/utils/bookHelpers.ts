@@ -136,7 +136,7 @@ export function splitTextIntoSentences(rawText: string): string[] {
   const lines = normalized
     .split(/\n+/)
     .map((line) => line.replace(/[ \t]+/g, " ").trim())
-    .filter(Boolean);
+    .filter((line) => Boolean(line) && !/^---+$/.test(line));
 
   const out: string[] = [];
   for (const line of lines) {
@@ -162,7 +162,11 @@ export function splitTextIntoSentences(rawText: string): string[] {
 }
 
 export function getBookSentences(book?: Book | null): string[] {
-  if (!book || !book.full_text) return [];
+  if (!book) return [];
+  if (Array.isArray(book.pages) && book.pages.length > 0) {
+    return book.pages.flatMap((p) => p.sentences || []).filter(Boolean);
+  }
+  if (!book.full_text) return [];
   return splitTextIntoSentences(book.full_text);
 }
 
@@ -199,9 +203,46 @@ export function getSentenceKoreanMeaning(book: Book | null | undefined, sentence
  * adapting density for short-line rhymes vs prose) matching the backend pipeline 1-to-1.
  */
 export function splitBookIntoContextPages(book?: Book | null): BookPageSpread[] {
-  if (!book || !book.full_text) return [];
+  if (!book) return [];
+  if (Array.isArray(book.pages) && book.pages.length > 0) {
+    let runningIdx = 0;
+    const mapped = book.pages
+      .filter((p) => Array.isArray(p?.sentences) && p.sentences.length > 0)
+      .map((p, pageIndex) => ({
+        pageIndex,
+        sentences: p.sentences.map((en, sIdxInPage) => {
+          const sentenceIndex = runningIdx;
+          runningIdx += 1;
+          const explicitKr = Array.isArray(p.kr) ? p.kr[sIdxInPage] : "";
+          return {
+            sentenceIndex,
+            en,
+            kr: explicitKr || getSentenceKoreanMeaning(book, en, sentenceIndex)
+          };
+        })
+      }));
+    if (mapped.length > 0) return mapped;
+  }
+
+  if (!book.full_text) return [];
   const normalized = String(book.full_text || "").replace(/\r\n?/g, "\n").trim();
   if (!normalized) return [];
+
+  const dashSections = normalized
+    .split(/^[ \t]*---+[ \t]*$/m)
+    .map((b) => splitTextIntoSentences(b))
+    .filter((sents) => sents.length > 0);
+  if (dashSections.length >= 2) {
+    let runningIdx = 0;
+    return dashSections.map((sents, pageIndex) => ({
+      pageIndex,
+      sentences: sents.map((en) => {
+        const sentenceIndex = runningIdx;
+        runningIdx += 1;
+        return { sentenceIndex, en, kr: getSentenceKoreanMeaning(book, en, sentenceIndex) };
+      })
+    }));
+  }
 
   const rawBlocks = normalized
     .split(/\n{2,}/)

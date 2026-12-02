@@ -2,11 +2,15 @@
  * Books, LLM vocab/chunk extraction caching, lazy illustrations, offline worksheets, and orphan cleanup.
  */
 
+const fs = require("node:fs");
+const path = require("node:path");
 const {
+  splitTextIntoSentences,
   splitSentencesIntoPages,
   analyzeTextWithLLM,
   analyzeTextWithLLMAsync,
   generatePageIllustrationsWithLLM,
+  regenerateSinglePageIllustrationWithLLM,
   generateBookWorksheetsWithLLM
 } = require("../ai-engine");
 const { getPgPool, getSqliteDb, parseJsonField, hashText } = require("./connection");
@@ -308,13 +312,115 @@ async function cleanupOrphanVocabChunks() {
   return { deleted: info.changes || 0, engine: "sqlite" };
 }
 
+const VALID_LEARNING_GOALS = new Set([
+  "story_comprehension",
+  "alphabet_phonics",
+  "sight_fluency",
+  "grammar_expression"
+]);
+
+const VALID_STYLE_PRESETS = new Set([
+  "auto",
+  "3d_cgi",
+  "cartoon_2d",
+  "gouache_graphic",
+  "storybook_watercolor",
+  "claymation",
+  "adventure_comic",
+  "cinematic_digital"
+]);
+
+function normalizeLearningGoal(goal) {
+  const clean = String(goal || "story_comprehension").trim();
+  return VALID_LEARNING_GOALS.has(clean) ? clean : "story_comprehension";
+}
+
+function normalizePagesBlueprint(rawPages) {
+  if (!Array.isArray(rawPages)) return [];
+  return rawPages
+    .map((p, idx) => {
+      const sentences = Array.isArray(p?.sentences)
+        ? p.sentences.map((s) => String(s || "").trim()).filter(Boolean)
+        : splitTextIntoSentences(p?.text || "");
+      if (sentences.length === 0) return null;
+      const kr = Array.isArray(p?.kr)
+        ? p.kr.map((k) => String(k || "").trim())
+        : undefined;
+      const scene_note = String(p?.scene_note || "").trim();
+      return {
+        page_index: idx,
+        sentences,
+        ...(kr && kr.some(Boolean) ? { kr } : {}),
+        ...(scene_note ? { scene_note } : {})
+      };
+    })
+    .filter(Boolean);
+}
+
+function normalizeArtDirection(rawAd, existingAd = {}) {
+  const base = existingAd && typeof existingAd === "object" ? { ...existingAd } : {};
+  if (!rawAd || typeof rawAd !== "object") {
+    return Object.keys(base).length ? base : {};
+  }
+  const nextPreset = VALID_STYLE_PRESETS.has(String(rawAd.style_preset || "").trim())
+    ? String(rawAd.style_preset).trim()
+    : base.style_preset || "auto";
+  const nextCharNote =
+    rawAd.character_note !== undefined
+      ? String(rawAd.character_note || "").trim().slice(0, 1500)
+      : String(base.character_note || "").trim();
+
+  // Clear cached style bible / character sheet when teacher explicitly edits style preset or character note
+  const presetChanged = rawAd.style_preset !== undefined && nextPreset !== (base.style_preset || "auto");
+  const noteChanged =
+    rawAd.character_note !== undefined && nextCharNote !== String(base.character_note || "").trim();
+
+  const out = {
+    style_preset: nextPreset
+  };
+  if (nextCharNote) out.character_note = nextCharNote;
+
+  const bible =
+    rawAd.art_style_bible !== undefined
+      ? String(rawAd.art_style_bible || "").trim().slice(0, 2000)
+      : presetChanged
+        ? ""
+        : String(base.art_style_bible || "").trim();
+  if (bible) out.art_style_bible = bible;
+
+  const sheet =
+    rawAd.character_sheet !== undefined
+      ? String(rawAd.character_sheet || "").trim().slice(0, 2000)
+      : presetChanged || noteChanged
+        ? ""
+        : String(base.character_sheet || "").trim();
+  if (sheet) out.character_sheet = sheet;
+
+  if (rawAd.has_prepared_art !== undefined) {
+    out.has_prepared_art = Boolean(rawAd.has_prepared_art);
+  } else if (base.has_prepared_art) {
+    out.has_prepared_art = true;
+  }
+  return out;
+}
+
 async function createBook(payload) {
   const title = String(payload.title || "").trim().slice(0, 120);
   const subtitle_kr = String(payload.subtitle_kr || "신규 등록 영어 원서").trim().slice(0, 120);
   const level = String(payload.level || "Level 2").trim().slice(0, 40);
   const grade_recommended = String(payload.grade_recommended || "초등 전학년").trim().slice(0, 60);
-  const full_text = String(payload.full_text || "").trim().slice(0, 5000);
-  const korean_text = String(payload.korean_text || "").trim().slice(0, 5000);
+  const learning_goal = normalizeLearningGoal(payload.learning_goal);
+  const pages = normalizePagesBlueprint(payload.pages);
+  const art_direction = normalizeArtDirection(payload.art_direction);
+  let full_text = String(payload.full_text || "").trim().slice(0, 8000);
+  if (!full_text && pages.length > 0) {
+    full_text = pages.map((p) => p.sentences.join(" ")).join("\n---\n").slice(0, 8000);
+  }
+  let korean_text = String(payload.korean_text || "").trim().slice(0, 8000);
+  if (!korean_text && pages.length > 0) {
+    const krLines = pages.flatMap((p) => p.kr || []).filter(Boolean);
+    if (krLines.length > 0) korean_text = krLines.join("\n").slice(0, 8000);
+  }
   const cover_theme = ["aqua", "coral", "mint"].includes(payload.cover_theme) ? payload.cover_theme : "aqua";
 
   if (!title || !full_text) {
@@ -322,27 +428,33 @@ async function createBook(payload) {
   }
 
   const tHash = hashText(full_text);
-  const id = `bada_${level.toLowerCase().replace(/[^a-z0-9]/g, "")}_${tHash.slice(0, 6)}`;
+  const customSlug = String(payload.id || "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 110);
+  const id = customSlug || `bada_${level.toLowerCase().replace(/[^a-z0-9]/g, "")}_${tHash.slice(0, 6)}`;
+  const pagesJsonStr = JSON.stringify(pages);
+  const artDirJsonStr = JSON.stringify(art_direction);
 
   const pgPool = getPgPool();
   if (pgPool) {
     await pgPool.query(
-      `INSERT INTO books (id, title, subtitle_kr, level, grade_recommended, full_text, text_hash, cover_theme)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      `INSERT INTO books (id, title, subtitle_kr, level, grade_recommended, full_text, text_hash, cover_theme, learning_goal, pages_json, art_direction_json)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb)
        ON CONFLICT (id) DO UPDATE SET
          title = EXCLUDED.title,
          subtitle_kr = EXCLUDED.subtitle_kr,
          level = EXCLUDED.level,
          grade_recommended = EXCLUDED.grade_recommended,
          full_text = EXCLUDED.full_text,
-         text_hash = EXCLUDED.text_hash`,
-      [id, title, subtitle_kr, level, grade_recommended, full_text, tHash, cover_theme]
+         text_hash = EXCLUDED.text_hash,
+         learning_goal = EXCLUDED.learning_goal,
+         pages_json = EXCLUDED.pages_json,
+         art_direction_json = EXCLUDED.art_direction_json`,
+      [id, title, subtitle_kr, level, grade_recommended, full_text, tHash, cover_theme, learning_goal, pagesJsonStr, artDirJsonStr]
     );
   } else {
     getSqliteDb().prepare(`
-      INSERT OR REPLACE INTO books (id, title, subtitle_kr, level, grade_recommended, full_text, text_hash, cover_theme)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, title, subtitle_kr, level, grade_recommended, full_text, tHash, cover_theme);
+      INSERT OR REPLACE INTO books (id, title, subtitle_kr, level, grade_recommended, full_text, text_hash, cover_theme, learning_goal, pages_json, art_direction_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, title, subtitle_kr, level, grade_recommended, full_text, tHash, cover_theme, learning_goal, pagesJsonStr, artDirJsonStr);
   }
 
   const analysis = await getOrExtractVocabAndChunks(full_text, level, id, false, korean_text);
@@ -356,6 +468,9 @@ async function createBook(payload) {
       full_text,
       text_hash: tHash,
       cover_theme,
+      learning_goal,
+      pages,
+      art_direction,
       vocab: analysis.vocab,
       chunks: analysis.chunks,
       core_expressions: analysis.core_expressions,
@@ -372,34 +487,121 @@ async function updateBook(payload) {
   const subtitle_kr = String(payload.subtitle_kr || "").trim() || "원서 스토리북";
   const level = String(payload.level || "Level 2").trim();
   const grade_recommended = String(payload.grade_recommended || "초등 1~3학년").trim();
-  const full_text = String(payload.full_text || "").trim();
-  const korean_text = String(payload.korean_text || "").trim();
+  let full_text = String(payload.full_text || "").trim().slice(0, 8000);
+  let korean_text = String(payload.korean_text || "").trim().slice(0, 8000);
 
-  if (!id || !title || !full_text) {
-    throw new Error("교재 ID, 제목, 영어 원문은 필수입니다.");
+  if (!id || !title) {
+    throw new Error("교재 ID와 제목은 필수입니다.");
+  }
+
+  const pgPool = getPgPool();
+  let existingRow = null;
+  if (pgPool) {
+    const r = await pgPool.query("SELECT * FROM books WHERE id = $1 LIMIT 1", [id]);
+    existingRow = r.rows[0] || null;
+  } else {
+    existingRow = getSqliteDb().prepare("SELECT * FROM books WHERE id = ? LIMIT 1").get(id) || null;
+  }
+
+  const learning_goal =
+    payload.learning_goal !== undefined
+      ? normalizeLearningGoal(payload.learning_goal)
+      : normalizeLearningGoal(existingRow?.learning_goal);
+  const existingPages = parseJsonField(existingRow?.pages_json, []);
+  const pages =
+    payload.pages !== undefined
+      ? normalizePagesBlueprint(payload.pages)
+      : existingPages;
+  const existingAd = parseJsonField(existingRow?.art_direction_json, {});
+  const art_direction =
+    payload.art_direction !== undefined
+      ? normalizeArtDirection(payload.art_direction, existingAd)
+      : existingAd;
+
+  if (!full_text && pages.length > 0) {
+    full_text = pages.map((p) => p.sentences.join(" ")).join("\n---\n").slice(0, 8000);
+  }
+  if (!full_text) {
+    throw new Error("영어 원문은 필수입니다.");
+  }
+  if (!korean_text && pages.length > 0) {
+    const krLines = pages.flatMap((p) => p.kr || []).filter(Boolean);
+    if (krLines.length > 0) korean_text = krLines.join("\n").slice(0, 8000);
   }
 
   const tHash = hashText(full_text);
-  const pgPool = getPgPool();
+  const oldHash = existingRow?.text_hash || "";
+  const pagesJsonStr = JSON.stringify(pages);
+  const artDirJsonStr = JSON.stringify(art_direction);
 
-  if (pgPool) {
+  // If full_text changed, copy any existing prepared/uploaded illustrations under old hash over so teacher's uploaded art isn't silently lost
+  let migratedIllus = null;
+  if (oldHash && oldHash !== tHash) {
+    if (pgPool) {
+      const vcOld = await pgPool.query(
+        "SELECT page_illustrations_json FROM vocab_chunks WHERE text_hash = $1 LIMIT 1",
+        [oldHash]
+      );
+      const oldIllus = parseJsonField(vcOld.rows[0]?.page_illustrations_json, []);
+      if (oldIllus.some((p) => p && (p.source === "uploaded" || p.source === "prepared") && p.image_url)) {
+        migratedIllus = oldIllus;
+      }
+      await pgPool.query(
+        `UPDATE books
+         SET title = $1, subtitle_kr = $2, level = $3, grade_recommended = $4, full_text = $5, text_hash = $6,
+             learning_goal = $7, pages_json = $8::jsonb, art_direction_json = $9::jsonb
+         WHERE id = $10`,
+        [title, subtitle_kr, level, grade_recommended, full_text, tHash, learning_goal, pagesJsonStr, artDirJsonStr, id]
+      );
+    } else {
+      const vcOld = getSqliteDb()
+        .prepare("SELECT page_illustrations_json FROM vocab_chunks WHERE text_hash = ? LIMIT 1")
+        .get(oldHash);
+      const oldIllus = parseJsonField(vcOld?.page_illustrations_json, []);
+      if (oldIllus.some((p) => p && (p.source === "uploaded" || p.source === "prepared") && p.image_url)) {
+        migratedIllus = oldIllus;
+      }
+      getSqliteDb()
+        .prepare(
+          `UPDATE books
+           SET title = ?, subtitle_kr = ?, level = ?, grade_recommended = ?, full_text = ?, text_hash = ?,
+               learning_goal = ?, pages_json = ?, art_direction_json = ?
+           WHERE id = ?`
+        )
+        .run(title, subtitle_kr, level, grade_recommended, full_text, tHash, learning_goal, pagesJsonStr, artDirJsonStr, id);
+    }
+  } else if (pgPool) {
     await pgPool.query(
       `UPDATE books
-       SET title = $1, subtitle_kr = $2, level = $3, grade_recommended = $4, full_text = $5, text_hash = $6
-       WHERE id = $7`,
-      [title, subtitle_kr, level, grade_recommended, full_text, tHash, id]
+       SET title = $1, subtitle_kr = $2, level = $3, grade_recommended = $4, full_text = $5, text_hash = $6,
+           learning_goal = $7, pages_json = $8::jsonb, art_direction_json = $9::jsonb
+       WHERE id = $10`,
+      [title, subtitle_kr, level, grade_recommended, full_text, tHash, learning_goal, pagesJsonStr, artDirJsonStr, id]
     );
   } else {
     getSqliteDb()
       .prepare(
         `UPDATE books
-         SET title = ?, subtitle_kr = ?, level = ?, grade_recommended = ?, full_text = ?, text_hash = ?
+         SET title = ?, subtitle_kr = ?, level = ?, grade_recommended = ?, full_text = ?, text_hash = ?,
+             learning_goal = ?, pages_json = ?, art_direction_json = ?
          WHERE id = ?`
       )
-      .run(title, subtitle_kr, level, grade_recommended, full_text, tHash, id);
+      .run(title, subtitle_kr, level, grade_recommended, full_text, tHash, learning_goal, pagesJsonStr, artDirJsonStr, id);
   }
 
   const analysis = await getOrExtractVocabAndChunks(full_text, level, id, false, korean_text);
+  if (migratedIllus && migratedIllus.length > 0) {
+    if (pgPool) {
+      await pgPool.query(
+        "UPDATE vocab_chunks SET page_illustrations_json = $1::jsonb, last_hit_at = NOW() WHERE text_hash = $2 AND jsonb_array_length(COALESCE(page_illustrations_json, '[]'::jsonb)) = 0",
+        [JSON.stringify(migratedIllus), tHash]
+      );
+    } else {
+      getSqliteDb()
+        .prepare("UPDATE vocab_chunks SET page_illustrations_json = ?, last_hit_at = ? WHERE text_hash = ? AND length(COALESCE(page_illustrations_json, '')) <= 4")
+        .run(JSON.stringify(migratedIllus), new Date().toISOString(), tHash);
+    }
+  }
   await cleanupOrphanVocabChunks().catch(() => { });
 
   return {
@@ -411,6 +613,9 @@ async function updateBook(payload) {
       grade_recommended,
       full_text,
       text_hash: tHash,
+      learning_goal,
+      pages,
+      art_direction,
       vocab: analysis.vocab,
       chunks: analysis.chunks,
       core_expressions: analysis.core_expressions,
@@ -449,68 +654,213 @@ async function getBookIllustrations(bookId) {
 const inFlightIllustrationJobs = new Map();
 const illustrationJobErrors = new Map();
 
+function sortIllustrationEntries(entries) {
+  const story = [];
+  let cover = null;
+  for (const item of entries || []) {
+    if (!item) continue;
+    if (item.is_cover || Number(item.page_index) === -1) {
+      cover = { ...item, page_index: -1, is_cover: true };
+    } else {
+      story.push({ ...item, page_index: Number(item.page_index) });
+    }
+  }
+  story.sort((a, b) => a.page_index - b.page_index);
+  if (cover) story.push(cover);
+  return story;
+}
+
+function mergeIllustrationsWithPrepared(existingIllus, generatedIllus, overwritePrepared = false) {
+  const byIdx = new Map();
+  for (const ex of existingIllus || []) {
+    if (!ex || !ex.image_url) continue;
+    const isPrep = ex.source === "uploaded" || ex.source === "prepared";
+    if (!overwritePrepared && isPrep) {
+      byIdx.set(Number(ex.page_index), ex);
+    }
+  }
+  for (const gen of generatedIllus || []) {
+    if (!gen) continue;
+    const idx = Number(gen.page_index);
+    if (!byIdx.has(idx) && gen.image_url) {
+      byIdx.set(idx, gen);
+    }
+  }
+  return sortIllustrationEntries(Array.from(byIdx.values()));
+}
+
+async function persistBookArtDirection(bookId, nextArtDirection) {
+  const pgPool = getPgPool();
+  const payload = JSON.stringify(nextArtDirection || {});
+  if (pgPool) {
+    await pgPool.query("UPDATE books SET art_direction_json = $1::jsonb WHERE id = $2", [payload, bookId]);
+  } else {
+    getSqliteDb().prepare("UPDATE books SET art_direction_json = ? WHERE id = ?").run(payload, bookId);
+  }
+}
+
+async function persistVocabChunksIllustrations(tHash, bookId, nextIllus, extractionSource = null) {
+  const sorted = sortIllustrationEntries(nextIllus);
+  const pgPool = getPgPool();
+  if (pgPool) {
+    if (extractionSource) {
+      await pgPool.query(
+        `UPDATE vocab_chunks
+         SET page_illustrations_json = $1::jsonb, extraction_source = $2, last_hit_at = NOW()
+         WHERE text_hash = $3`,
+        [JSON.stringify(sorted), extractionSource, tHash]
+      );
+    } else {
+      await pgPool.query(
+        `UPDATE vocab_chunks
+         SET page_illustrations_json = $1::jsonb, last_hit_at = NOW()
+         WHERE text_hash = $2`,
+        [JSON.stringify(sorted), tHash]
+      );
+    }
+    return sorted;
+  }
+
+  const now = new Date().toISOString();
+  if (extractionSource) {
+    getSqliteDb()
+      .prepare(
+        `UPDATE vocab_chunks
+         SET page_illustrations_json = ?, extraction_source = ?, last_hit_at = ?
+         WHERE text_hash = ?`
+      )
+      .run(JSON.stringify(sorted), extractionSource, now, tHash);
+  } else {
+    getSqliteDb()
+      .prepare(
+        `UPDATE vocab_chunks
+         SET page_illustrations_json = ?, last_hit_at = ?
+         WHERE text_hash = ?`
+      )
+      .run(JSON.stringify(sorted), now, tHash);
+  }
+  return sorted;
+}
+
 async function runEnsureBookIllustrations(cleanId, options = {}) {
-  const { force = false, onlyIllustrations = false } = options;
+  const { force = false, onlyIllustrations = false, overwritePrepared = false } = options;
   const hasExternalKey = Boolean(process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY);
   if (!hasExternalKey) {
     return { updated: 0, skipped: 0, reason: "no_external_llm_key" };
   }
 
   const pgPool = getPgPool();
+  let b = null;
+  let existingRow = null;
+
   if (pgPool) {
     const { rows: bRows } = await pgPool.query("SELECT * FROM books WHERE id = $1 LIMIT 1", [cleanId]);
     if (bRows.length === 0) return { updated: 0, skipped: 0, reason: "not_found" };
-    const b = bRows[0];
-    const tHash = b.text_hash || hashText(b.full_text);
+    b = bRows[0];
+  } else {
+    b = getSqliteDb().prepare("SELECT * FROM books WHERE id = ? LIMIT 1").get(cleanId);
+    if (!b) return { updated: 0, skipped: 0, reason: "not_found" };
+  }
+
+  const tHash = b.text_hash || hashText(b.full_text);
+  const explicitPages = parseJsonField(b.pages_json, []);
+  const artDirection = parseJsonField(b.art_direction_json, {});
+  const expectedPages = splitSentencesIntoPages(b.full_text, explicitPages);
+  const expectedPageCount = expectedPages.length;
+
+  if (pgPool) {
     const existingRes = await pgPool.query(
       "SELECT extraction_source, page_illustrations_json FROM vocab_chunks WHERE text_hash = $1 LIMIT 1",
       [tHash]
     );
-    const src = existingRes.rows[0]?.extraction_source || "";
-    const existingIllus = parseJsonField(existingRes.rows[0]?.page_illustrations_json, []);
-    const expectedPageCount = splitSentencesIntoPages(b.full_text).length;
-    const existingStoryPages = existingIllus.filter(
-      (p) => p && !p.is_cover && Number(p.page_index) >= 0 && p.image_url
-    );
-    if (
-      !force &&
-      src.startsWith("EXTERNAL_LLM_") &&
-      existingStoryPages.length > 0 &&
-      existingStoryPages.length === expectedPageCount
-    ) {
-      return { updated: 0, skipped: 1, engine: "postgresql" };
+    existingRow = existingRes.rows[0] || null;
+  } else {
+    existingRow =
+      getSqliteDb()
+        .prepare("SELECT extraction_source, page_illustrations_json FROM vocab_chunks WHERE text_hash = ? LIMIT 1")
+        .get(tHash) || null;
+  }
+
+  const src = existingRow?.extraction_source || "";
+  const existingIllus = parseJsonField(existingRow?.page_illustrations_json, []);
+  const existingStoryPages = existingIllus.filter(
+    (p) => p && !p.is_cover && Number(p.page_index) >= 0 && p.image_url
+  );
+
+  if (!force && artDirection.has_prepared_art && existingStoryPages.length > 0) {
+    return { updated: 0, skipped: 1, reason: "prepared_art", engine: pgPool ? "postgresql" : "sqlite" };
+  }
+  if (
+    !force &&
+    src.startsWith("EXTERNAL_LLM_") &&
+    existingStoryPages.length > 0 &&
+    existingStoryPages.length === expectedPageCount
+  ) {
+    return { updated: 0, skipped: 1, engine: pgPool ? "postgresql" : "sqlite" };
+  }
+
+  const preparedIndices = new Set(
+    overwritePrepared
+      ? []
+      : existingIllus
+          .filter((p) => p && (p.source === "uploaded" || p.source === "prepared") && p.image_url)
+          .map((p) => Number(p.page_index))
+  );
+  const targetMissing =
+    preparedIndices.size > 0
+      ? [-1, ...expectedPages.map((p) => Number(p.page_index))].filter((idx) => !preparedIndices.has(idx))
+      : null;
+
+  if (onlyIllustrations && existingRow) {
+    if (targetMissing && targetMissing.length === 0) {
+      return { updated: 0, skipped: 1, reason: "all_prepared", engine: pgPool ? "postgresql" : "sqlite" };
     }
-
-    if (onlyIllustrations && existingRes.rows.length > 0) {
-      const nextIllus = await generatePageIllustrationsWithLLM({
-        title: b.title,
-        fullText: b.full_text,
-        level: b.level
-      });
-      if (!Array.isArray(nextIllus) || !nextIllus.some((p) => !p.is_cover && p.image_url)) {
-        throw new Error("삽화 이미지를 생성하지 못했습니다.");
-      }
-      await pgPool.query(
-        `UPDATE vocab_chunks
-         SET page_illustrations_json = $1::jsonb, extraction_source = 'EXTERNAL_LLM_OPENAI', last_hit_at = NOW()
-         WHERE text_hash = $2`,
-        [JSON.stringify(nextIllus), tHash]
-      );
-      return {
-        updated: 1,
-        skipped: 0,
-        engine: "postgresql",
-        pageCount: nextIllus.filter((p) => !p.is_cover && p.image_url).length,
-        hasCover: nextIllus.some((p) => Boolean(p.is_cover) && Boolean(p.image_url))
-      };
+    const genRes = await generatePageIllustrationsWithLLM({
+      title: b.title,
+      fullText: b.full_text,
+      level: b.level,
+      pages: expectedPages,
+      artDirection,
+      onlyMissingPageIndices: targetMissing,
+      returnMeta: true
+    });
+    const nextIllus = mergeIllustrationsWithPrepared(existingIllus, genRes.illustrations, overwritePrepared);
+    if (!Array.isArray(nextIllus) || !nextIllus.some((p) => !p.is_cover && p.image_url)) {
+      throw new Error("삽화 이미지를 생성하지 못했습니다.");
     }
+    await persistVocabChunksIllustrations(tHash, b.id, nextIllus, "EXTERNAL_LLM_OPENAI");
+    if (genRes.art_style_bible || genRes.character_sheet) {
+      await persistBookArtDirection(b.id, {
+        ...artDirection,
+        ...(genRes.art_style_bible ? { art_style_bible: genRes.art_style_bible } : {}),
+        ...(genRes.character_sheet ? { character_sheet: genRes.character_sheet } : {})
+      }).catch(() => {});
+    }
+    return {
+      updated: 1,
+      skipped: 0,
+      engine: pgPool ? "postgresql" : "sqlite",
+      pageCount: nextIllus.filter((p) => !p.is_cover && p.image_url).length,
+      hasCover: nextIllus.some((p) => Boolean(p.is_cover) && Boolean(p.image_url))
+    };
+  }
 
-    const extracted = await analyzeTextWithLLMAsync(b.full_text, b.level, "", b.title);
-    const providerTag =
-      extracted.llm_provider && extracted.llm_provider !== "local_deterministic"
-        ? `EXTERNAL_LLM_${String(extracted.llm_provider).toUpperCase()}`
-        : "LIVE_LLM_EXTRACTED";
+  const extracted = await analyzeTextWithLLMAsync(b.full_text, b.level, "", b.title, {
+    pages: expectedPages,
+    artDirection,
+    skipIllustrations: Boolean(targetMissing && targetMissing.length === 0)
+  });
+  const finalIllus = mergeIllustrationsWithPrepared(
+    existingIllus,
+    extracted.page_illustrations || [],
+    overwritePrepared
+  );
+  const providerTag =
+    extracted.llm_provider && extracted.llm_provider !== "local_deterministic"
+      ? `EXTERNAL_LLM_${String(extracted.llm_provider).toUpperCase()}`
+      : "LIVE_LLM_EXTRACTED";
 
+  if (pgPool) {
     await pgPool.query(
       `INSERT INTO vocab_chunks (
          text_hash, book_id, raw_text, vocab_json, chunks_json, core_expressions_json,
@@ -536,100 +886,54 @@ async function runEnsureBookIllustrations(cleanId, options = {}) {
         JSON.stringify(extracted.core_expressions),
         JSON.stringify(extracted.sentence_translations),
         JSON.stringify(extracted.speaking_questions),
-        JSON.stringify(extracted.page_illustrations || []),
+        JSON.stringify(finalIllus),
         providerTag
       ]
     );
-    return { updated: 1, skipped: 0, engine: "postgresql" };
-  }
-
-  const sqliteDb = getSqliteDb();
-  const b = sqliteDb.prepare("SELECT * FROM books WHERE id = ? LIMIT 1").get(cleanId);
-  if (!b) return { updated: 0, skipped: 0, reason: "not_found" };
-  const tHash = b.text_hash || hashText(b.full_text);
-  const existing = sqliteDb
-    .prepare("SELECT extraction_source, page_illustrations_json FROM vocab_chunks WHERE text_hash = ? LIMIT 1")
-    .get(tHash);
-  const src = existing?.extraction_source || "";
-  const existingIllus = parseJsonField(existing?.page_illustrations_json, []);
-  const expectedPageCount = splitSentencesIntoPages(b.full_text).length;
-  const existingStoryPages = existingIllus.filter(
-    (p) => p && !p.is_cover && Number(p.page_index) >= 0 && p.image_url
-  );
-  if (
-    !force &&
-    src.startsWith("EXTERNAL_LLM_") &&
-    existingStoryPages.length > 0 &&
-    existingStoryPages.length === expectedPageCount
-  ) {
-    return { updated: 0, skipped: 1, engine: "sqlite" };
-  }
-
-  if (onlyIllustrations && existing) {
-    const nextIllus = await generatePageIllustrationsWithLLM({
-      title: b.title,
-      fullText: b.full_text,
-      level: b.level
-    });
-    if (!Array.isArray(nextIllus) || !nextIllus.some((p) => !p.is_cover && p.image_url)) {
-      throw new Error("삽화 이미지를 생성하지 못했습니다.");
-    }
-    sqliteDb
+  } else {
+    const now = new Date().toISOString();
+    getSqliteDb()
       .prepare(
-        `UPDATE vocab_chunks
-         SET page_illustrations_json = ?, extraction_source = 'EXTERNAL_LLM_OPENAI', last_hit_at = ?
-         WHERE text_hash = ?`
+        `INSERT INTO vocab_chunks (
+           text_hash, book_id, raw_text, vocab_json, chunks_json, core_expressions_json,
+           sentence_translations_json, speaking_questions_json, page_illustrations_json,
+           lookup_count, extraction_source, created_at, last_hit_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+         ON CONFLICT(text_hash) DO UPDATE SET
+           book_id = excluded.book_id,
+           vocab_json = excluded.vocab_json,
+           chunks_json = excluded.chunks_json,
+           core_expressions_json = excluded.core_expressions_json,
+           sentence_translations_json = excluded.sentence_translations_json,
+           speaking_questions_json = excluded.speaking_questions_json,
+           page_illustrations_json = excluded.page_illustrations_json,
+           extraction_source = excluded.extraction_source,
+           last_hit_at = excluded.last_hit_at`
       )
-      .run(JSON.stringify(nextIllus), new Date().toISOString(), tHash);
-    return {
-      updated: 1,
-      skipped: 0,
-      engine: "sqlite",
-      pageCount: nextIllus.filter((p) => !p.is_cover && p.image_url).length,
-      hasCover: nextIllus.some((p) => Boolean(p.is_cover) && Boolean(p.image_url))
-    };
+      .run(
+        tHash,
+        b.id,
+        b.full_text.trim(),
+        JSON.stringify(extracted.vocab),
+        JSON.stringify(extracted.chunks),
+        JSON.stringify(extracted.core_expressions),
+        JSON.stringify(extracted.sentence_translations),
+        JSON.stringify(extracted.speaking_questions),
+        JSON.stringify(finalIllus),
+        providerTag,
+        now,
+        now
+      );
   }
 
-  const extracted = await analyzeTextWithLLMAsync(b.full_text, b.level, "", b.title);
-  const providerTag =
-    extracted.llm_provider && extracted.llm_provider !== "local_deterministic"
-      ? `EXTERNAL_LLM_${String(extracted.llm_provider).toUpperCase()}`
-      : "LIVE_LLM_EXTRACTED";
-  const now = new Date().toISOString();
-
-  sqliteDb
-    .prepare(
-      `INSERT INTO vocab_chunks (
-         text_hash, book_id, raw_text, vocab_json, chunks_json, core_expressions_json,
-         sentence_translations_json, speaking_questions_json, page_illustrations_json,
-         lookup_count, extraction_source, created_at, last_hit_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
-       ON CONFLICT(text_hash) DO UPDATE SET
-         book_id = excluded.book_id,
-         vocab_json = excluded.vocab_json,
-         chunks_json = excluded.chunks_json,
-         core_expressions_json = excluded.core_expressions_json,
-         sentence_translations_json = excluded.sentence_translations_json,
-         speaking_questions_json = excluded.speaking_questions_json,
-         page_illustrations_json = excluded.page_illustrations_json,
-         extraction_source = excluded.extraction_source,
-         last_hit_at = excluded.last_hit_at`
-    )
-    .run(
-      tHash,
-      b.id,
-      b.full_text.trim(),
-      JSON.stringify(extracted.vocab),
-      JSON.stringify(extracted.chunks),
-      JSON.stringify(extracted.core_expressions),
-      JSON.stringify(extracted.sentence_translations),
-      JSON.stringify(extracted.speaking_questions),
-      JSON.stringify(extracted.page_illustrations || []),
-      providerTag,
-      now,
-      now
-    );
-  return { updated: 1, skipped: 0, engine: "sqlite" };
+  if (extracted.art_direction_meta && (extracted.art_direction_meta.art_style_bible || extracted.art_direction_meta.character_sheet)) {
+    await persistBookArtDirection(b.id, {
+      ...artDirection,
+      ...(extracted.art_direction_meta.art_style_bible ? { art_style_bible: extracted.art_direction_meta.art_style_bible } : {}),
+      ...(extracted.art_direction_meta.character_sheet ? { character_sheet: extracted.art_direction_meta.character_sheet } : {})
+    }).catch(() => {});
+  }
+  return { updated: 1, skipped: 0, engine: pgPool ? "postgresql" : "sqlite" };
 }
 
 async function ensureBookIllustrations(bookId, options = {}) {
@@ -651,16 +955,190 @@ async function ensureBookIllustrations(bookId, options = {}) {
   return job;
 }
 
+async function uploadBookIllustration({ bookId, pageIndex, imageDataUrl, sceneCaptionKr = "" }) {
+  const cleanId = String(bookId || "").trim();
+  const targetIdx = Number(pageIndex);
+  const cleanUrl = String(imageDataUrl || "").trim();
+  if (!cleanId || !Number.isInteger(targetIdx) || targetIdx < -1) {
+    throw new Error("유효한 교재 ID와 페이지 번호가 필요합니다.");
+  }
+  const validDataUrl = /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(cleanUrl);
+  const validPath = cleanUrl.startsWith("/assets/") || cleanUrl.startsWith("/book-assets/");
+  if (!validDataUrl && !validPath) {
+    throw new Error("지원되는 이미지 형식(JPG/PNG/WebP data URI 또는 정적 경로)만 업로드할 수 있습니다.");
+  }
+
+  const pgPool = getPgPool();
+  let b = null;
+  if (pgPool) {
+    const r = await pgPool.query("SELECT * FROM books WHERE id = $1 LIMIT 1", [cleanId]);
+    b = r.rows[0] || null;
+  } else {
+    b = getSqliteDb().prepare("SELECT * FROM books WHERE id = ? LIMIT 1").get(cleanId) || null;
+  }
+  if (!b) throw new Error("해당 원서를 찾을 수 없습니다.");
+
+  const tHash = b.text_hash || hashText(b.full_text);
+  let existingIllus = await getBookIllustrations(cleanId);
+  if (pgPool) {
+    const vcCheck = await pgPool.query("SELECT 1 FROM vocab_chunks WHERE text_hash = $1 LIMIT 1", [tHash]);
+    if (vcCheck.rows.length === 0) {
+      await getOrExtractVocabAndChunks(b.full_text, b.level, cleanId, false, "");
+    }
+  } else {
+    const vcCheck = getSqliteDb().prepare("SELECT 1 FROM vocab_chunks WHERE text_hash = ? LIMIT 1").get(tHash);
+    if (!vcCheck) {
+      await getOrExtractVocabAndChunks(b.full_text, b.level, cleanId, false, "");
+    }
+  }
+
+  const isCover = targetIdx === -1;
+  const prevMatch = existingIllus.find((p) => Number(p?.page_index) === targetIdx);
+  const nextEntry = {
+    page_index: targetIdx,
+    ...(isCover ? { is_cover: true } : {}),
+    scene_caption_kr:
+      String(sceneCaptionKr || "").trim() ||
+      prevMatch?.scene_caption_kr ||
+      (isCover ? "직접 등록 표지" : `Page ${targetIdx + 1} 삽화`),
+    key_objects: prevMatch?.key_objects || [],
+    image_url: cleanUrl,
+    source: "uploaded"
+  };
+
+  const merged = sortIllustrationEntries([
+    ...existingIllus.filter((p) => Number(p?.page_index) !== targetIdx),
+    nextEntry
+  ]);
+  const saved = await persistVocabChunksIllustrations(tHash, cleanId, merged);
+
+  const curAd = parseJsonField(b.art_direction_json, {});
+  await persistBookArtDirection(cleanId, { ...curAd, has_prepared_art: true }).catch(() => {});
+
+  return { page_illustrations: saved, entry: nextEntry };
+}
+
+async function savePreparedBookIllustrations(bookId, entries = [], artDirectionPatch = {}) {
+  const cleanId = String(bookId || "").trim();
+  if (!cleanId) throw new Error("교재 ID가 필요합니다.");
+  const pgPool = getPgPool();
+  let b = null;
+  if (pgPool) {
+    const r = await pgPool.query("SELECT * FROM books WHERE id = $1 LIMIT 1", [cleanId]);
+    b = r.rows[0] || null;
+  } else {
+    b = getSqliteDb().prepare("SELECT * FROM books WHERE id = ? LIMIT 1").get(cleanId) || null;
+  }
+  if (!b) throw new Error("해당 원서를 찾을 수 없습니다.");
+
+  const tHash = b.text_hash || hashText(b.full_text);
+  const normalized = sortIllustrationEntries(
+    (entries || [])
+      .filter((e) => e && e.image_url)
+      .map((e) => ({
+        page_index: Number(e.page_index),
+        ...(e.is_cover || Number(e.page_index) === -1 ? { is_cover: true } : {}),
+        scene_caption_kr: String(e.scene_caption_kr || ""),
+        key_objects: Array.isArray(e.key_objects) ? e.key_objects : [],
+        image_url: String(e.image_url),
+        source: e.source || "prepared"
+      }))
+  );
+
+  const existingIllus = await getBookIllustrations(cleanId);
+  const replaced = mergeIllustrationsWithPrepared(normalized, existingIllus, false);
+  const saved = await persistVocabChunksIllustrations(tHash, cleanId, replaced, "PREPARED_ART_IMPORTED");
+
+  const curAd = parseJsonField(b.art_direction_json, {});
+  await persistBookArtDirection(cleanId, {
+    ...curAd,
+    ...artDirectionPatch,
+    has_prepared_art: true
+  }).catch(() => {});
+
+  return { page_illustrations: saved };
+}
+
+async function regenerateSingleBookIllustration({
+  bookId,
+  pageIndex,
+  customPromptHint = "",
+  artDirectionOverride = null
+}) {
+  const cleanId = String(bookId || "").trim();
+  const targetIdx = Number(pageIndex);
+  if (!cleanId || !Number.isInteger(targetIdx) || targetIdx < -1) {
+    throw new Error("유효한 교재 ID와 페이지 번호가 필요합니다.");
+  }
+
+  const pgPool = getPgPool();
+  let b = null;
+  if (pgPool) {
+    const r = await pgPool.query("SELECT * FROM books WHERE id = $1 LIMIT 1", [cleanId]);
+    b = r.rows[0] || null;
+  } else {
+    b = getSqliteDb().prepare("SELECT * FROM books WHERE id = ? LIMIT 1").get(cleanId) || null;
+  }
+  if (!b) throw new Error("해당 원서를 찾을 수 없습니다.");
+
+  const tHash = b.text_hash || hashText(b.full_text);
+  const explicitPages = parseJsonField(b.pages_json, []);
+  const savedAd = parseJsonField(b.art_direction_json, {});
+  const mergedAd = artDirectionOverride
+    ? normalizeArtDirection(artDirectionOverride, savedAd)
+    : savedAd;
+
+  const genRes = await regenerateSinglePageIllustrationWithLLM({
+    title: b.title,
+    level: b.level,
+    fullText: b.full_text,
+    pages: explicitPages,
+    pageIndex: targetIdx,
+    customPromptHint,
+    artDirection: mergedAd
+  });
+
+  const existingIllus = await getBookIllustrations(cleanId);
+  const updatedList = sortIllustrationEntries([
+    ...existingIllus.filter((p) => Number(p?.page_index) !== targetIdx),
+    genRes.entry
+  ]);
+  const saved = await persistVocabChunksIllustrations(tHash, cleanId, updatedList, "EXTERNAL_LLM_OPENAI");
+
+  await persistBookArtDirection(cleanId, {
+    ...mergedAd,
+    ...(genRes.art_style_bible ? { art_style_bible: genRes.art_style_bible } : {}),
+    ...(genRes.character_sheet ? { character_sheet: genRes.character_sheet } : {})
+  }).catch(() => {});
+
+  return { page_illustrations: saved, entry: genRes.entry };
+}
+
 async function getBookCoverBuffer(bookId) {
   const illus = await getBookIllustrations(bookId);
   const cover = illus.find((p) => p && (p.is_cover || Number(p.page_index) === -1) && p.image_url);
   if (!cover || !cover.image_url) return null;
-  const m = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(String(cover.image_url));
-  if (!m) return null;
-  return {
-    mimeType: m[1],
-    buffer: Buffer.from(m[2], "base64")
-  };
+  const imgUrl = String(cover.image_url).trim();
+  const m = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(imgUrl);
+  if (m) {
+    return {
+      mimeType: m[1],
+      buffer: Buffer.from(m[2], "base64")
+    };
+  }
+  if (imgUrl.startsWith("/assets/") || imgUrl.startsWith("/book-assets/")) {
+    const rel = imgUrl.replace(/^\/+/, "");
+    for (const root of [path.resolve(__dirname, "..", "public"), path.resolve(__dirname, "..", "dist")]) {
+      const candidate = path.resolve(root, rel);
+      if (candidate.startsWith(root + path.sep) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        const ext = path.extname(candidate).toLowerCase();
+        const mimeType =
+          ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
+        return { mimeType, buffer: fs.readFileSync(candidate) };
+      }
+    }
+  }
+  return null;
 }
 
 async function getIllustrationJobStatus(bookId) {
@@ -901,9 +1379,14 @@ async function runGetOrCreateBookWorksheets(cleanId, force = false) {
         .get(tHash) || null;
   }
 
+  const currentGoal = normalizeLearningGoal(bookRow.learning_goal);
   const existingWs = parseJsonField(vcRow?.worksheets_json, {});
+  const goalMatches =
+    (!existingWs.learning_goal && currentGoal === "story_comprehension") ||
+    existingWs.learning_goal === currentGoal;
   if (
     !force &&
+    goalMatches &&
     existingWs &&
     Number(existingWs.version) >= 2 &&
     Array.isArray(existingWs.vocab_items) &&
@@ -915,13 +1398,17 @@ async function runGetOrCreateBookWorksheets(cleanId, force = false) {
 
   const hydratedBook = {
     ...bookRow,
+    learning_goal: currentGoal,
     vocab: parseJsonField(vcRow?.vocab_json, []),
     chunks: parseJsonField(vcRow?.chunks_json, []),
     sentence_translations: parseJsonField(vcRow?.sentence_translations_json, [])
   };
 
   const rawWorksheets = await generateBookWorksheetsWithLLM(hydratedBook);
-  const worksheets = enrichWorksheetsWithVocabImages(rawWorksheets);
+  const worksheets = {
+    ...enrichWorksheetsWithVocabImages(rawWorksheets),
+    learning_goal: currentGoal
+  };
   const tHash = bookRow.text_hash || hashText(bookRow.full_text);
 
   if (pgPool) {
@@ -966,6 +1453,9 @@ module.exports = {
   ensureBookIllustrations,
   getIllustrationJobStatus,
   reanalyzeAllBooksWithLLM,
+  uploadBookIllustration,
+  savePreparedBookIllustrations,
+  regenerateSingleBookIllustration,
   getOrCreateBookWorksheets,
   findVocabImage,
   enrichWorksheetsWithVocabImages

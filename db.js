@@ -34,6 +34,7 @@ async function getAllBootstrapData() {
     const vcRes = await pgPool.query(
       `SELECT text_hash, book_id, vocab_json, chunks_json, core_expressions_json,
               sentence_translations_json, speaking_questions_json, lookup_count, extraction_source,
+              last_hit_at,
               (jsonb_array_length(COALESCE(page_illustrations_json, '[]'::jsonb)) > 0) AS has_illustrations,
               (COALESCE(page_illustrations_json, '[]'::jsonb) @> '[{"is_cover":true}]'::jsonb
                OR COALESCE(page_illustrations_json, '[]'::jsonb) @> '[{"page_index":-1}]'::jsonb) AS has_custom_cover,
@@ -47,6 +48,13 @@ async function getAllBootstrapData() {
     const books = [];
     for (const b of booksRes.rows) {
       const vc = vcMap.get(b.text_hash);
+      const learningGoal = b.learning_goal || "story_comprehension";
+      const pagesBlueprint = parseJsonField(b.pages_json, []);
+      const artDirection = parseJsonField(b.art_direction_json, {});
+      const coverVersion = vc?.last_hit_at
+        ? String(vc.last_hit_at instanceof Date ? vc.last_hit_at.getTime() : vc.last_hit_at)
+        : b.text_hash || "1";
+
       if (!vc || booksMod.needsReanalysis(vc)) {
         const refreshed = analyzeTextWithLLM(b.full_text, b.level);
         await pgPool.query(
@@ -81,6 +89,10 @@ async function getAllBootstrapData() {
         const existingSq = vc ? parseJsonField(vc.speaking_questions_json, []) : [];
         books.push({
           ...b,
+          learning_goal: learningGoal,
+          pages: pagesBlueprint,
+          art_direction: artDirection,
+          cover_version: coverVersion,
           vocab: refreshed.vocab,
           chunks: refreshed.chunks,
           core_expressions: refreshed.core_expressions,
@@ -94,6 +106,10 @@ async function getAllBootstrapData() {
       } else {
         books.push({
           ...b,
+          learning_goal: learningGoal,
+          pages: pagesBlueprint,
+          art_direction: artDirection,
+          cover_version: coverVersion,
           vocab: parseJsonField(vc.vocab_json),
           chunks: parseJsonField(vc.chunks_json),
           core_expressions: parseJsonField(vc.core_expressions_json),
@@ -131,6 +147,7 @@ async function getAllBootstrapData() {
   const vcStmt = sqliteDb.prepare(
     `SELECT text_hash, book_id, vocab_json, chunks_json, core_expressions_json,
             sentence_translations_json, speaking_questions_json, lookup_count, extraction_source,
+            last_hit_at,
             (length(COALESCE(page_illustrations_json, '')) > 10) AS has_illustrations,
             (instr(COALESCE(page_illustrations_json, ''), '"is_cover":true') > 0
              OR instr(COALESCE(page_illustrations_json, ''), '"is_cover": true') > 0
@@ -141,10 +158,19 @@ async function getAllBootstrapData() {
 
   const books = sqliteDb.prepare("SELECT * FROM books").all().map((b) => {
     const vc = vcStmt.get(b.text_hash);
+    const learningGoal = b.learning_goal || "story_comprehension";
+    const pagesBlueprint = parseJsonField(b.pages_json, []);
+    const artDirection = parseJsonField(b.art_direction_json, {});
+    const coverVersion = vc?.last_hit_at ? String(vc.last_hit_at) : b.text_hash || "1";
+
     if (!vc || booksMod.needsReanalysis(vc)) {
       const upgraded = booksMod.getOrExtractVocabAndChunksSqlite(b.full_text, b.level, b.id, true);
       return {
         ...b,
+        learning_goal: learningGoal,
+        pages: pagesBlueprint,
+        art_direction: artDirection,
+        cover_version: coverVersion,
         vocab: upgraded.vocab,
         chunks: upgraded.chunks,
         core_expressions: upgraded.core_expressions,
@@ -158,6 +184,10 @@ async function getAllBootstrapData() {
     }
     return {
       ...b,
+      learning_goal: learningGoal,
+      pages: pagesBlueprint,
+      art_direction: artDirection,
+      cover_version: coverVersion,
       vocab: parseJsonField(vc.vocab_json),
       chunks: parseJsonField(vc.chunks_json),
       core_expressions: parseJsonField(vc.core_expressions_json),
@@ -212,6 +242,9 @@ module.exports = {
   ensureBookIllustrations: booksMod.ensureBookIllustrations,
   getIllustrationJobStatus: booksMod.getIllustrationJobStatus,
   reanalyzeAllBooksWithLLM: booksMod.reanalyzeAllBooksWithLLM,
+  uploadBookIllustration: booksMod.uploadBookIllustration,
+  regenerateSingleBookIllustration: booksMod.regenerateSingleBookIllustration,
+  savePreparedBookIllustrations: booksMod.savePreparedBookIllustrations,
   saveStudentRecording: mediaMod.saveStudentRecording,
   listStudentRecordings: mediaMod.listStudentRecordings,
   getCachedTtsAudio: mediaMod.getCachedTtsAudio,

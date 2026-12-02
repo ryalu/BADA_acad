@@ -190,7 +190,9 @@ export const BookCover: React.FC<BookCoverProps> = ({
 }) => {
   const theme = detectCoverTheme(book);
   const customCoverUrl = book.has_custom_cover
-    ? `/api/books/cover?bookId=${encodeURIComponent(book.id)}&v=${encodeURIComponent(book.text_hash || "1")}`
+    ? `/api/books/cover?bookId=${encodeURIComponent(book.id)}&v=${encodeURIComponent(
+        book.cover_version || book.text_hash || "1"
+      )}`
     : undefined;
   const resolvedCoverImageUrl = customCoverUrl || theme.imageUrl;
 

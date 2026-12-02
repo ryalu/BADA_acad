@@ -10,7 +10,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "db:init": "node --no-warnings scripts/init-postgres.js",
-    "vocab:seed": "node --no-warnings scripts/seed-vocab.js"
+    "vocab:seed": "node --no-warnings scripts/seed-vocab.js",
+    "books:import": "node --no-warnings scripts/import-book.js"
   },
   "dependencies": {
     "lucide-react": "^1.73.0",

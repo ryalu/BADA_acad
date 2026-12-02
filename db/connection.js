@@ -368,7 +368,10 @@ function initSqliteDatabase() {
     "ALTER TABLE student_vocab_progress ADD COLUMN pronunciation_cycle_json TEXT NOT NULL DEFAULT '{}'",
     "ALTER TABLE student_grammar_progress ADD COLUMN weak_streaks_json TEXT NOT NULL DEFAULT '{}'",
     "ALTER TABLE student_grammar_progress ADD COLUMN unit_mastery_json TEXT NOT NULL DEFAULT '{}'",
-    "ALTER TABLE student_grammar_progress ADD COLUMN stage_boss_json TEXT NOT NULL DEFAULT '{}'"
+    "ALTER TABLE student_grammar_progress ADD COLUMN stage_boss_json TEXT NOT NULL DEFAULT '{}'",
+    "ALTER TABLE books ADD COLUMN learning_goal TEXT NOT NULL DEFAULT 'story_comprehension'",
+    "ALTER TABLE books ADD COLUMN pages_json TEXT NOT NULL DEFAULT '[]'",
+    "ALTER TABLE books ADD COLUMN art_direction_json TEXT NOT NULL DEFAULT '{}'"
   ];
   for (const sql of alterStmts) {
     try {

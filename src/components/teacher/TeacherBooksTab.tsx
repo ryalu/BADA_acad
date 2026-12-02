@@ -1,13 +1,37 @@
 import React, { useState } from "react";
-import type { Book } from "../../types";
+import type {
+  Book,
+  BookArtStylePreset,
+  BookLearningGoal,
+  BookPageBlueprint
+} from "../../types";
 import { ALL_BADA_LEVELS, getBookSentences } from "../../utils/bookHelpers";
 import { playSoftTone } from "../../utils/speech";
 import { BookCover } from "../BookCover";
+import { BookPageStudioPanel } from "./BookPageStudioPanel";
 
 interface TeacherBooksTabProps {
   books: Book[];
   onDataUpdated: (payload: { books?: Book[] }) => void;
 }
+
+const LEARNING_GOAL_OPTIONS: { value: BookLearningGoal; label: string }[] = [
+  { value: "story_comprehension", label: "스토리 이해 · 독해 · 말하기 (기본)" },
+  { value: "alphabet_phonics", label: "알파벳 · 파닉스 · 리듬 입문" },
+  { value: "sight_fluency", label: "사이트워드 · 유창성 · 반복 낭독" },
+  { value: "grammar_expression", label: "고학년 문장 구조 · 표현 확장 영작" }
+];
+
+const STYLE_PRESET_OPTIONS: { value: BookArtStylePreset; label: string }[] = [
+  { value: "auto", label: "AI 자동 분석 (책 분위기에 맞춤 선택)" },
+  { value: "3d_cgi", label: "생동감 있는 3D 애니메이션" },
+  { value: "cartoon_2d", label: "명랑하고 깔끔한 2D 카툰 동화" },
+  { value: "gouache_graphic", label: "모던 그래픽 · 과슈 그림책" },
+  { value: "storybook_watercolor", label: "따뜻한 클래식 수채 · 색연필" },
+  { value: "claymation", label: "포근한 클레이 미니어처" },
+  { value: "adventure_comic", label: "역동적 모험 · 코믹 스타일" },
+  { value: "cinematic_digital", label: "영화 같은 시네마틱 페인팅" }
+];
 
 export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataUpdated }) => {
   const [editingBookId, setEditingBookId] = useState<string | null>(null);
@@ -16,6 +40,11 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
   const [bookSubKr, setBookSubKr] = useState("");
   const [bookLevel, setBookLevel] = useState("Level 2");
   const [bookGrade, setBookGrade] = useState("초등 1~3학년");
+  const [learningGoal, setLearningGoal] = useState<BookLearningGoal>("story_comprehension");
+  const [stylePreset, setStylePreset] = useState<BookArtStylePreset>("auto");
+  const [characterNote, setCharacterNote] = useState("");
+  const [pagesDraft, setPagesDraft] = useState<BookPageBlueprint[]>([]);
+  const [skipAutoIllustrations, setSkipAutoIllustrations] = useState(false);
   const [bookEnText, setBookEnText] = useState("");
   const [bookKrText, setBookKrText] = useState("");
   const [bookResultMsg, setBookResultMsg] = useState("");
@@ -23,7 +52,7 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
   const [bookRegenerating, setBookRegenerating] = useState(false);
 
   const handleCreateBook = async () => {
-    if (!bookEnText.trim()) {
+    if (!bookEnText.trim() && pagesDraft.length === 0) {
       setBookResultMsg("등록할 영어 원서 본문을 입력해 주세요.");
       return;
     }
@@ -40,6 +69,13 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
           subtitle_kr: bookSubKr.trim() || "신규 등록 영어 원서",
           level: bookLevel,
           grade_recommended: bookGrade.trim() || "초등 전학년",
+          learning_goal: learningGoal,
+          pages: pagesDraft,
+          art_direction: {
+            style_preset: stylePreset,
+            character_note: characterNote.trim()
+          },
+          skipAutoIllustrations,
           full_text: bookEnText.trim(),
           korean_text: bookKrText.trim()
         })
@@ -50,6 +86,11 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
         if (!editingBookId) {
           setBookTitle("");
           setBookSubKr("");
+          setLearningGoal("story_comprehension");
+          setStylePreset("auto");
+          setCharacterNote("");
+          setPagesDraft([]);
+          setSkipAutoIllustrations(false);
           setBookEnText("");
           setBookKrText("");
         }
@@ -104,6 +145,11 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
     setBookSubKr(b.subtitle_kr || "");
     setBookLevel(b.level || "Level 2");
     setBookGrade(b.grade_recommended || "초등 1~3학년");
+    setLearningGoal(b.learning_goal || "story_comprehension");
+    setStylePreset(b.art_direction?.style_preset || "auto");
+    setCharacterNote(b.art_direction?.character_note || "");
+    setPagesDraft(Array.isArray(b.pages) ? b.pages : []);
+    setSkipAutoIllustrations(Boolean(b.art_direction?.has_prepared_art));
     setBookEnText(b.full_text || "");
     setBookKrText((b.sentence_translations || []).map((st) => st.kr).join("\n"));
     setBookResultMsg(`《${b.title}》 교재를 수정 모드로 불러왔습니다.`);
@@ -114,6 +160,11 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
     setEditingBookId(null);
     setBookTitle("");
     setBookSubKr("");
+    setLearningGoal("story_comprehension");
+    setStylePreset("auto");
+    setCharacterNote("");
+    setPagesDraft([]);
+    setSkipAutoIllustrations(false);
     setBookEnText("");
     setBookKrText("");
     setBookResultMsg("");
@@ -188,6 +239,51 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
                 className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-slate-500 text-sm"
               />
             </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                학습 목적 (맞춤형 학습지 구성)
+              </label>
+              <select
+                value={learningGoal}
+                onChange={(e) => setLearningGoal(e.target.value as BookLearningGoal)}
+                className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-slate-500 text-sm font-semibold text-slate-800"
+              >
+                {LEARNING_GOAL_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                원서 그림체 · 화풍
+              </label>
+              <select
+                value={stylePreset}
+                onChange={(e) => setStylePreset(e.target.value as BookArtStylePreset)}
+                className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-slate-500 text-sm font-semibold text-slate-800"
+              >
+                {STYLE_PRESET_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">
+              원작 캐릭터 · 옷차림 · 생김새 필수 묘사 (AI 삽화 최우선 반영)
+            </label>
+            <textarea
+              rows={2}
+              value={characterNote}
+              onChange={(e) => setCharacterNote(e.target.value)}
+              placeholder="예: 주인공 소녀는 노란 밀짚모자와 하늘색 원피스, 빨간 리본 구두 차림 / 고래는 은빛 띠가 있는 작은 푸른 고래 등 원작 묘사를 정확히 적어 주세요"
+              className="w-full px-3.5 py-2 rounded-xl bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-slate-500 text-xs"
+            />
           </div>
 
           <div>
@@ -196,10 +292,35 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
               rows={5}
               value={bookEnText}
               onChange={(e) => setBookEnText(e.target.value)}
-              placeholder="등록할 영어 원서 전체 문장을 입력하세요 (마침표가 없는 운율·동요 텍스트도 줄바꿈(Enter)으로 구분하면 페이지가 알맞게 나뉩니다)"
+              placeholder="등록할 영어 원서 전체 문장을 입력하세요 (--- 줄로 페이지를 직접 나누거나 줄바꿈(Enter)으로 구분할 수 있습니다)"
               className="w-full px-3.5 py-2.5 rounded-xl bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-slate-500 text-sm"
             />
           </div>
+
+          <BookPageStudioPanel
+            editingBookId={editingBookId}
+            title={bookTitle}
+            level={bookLevel}
+            learningGoal={learningGoal}
+            fullText={bookEnText}
+            stylePreset={stylePreset}
+            characterNote={characterNote}
+            pagesDraft={pagesDraft}
+            onChangePagesDraft={setPagesDraft}
+            onSyncTextFromPages={setBookEnText}
+            onDataUpdated={onDataUpdated}
+            onStatusMsg={setBookResultMsg}
+          />
+
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={skipAutoIllustrations}
+              onChange={(e) => setSkipAutoIllustrations(e.target.checked)}
+              className="rounded border-slate-300"
+            />
+            준비된 삽화를 직접 첨부할 예정 (저장 시 AI 자동 삽화 생성 건너뛰기)
+          </label>
 
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">

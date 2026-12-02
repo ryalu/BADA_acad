@@ -75,6 +75,9 @@ ALTER TABLE vocab_chunks ADD COLUMN IF NOT EXISTS sentence_translations_json JSO
 ALTER TABLE vocab_chunks ADD COLUMN IF NOT EXISTS speaking_questions_json JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE vocab_chunks ADD COLUMN IF NOT EXISTS page_illustrations_json JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE vocab_chunks ADD COLUMN IF NOT EXISTS worksheets_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE books ADD COLUMN IF NOT EXISTS learning_goal VARCHAR(40) NOT NULL DEFAULT 'story_comprehension';
+ALTER TABLE books ADD COLUMN IF NOT EXISTS pages_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE books ADD COLUMN IF NOT EXISTS art_direction_json JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 CREATE TABLE IF NOT EXISTS cache_audit_logs (
   id SERIAL PRIMARY KEY,

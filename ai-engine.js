@@ -518,7 +518,7 @@ function splitTextIntoSentences(rawText) {
   const lines = normalized
     .split(/\n+/)
     .map((line) => line.replace(/[ \t]+/g, " ").trim())
-    .filter(Boolean);
+    .filter((line) => Boolean(line) && !/^---+$/.test(line));
 
   const out = [];
   for (const line of lines) {
@@ -920,9 +920,64 @@ async function analyzeTextWithExternalLLM(rawText, level = "Level 2") {
   }
 }
 
-function splitSentencesIntoPages(rawText) {
+const ART_STYLE_PRESETS = {
+  auto: "",
+  "3d_cgi":
+    "Stylized feature-film 3D CGI animation still, rich tactile surfaces, expressive lighting, appealing cohesive character acting.",
+  cartoon_2d:
+    "Crisp modern 2D cel-shaded animated storybook illustration, bold clean outlines, lively expressions, bright harmonious colors.",
+  gouache_graphic:
+    "Bold gouache and modern graphic picture-book illustration, crisp hand-crafted shapes, matte opaque pigments with rich layered textures.",
+  storybook_watercolor:
+    "Classic storybook watercolor and colored-pencil illustration, delicate translucent washes, textured cotton paper feel.",
+  claymation:
+    "Handcrafted stop-motion claymation diorama look, sculpted polymer-clay textures, miniature studio lighting, tangible props.",
+  adventure_comic:
+    "Dynamic adventure storybook comic illustration, expressive ink linework, dramatic camera angles, vibrant atmospheric lighting.",
+  cinematic_digital:
+    "Atmospheric cinematic digital painting, lush painterly light and shadow, expressive depth of field, rich environmental storytelling."
+};
+
+const MANDATORY_SOURCE_FIDELITY_RULE =
+  "MANDATORY ORIGINAL-WORK DESCRIPTION FIDELITY (HIGHEST PRIORITY): Faithfully extract and strictly apply EVERY explicit visual detail present in the book's title, story text, recognizable classic/published source material, AND any provided Character & Appearance Note — including exact clothing/outfits, garments, aprons, coats, hats, shoes, outfit colors, accessories, hair/fur/feathers, age/build, facial traits, recurring props, and historical/cultural setting. NEVER substitute random modern clothing for described or period attire, NEVER alter explicitly stated colors or species, and NEVER invent unrelated animals or mascots not present in the story. Concisely re-state every visible character's locked outfit and physical appearance inside each scene prompt so cover and every spread stay 100% consistent.";
+
+function splitSentencesIntoPages(rawText, explicitPages = null) {
+  if (Array.isArray(explicitPages) && explicitPages.length > 0) {
+    const cleanExplicit = explicitPages
+      .map((p, idx) => {
+        const sents = Array.isArray(p?.sentences)
+          ? p.sentences.map((s) => String(s || "").trim()).filter(Boolean)
+          : splitTextIntoSentences(p?.text || "");
+        if (sents.length === 0) return null;
+        return {
+          page_index: idx,
+          sentences: sents,
+          text: sents.join(" "),
+          scene_note: String(p?.scene_note || "").trim()
+        };
+      })
+      .filter(Boolean);
+    if (cleanExplicit.length > 0) {
+      return cleanExplicit;
+    }
+  }
+
   const normalized = String(rawText || "").replace(/\r\n?/g, "\n").trim();
   if (!normalized) return [];
+
+  // Respect explicit `---` page break lines if present
+  const dashSections = normalized
+    .split(/^[ \t]*---+[ \t]*$/m)
+    .map((b) => splitTextIntoSentences(b))
+    .filter((sents) => sents.length > 0);
+  if (dashSections.length >= 2) {
+    return dashSections.map((sents, idx) => ({
+      page_index: idx,
+      sentences: sents,
+      text: sents.join(" "),
+      scene_note: ""
+    }));
+  }
 
   // Respect intentional blank-line page breaks for standard picture books (2..12 spreads)
   const rawBlocks = normalized
@@ -938,7 +993,8 @@ function splitSentencesIntoPages(rawText) {
       return blockSentences.map((sents, idx) => ({
         page_index: idx,
         sentences: sents,
-        text: sents.join(" ")
+        text: sents.join(" "),
+        scene_note: ""
       }));
     }
   }
@@ -963,7 +1019,7 @@ function splitSentencesIntoPages(rawText) {
       buffer.length >= maxPerPage ||
       (buffer.length >= 1 && (charCount + en.length > 135 || en.length > 90));
     if (shouldBreakBefore) {
-      pages.push({ page_index: pages.length, sentences: [...buffer], text: buffer.join(" ") });
+      pages.push({ page_index: pages.length, sentences: [...buffer], text: buffer.join(" "), scene_note: "" });
       buffer = [];
       charCount = 0;
     }
@@ -971,9 +1027,95 @@ function splitSentencesIntoPages(rawText) {
     charCount += en.length;
   }
   if (buffer.length > 0) {
-    pages.push({ page_index: pages.length, sentences: [...buffer], text: buffer.join(" ") });
+    pages.push({ page_index: pages.length, sentences: [...buffer], text: buffer.join(" "), scene_note: "" });
   }
   return pages;
+}
+
+async function planBookPagesWithLLM({
+  title = "",
+  fullText = "",
+  level = "Level 2",
+  learningGoal = "story_comprehension"
+}) {
+  const sentences = splitTextIntoSentences(fullText);
+  if (sentences.length === 0) return [];
+  const fallbackPages = splitSentencesIntoPages(fullText).map((p) => ({
+    page_index: p.page_index,
+    sentences: p.sentences,
+    scene_note: ""
+  }));
+
+  const openaiKey = process.env.OPENAI_API_KEY || "";
+  if (!openaiKey || sentences.length <= 2) {
+    return fallbackPages;
+  }
+
+  try {
+    const indexedLines = sentences.map((s, i) => `${i}: ${s}`).join("\n");
+    const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${openaiKey}`
+      },
+      body: JSON.stringify({
+        model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+        temperature: 0.25,
+        max_tokens: 2500,
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are an editorial storybook designer planning page turns for a picture book. " +
+              "Given 0-indexed story lines/sentences, group them into 2 to 12 natural illustrated spreads matching narrative beats, rhythm, or scene changes. " +
+              "RULES: 1) Every index 0..N-1 MUST appear EXACTLY ONCE in strictly ascending contiguous order. Do NOT skip, merge, split, or rewrite any sentence text. " +
+              "2) Aim for readable picture-book pacing (typically 1-2 prose sentences or 2-4 short rhyming lines per spread, matching `learningGoal`). " +
+              "3) For each spread provide `scene_note` (brief Korean note on what is shown and faithful visual details). " +
+              "Return ONLY JSON: { \"pages\": [ { \"sentence_indices\": [0, 1], \"scene_note\": \"...\" } ] }."
+          },
+          {
+            role: "user",
+            content: `Title: ${title}\nLevel: ${level}\nLearning Goal: ${learningGoal}\nSentences (total ${sentences.length}):\n${indexedLines}`
+          }
+        ]
+      })
+    });
+    if (!resp.ok) return fallbackPages;
+    const data = await resp.json();
+    const parsed = JSON.parse(data?.choices?.[0]?.message?.content || "{}");
+    const rawGroups = Array.isArray(parsed.pages) ? parsed.pages : [];
+    if (rawGroups.length === 0) return fallbackPages;
+
+    const planned = [];
+    let expectedIdx = 0;
+    for (const grp of rawGroups) {
+      const indices = Array.isArray(grp?.sentence_indices)
+        ? grp.sentence_indices.map((n) => Number(n)).filter((n) => Number.isInteger(n))
+        : [];
+      const groupSents = [];
+      for (const idx of indices) {
+        if (idx === expectedIdx && expectedIdx < sentences.length) {
+          groupSents.push(sentences[expectedIdx]);
+          expectedIdx += 1;
+        }
+      }
+      if (groupSents.length > 0) {
+        planned.push({
+          page_index: planned.length,
+          sentences: groupSents,
+          scene_note: String(grp?.scene_note || "").trim()
+        });
+      }
+    }
+    if (expectedIdx !== sentences.length || planned.length === 0) {
+      return fallbackPages;
+    }
+    return planned;
+  } catch (_) {
+    return fallbackPages;
+  }
 }
 
 async function generateSingleImageB64(prompt, size = "1536x1024", openaiKey = "") {
@@ -1010,17 +1152,40 @@ async function generateSingleImageB64(prompt, size = "1536x1024", openaiKey = ""
   return "";
 }
 
-async function generatePageIllustrationsWithLLM({ title = "", fullText = "", level = "Level 2" }) {
-  const pages = splitSentencesIntoPages(fullText);
-  if (pages.length === 0) return [];
+async function generatePageIllustrationsWithLLM({
+  title = "",
+  fullText = "",
+  level = "Level 2",
+  pages: explicitPages = null,
+  artDirection = {},
+  onlyMissingPageIndices = null,
+  returnMeta = false
+}) {
+  const pages = splitSentencesIntoPages(fullText, explicitPages);
+  if (pages.length === 0) {
+    return returnMeta ? { illustrations: [], art_style_bible: "", character_sheet: "" } : [];
+  }
 
   const openaiKey = process.env.OPENAI_API_KEY || "";
   if (!openaiKey) {
-    return [];
+    return returnMeta ? { illustrations: [], art_style_bible: "", character_sheet: "" } : [];
   }
 
   try {
-    const pagesPrompt = pages.map((p) => `Page ${p.page_index}: "${p.text}"`).join("\n");
+    const presetKey = String(artDirection?.style_preset || "auto").trim();
+    const presetDesc = ART_STYLE_PRESETS[presetKey] || "";
+    const characterNote = String(artDirection?.character_note || "").trim();
+    const pagesPrompt = pages
+      .map(
+        (p) =>
+          `Page ${p.page_index}: "${p.text}"${p.scene_note ? ` [Scene direction: ${p.scene_note}]` : ""}`
+      )
+      .join("\n");
+
+    const styleStepInstruction = presetDesc
+      ? `Step 1 (Locked Visual Medium): Use this required visual style strictly across cover and every page: "${presetDesc}". Expand lighting, color mood, and finish inside \`art_style_bible\` while staying 100% faithful to that required medium.`
+      : "Step 1 (Analyze THIS book & choose a tailored visual style): Read the book's title, reading level, genre, emotional energy, setting, and pacing. Pick the ONE rendering style that truly fits THIS story's atmosphere — do NOT default to classic soft wash for every book. Freely select across a wide visual spectrum: stylized 3D CGI animation, crisp modern 2D cel-shaded cartoon, bold tactile gouache/graphic illustration, stop-motion claymation diorama, dynamic adventure comic art, atmospheric cinematic digital painting, OR gentle classic colored-pencil/wash ONLY when the story itself feels quiet or dreamy. Lock medium, palette, lighting, and rendering finish inside `art_style_bible`.";
+
     const resp = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
       headers: {
@@ -1029,23 +1194,28 @@ async function generatePageIllustrationsWithLLM({ title = "", fullText = "", lev
       },
       body: JSON.stringify({
         model: process.env.OPENAI_MODEL || "gpt-4o-mini",
-        temperature: 0.5,
+        temperature: 0.45,
         max_tokens: 4500,
         response_format: { type: "json_object" },
         messages: [
           {
             role: "system",
             content:
-              "You are a versatile picture-book & storybook art director designing ONE visually unified illustrated book where the FRONT COVER and EVERY INSIDE SPREAD look created by the exact same studio/artist with 100% consistent characters, palette, lighting, and atmosphere. " +
-              "Step 1 (Analyze THIS book & choose a tailored visual style): Read the book's title, reading level, genre, emotional energy, setting, and pacing. Pick the ONE rendering style that truly fits THIS story's atmosphere — do NOT default to soft pastel watercolor for every book. Freely select across a wide visual spectrum: e.g., vibrant stylized 3D CGI animation, crisp bright modern 2D cel-shaded cartoon, bold tactile gouache/graphic printmaking illustration, lively stop-motion claymation diorama, dynamic adventure comic art with dramatic lighting, atmospheric cinematic digital painting, OR delicate colored-pencil/wash ONLY when the story itself feels quiet, tender, or dreamy. Lock the chosen medium, color mood (bright/vivid, crisp/playful, moody/dramatic, or warm/cozy as appropriate), lighting, and rendering finish inside `art_style_bible` so the cover and every spread of THIS book match seamlessly. " +
-              "Step 2 (Story-grounded `character_sheet` — strict text fidelity & in-book consistency): Derive EVERY protagonist, supporting character, and recurring hero prop strictly from THIS book's title and text. NEVER invent unrelated animals, birds, whales, or mascots that are not in the text. If specific animals or creatures appear in the story, keep their exact species, colors, markings, clothing, and proportions identical on every page. If the story features humans or revolves around actions with everyday objects/food/letters/scenes without naming an animal lead, design a consistent recurring cast of 1-3 expressive human characters (with fixed hair, outfits, and accessories) and/or a consistent iconic hero object and setting whose look stays unmistakably coherent from cover through final page. " +
-              "Step 3 (`cover_scene`): Design a vertical front-cover composition featuring this story's actual main cast/subject and setting in the middle 55%, keeping clean calm backdrop space in the top 22% for title overlay and uncluttered ground in the bottom 18% — STRICTLY ZERO text, letters, words, numbers, logos, or frames in the artwork. " +
-              "Step 4 (`pages`): For each page index (0..N-1), write `scene_action` faithfully showing the concrete actions, emotions, and objects of that page in the exact same `art_style_bible` and `character_sheet`. Even if the text mentions alphabet letters or counting words, depict the physical objects, characters, and actions visually without drawing written text, letters, or numbers inside the artwork. " +
+              "You are a versatile book art director designing ONE visually unified illustrated book where the FRONT COVER and EVERY INSIDE SPREAD look created by the exact same artist/studio with 100% consistent characters, attire, palette, lighting, and atmosphere. " +
+              `${MANDATORY_SOURCE_FIDELITY_RULE} ` +
+              `${styleStepInstruction} ` +
+              "Step 2 (Story-grounded `character_sheet` — strict fidelity & in-book consistency): Derive EVERY protagonist, supporting character, and recurring hero prop strictly from THIS book's title, original text, and Character Note. Document EXACT outfits (garment types, colors, patterns, hats, scarves, ribbons, shoes), physical traits (hair style/color, fur/plumage, age, build, distinguishing props), and setting details. If humans or everyday objects appear, keep their locked clothing, hair, props, and proportions identical from cover through final page. " +
+              "Step 3 (`cover_scene`): Design a vertical front-cover composition featuring this story's actual main cast/subject in their exact locked outfits and setting in the middle 55%, keeping clean calm backdrop space in the top 22% for overlaid title text and uncluttered ground in the bottom 18% — STRICTLY ZERO text, letters, words, numbers, logos, or borders in the artwork. " +
+              "Step 4 (`pages`): For each page index (0..N-1), write `scene_action` faithfully depicting that page's concrete actions, emotions, objects, and any `[Scene direction]`, explicitly re-stating visible characters' exact locked outfits/appearance from `character_sheet`, with STRICTLY ZERO written text, letters, or numbers inside the artwork. " +
               "Return ONLY JSON: { \"book_mood\": \"...\", \"chosen_style_category\": \"...\", \"art_style_bible\": \"...\", \"character_sheet\": \"...\", \"cover_scene\": \"...\", \"pages\": [ { \"page_index\": 0, \"scene_caption_kr\": \"짧은 한국어 장면 설명 (~해요 체)\", \"key_objects\": [\"object1\", \"object2\"], \"scene_action\": \"...\" } ] }."
           },
           {
             role: "user",
-            content: `Book Title: ${title}\nLevel: ${level}\nFull Story:\n${fullText}\n\nPages:\n${pagesPrompt}`
+            content:
+              `Book Title: ${title}\nLevel: ${level}\n` +
+              `${presetDesc ? `Selected Style Preset (${presetKey}): ${presetDesc}\n` : ""}` +
+              `${characterNote ? `MANDATORY ORIGINAL CHARACTER & APPEARANCE SPEC (MUST FOLLOW EXACTLY IN COVER AND EVERY PAGE):\n${characterNote}\n` : ""}` +
+              `Full Story:\n${fullText}\n\nPages:\n${pagesPrompt}`
           }
         ]
       })
@@ -1056,13 +1226,14 @@ async function generatePageIllustrationsWithLLM({ title = "", fullText = "", lev
     const parsed = JSON.parse(data?.choices?.[0]?.message?.content || "{}");
     const styleBible = String(
       parsed.art_style_bible ||
+        presetDesc ||
         "Consistent high-craft book illustration with a cohesive rendering medium, expressive lighting, vivid character acting, and unified color palette across cover and every page, ZERO text or letters anywhere."
     ).trim();
-    const characterSheet = String(parsed.character_sheet || "").trim();
-    const sharedPrefix = `${styleBible}${characterSheet ? ` Characters (identical appearance on cover and every page): ${characterSheet}.` : ""}`;
+    const characterSheet = String(parsed.character_sheet || characterNote || "").trim();
+    const sharedPrefix = `${styleBible}${characterSheet ? ` Locked Characters, Clothing & Original Visual Fidelity (identical appearance on cover and every page): ${characterSheet}.` : ""}`;
     const coverScene = String(
       parsed.cover_scene ||
-        `Iconic picture-book cover scene for "${title}" starring the exact characters and setting from the story, open backdrop in top 22% and calm ground in bottom 18%.`
+        `Iconic book cover scene for "${title}" starring the exact characters, attire, and setting from the story, open backdrop in top 22% and calm ground in bottom 18%.`
     ).trim();
     const llmPages = Array.isArray(parsed.pages) ? parsed.pages : [];
 
@@ -1070,11 +1241,11 @@ async function generatePageIllustrationsWithLLM({ title = "", fullText = "", lev
       const match =
         llmPages.find((lp) => Number(lp.page_index) === p.page_index) || llmPages[p.page_index];
       const sceneAction = String(match?.scene_action || match?.image_prompt || p.text).trim();
-      const visualPrompt = `${sharedPrefix} Wide horizontal 3:2 book illustration for page ${p.page_index + 1}: ${sceneAction}. Match the exact rendering style, palette, lighting, and character/prop designs of the front cover. STRICTLY ZERO text, letters, words, numbers, captions, or speech bubbles anywhere in the image.`;
+      const visualPrompt = `${sharedPrefix} Wide horizontal 3:2 book illustration for page ${p.page_index + 1}: ${sceneAction}. Match the exact rendering style, palette, lighting, and character/attire/prop designs of the front cover. STRICTLY ZERO text, letters, words, numbers, captions, or speech bubbles anywhere in the image.`;
       return {
         kind: "page",
         page_index: p.page_index,
-        scene_caption_kr: String(match?.scene_caption_kr || "이야기 장면 그림"),
+        scene_caption_kr: String(match?.scene_caption_kr || p.scene_note || "이야기 장면 그림"),
         key_objects: Array.isArray(match?.key_objects) ? match.key_objects.slice(0, 5) : [],
         prompt: visualPrompt,
         size: "1536x1024"
@@ -1082,7 +1253,7 @@ async function generatePageIllustrationsWithLLM({ title = "", fullText = "", lev
     });
 
     const coverPrompt = `${sharedPrefix} Vertical 2:3 full-bleed book front cover artwork for "${title}": ${coverScene}. Main subject framed cleanly in the middle 55%, open calm backdrop in the top 22%, uncluttered ground in the bottom 18%. STRICTLY ZERO text, title letters, words, numbers, logos, or frames anywhere in the artwork.`;
-    const allJobs = [
+    let allJobs = [
       ...pageJobs,
       {
         kind: "cover",
@@ -1093,6 +1264,11 @@ async function generatePageIllustrationsWithLLM({ title = "", fullText = "", lev
         size: "1024x1536"
       }
     ];
+
+    if (onlyMissingPageIndices != null) {
+      const targetSet = new Set(Array.from(onlyMissingPageIndices).map((n) => Number(n)));
+      allJobs = allJobs.filter((j) => targetSet.has(Number(j.page_index)));
+    }
 
     const outputs = new Array(allJobs.length);
     const concurrency = 3;
@@ -1121,7 +1297,8 @@ async function generatePageIllustrationsWithLLM({ title = "", fullText = "", lev
         ...(out.job.kind === "cover" ? { is_cover: true } : {}),
         scene_caption_kr: out.job.scene_caption_kr,
         key_objects: out.job.key_objects,
-        image_url: out.imageUrl || ""
+        image_url: out.imageUrl || "",
+        source: "ai"
       };
       if (out.job.kind === "cover") {
         if (entry.image_url) coverResult = entry;
@@ -1134,11 +1311,113 @@ async function generatePageIllustrationsWithLLM({ title = "", fullText = "", lev
     if (coverResult) {
       results.push(coverResult);
     }
+    if (returnMeta) {
+      return {
+        illustrations: results,
+        art_style_bible: styleBible,
+        character_sheet: characterSheet,
+        chosen_style_category: String(parsed.chosen_style_category || presetKey || "auto")
+      };
+    }
     return results;
   } catch (err) {
     console.warn("⚠️ [BADA IMG] 페이지 일러스트 생성 실패:", err.message);
-    return [];
+    return returnMeta ? { illustrations: [], art_style_bible: "", character_sheet: "" } : [];
   }
+}
+
+async function regenerateSinglePageIllustrationWithLLM({
+  title = "",
+  level = "Level 2",
+  fullText = "",
+  pages: explicitPages = null,
+  pageIndex = 0,
+  customPromptHint = "",
+  artDirection = {}
+}) {
+  const openaiKey = process.env.OPENAI_API_KEY || "";
+  if (!openaiKey) {
+    throw new Error("OPENAI_API_KEY가 설정되어 있지 않아 AI 삽화를 생성할 수 없습니다.");
+  }
+
+  const targetIdx = Number(pageIndex);
+  const isCover = targetIdx === -1;
+  const pages = splitSentencesIntoPages(fullText, explicitPages);
+  const pageObj = isCover ? null : pages.find((p) => Number(p.page_index) === targetIdx) || pages[targetIdx];
+  const presetKey = String(artDirection?.style_preset || "auto").trim();
+  const presetDesc = ART_STYLE_PRESETS[presetKey] || "";
+  const characterNote = String(artDirection?.character_note || "").trim();
+  const savedStyleBible = String(artDirection?.art_style_bible || presetDesc || "").trim();
+  const savedCharacterSheet = String(artDirection?.character_sheet || characterNote || "").trim();
+
+  const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${openaiKey}`
+    },
+    body: JSON.stringify({
+      model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+      temperature: 0.4,
+      max_tokens: 1500,
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content:
+            "You are a book art director regenerating ONE illustration (either the vertical cover or a single horizontal inside spread) while keeping strict visual unity with the rest of the book. " +
+            `${MANDATORY_SOURCE_FIDELITY_RULE} ` +
+            "Reuse the locked `art_style_bible` and `character_sheet` if provided (or synthesize faithful ones honoring the story text, style preset, and Character Note if missing), and apply any User Adjustment Note cleanly. " +
+            "Return ONLY JSON: { \"art_style_bible\": \"...\", \"character_sheet\": \"...\", \"scene_caption_kr\": \"짧은 한국어 장면 설명 (~해요 체)\", \"key_objects\": [\"...\"], \"scene_action\": \"...\" }."
+        },
+        {
+          role: "user",
+          content:
+            `Title: ${title}\nLevel: ${level}\nTarget: ${isCover ? "FRONT COVER (vertical 2:3, top 22% open sky/backdrop, middle 55% main subject, bottom 18% clean ground)" : `INSIDE SPREAD Page ${targetIdx + 1} (wide horizontal 3:2)`}\n` +
+            `${presetDesc ? `Style Preset (${presetKey}): ${presetDesc}\n` : ""}` +
+            `${savedStyleBible ? `Locked Style Bible: ${savedStyleBible}\n` : ""}` +
+            `${characterNote ? `MANDATORY ORIGINAL CHARACTER & APPEARANCE SPEC:\n${characterNote}\n` : ""}` +
+            `${savedCharacterSheet ? `Locked Character Sheet: ${savedCharacterSheet}\n` : ""}` +
+            `${customPromptHint ? `User Adjustment Note for this artwork: ${customPromptHint}\n` : ""}` +
+            `${pageObj ? `Page Text: "${pageObj.text}"\n${pageObj.scene_note ? `Scene Direction: ${pageObj.scene_note}\n` : ""}` : ""}` +
+            `Full Story Context:\n${fullText}`
+        }
+      ]
+    })
+  });
+
+  if (!resp.ok) {
+    throw new Error(`단일 장면 프롬프트 생성 실패 (HTTP ${resp.status})`);
+  }
+  const data = await resp.json();
+  const parsed = JSON.parse(data?.choices?.[0]?.message?.content || "{}");
+  const nextStyleBible = String(parsed.art_style_bible || savedStyleBible || "Cohesive children's book illustration, ZERO text.").trim();
+  const nextCharacterSheet = String(parsed.character_sheet || savedCharacterSheet || "").trim();
+  const sceneAction = String(parsed.scene_action || customPromptHint || pageObj?.text || title).trim();
+
+  const fullPrompt = `${nextStyleBible}${nextCharacterSheet ? ` Locked Characters, Clothing & Original Visual Fidelity: ${nextCharacterSheet}.` : ""} ${
+    isCover
+      ? `Vertical 2:3 full-bleed book front cover artwork for "${title}": ${sceneAction}. Main subject framed in middle 55%, open backdrop in top 22%, uncluttered ground in bottom 18%.`
+      : `Wide horizontal 3:2 book illustration for page ${targetIdx + 1}: ${sceneAction}. Match the exact rendering finish, palette, and character attire of the rest of the book.`
+  } STRICTLY ZERO text, letters, words, numbers, logos, or speech bubbles anywhere in the image.`;
+
+  const imageUrl = await generateSingleImageB64(fullPrompt, isCover ? "1024x1536" : "1536x1024", openaiKey);
+  if (!imageUrl) {
+    throw new Error("AI 이미지 생성에 실패했습니다. 잠시 후 다시 시도해 주세요.");
+  }
+
+  return {
+    entry: {
+      page_index: targetIdx,
+      ...(isCover ? { is_cover: true } : {}),
+      scene_caption_kr: String(parsed.scene_caption_kr || (isCover ? "맞춤 표지 일러스트" : pageObj?.scene_note || "이야기 장면 그림")),
+      key_objects: Array.isArray(parsed.key_objects) ? parsed.key_objects.slice(0, 5) : [],
+      image_url: imageUrl,
+      source: "ai"
+    },
+    art_style_bible: nextStyleBible,
+    character_sheet: nextCharacterSheet
+  };
 }
 
 async function analyzeTextWithLLMAsync(rawText, level = "Level 2", customKoreanText = "", title = "", options = {}) {
@@ -1178,13 +1457,24 @@ async function analyzeTextWithLLMAsync(rawText, level = "Level 2", customKoreanT
     }
   }
 
-  const pageIllustrations = options.skipIllustrations
-    ? []
-    : await generatePageIllustrationsWithLLM({
+  let pageIllustrations = [];
+  let artDirectionMeta = null;
+  if (!options.skipIllustrations) {
+    const illusRes = await generatePageIllustrationsWithLLM({
       title,
       fullText: rawText,
-      level
+      level,
+      pages: options.pages || null,
+      artDirection: options.artDirection || {},
+      returnMeta: true
     });
+    pageIllustrations = illusRes.illustrations || [];
+    artDirectionMeta = {
+      art_style_bible: illusRes.art_style_bible || "",
+      character_sheet: illusRes.character_sheet || "",
+      chosen_style_category: illusRes.chosen_style_category || "auto"
+    };
+  }
 
   return {
     level,
@@ -1201,7 +1491,8 @@ async function analyzeTextWithLLMAsync(rawText, level = "Level 2", customKoreanT
       Array.isArray(p.speaking_questions) && p.speaking_questions.length
         ? p.speaking_questions
         : localFallback.speaking_questions,
-    page_illustrations: pageIllustrations
+    page_illustrations: pageIllustrations,
+    ...(artDirectionMeta ? { art_direction_meta: artDirectionMeta } : {})
   };
 }
 
@@ -1827,6 +2118,7 @@ function normalizeAndCompleteWorksheets(parsed, ctx) {
 async function generateBookWorksheetsWithLLM(book) {
   const title = String(book?.title || "Storybook");
   const level = String(book?.level || "Level 2");
+  const learningGoal = String(book?.learning_goal || "story_comprehension");
   const fullText = String(book?.full_text || "");
   const vocab = Array.isArray(book?.vocab) ? book.vocab : [];
   const chunks = Array.isArray(book?.chunks) ? book.chunks : [];
@@ -1836,6 +2128,15 @@ async function generateBookWorksheetsWithLLM(book) {
 
   const ctx = { title, level, sentences, vocab, chunks, translations };
   const openaiKey = process.env.OPENAI_API_KEY || "";
+
+  const goalGuidance =
+    learningGoal === "alphabet_phonics"
+      ? "LEARNING GOAL FOCUS (`alphabet_phonics`): Prioritize single-syllable concrete words with clear beginning/phonics sounds, very short rhythmic phrases, simple missing-letter phonics targets, and concrete imageable swap words."
+      : learningGoal === "sight_fluency"
+        ? "LEARNING GOAL FOCUS (`sight_fluency`): Prioritize high-frequency sight words, natural 2-4 word reading breath chunks for repeated oral fluency, and conversational substitution frames."
+        : learningGoal === "grammar_expression"
+          ? "LEARNING GOAL FOCUS (`grammar_expression`): Emphasize reusable sentence structures, verb/preposition chunks, clause building (`scrambled_chunks`), and expressive writing transformation prompts."
+          : "LEARNING GOAL FOCUS (`story_comprehension`): Balance key content vocabulary, vivid story events for O/X checks, and plot/personalization Q&A.";
 
   if (openaiKey && fullText.trim()) {
     try {
@@ -1855,6 +2156,7 @@ async function generateBookWorksheetsWithLLM(book) {
               role: "system",
               content:
                 "You are an expert English storybook activity-book designer for BADA English (Korean kindergarten to elementary students, Pre-Level ~ Level 8). " +
+                `${goalGuidance} ` +
                 "Your goal is to help children understand the story deeply, convert naturally between spoken Korean and spoken English chunks (e.g. '저거 봐!' <-> 'Look at that!'), and personalize story patterns into their own English sentences. " +
                 "Return ONLY valid JSON with these exact keys:\n" +
                 "- `vocab_items`: 6-8 content words from the story: { word, meaning_kr (concise 1-3 words Korean), phonics_hint, missing_word (1 letter replaced with _), missing_answer (that single missing letter), distractors: [wrongWord1, wrongWord2] }\n" +
@@ -1870,6 +2172,7 @@ async function generateBookWorksheetsWithLLM(book) {
               content: JSON.stringify({
                 title,
                 level,
+                learning_goal: learningGoal,
                 sentences,
                 vocab: vocab.slice(0, 30),
                 chunks: chunks.slice(0, 20),
@@ -2681,11 +2984,13 @@ async function analyzeBookGrammarWithLLM(book = {}) {
 module.exports = {
   splitTextIntoSentences,
   splitSentencesIntoPages,
+  planBookPagesWithLLM,
   analyzeTextWithLLM,
   analyzeTextWithLLMAsync,
   analyzeSongLyricsWithLLM,
   analyzeBookGrammarWithLLM,
   generatePageIllustrationsWithLLM,
+  regenerateSinglePageIllustrationWithLLM,
   analyzePronunciationWithLLM,
   generateParentFeedbackMessage,
   generateBookWorksheetsWithLLM,
