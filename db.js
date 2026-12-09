@@ -254,6 +254,7 @@ module.exports = {
   seedVocabIfEmpty: vocabMod.seedVocabIfEmpty,
   getOrInitStudentVocabProgress: vocabMod.getOrInitStudentVocabProgress,
   getStudentVocabState: vocabMod.getStudentVocabState,
+  getPublicVocabCatalog: vocabMod.getPublicVocabCatalog,
   getVocabUnitContent: vocabMod.getVocabUnitContent,
   buildVocabQuiz: vocabMod.buildVocabQuiz,
   submitVocabAttempt: vocabMod.submitVocabAttempt,

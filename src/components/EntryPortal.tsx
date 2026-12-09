@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { BookOpen, Check, Lock, UserCheck } from "lucide-react";
+import { ArrowRight, BookOpen, Check, Lock, UserCheck, Volume2 } from "lucide-react";
 import type { Book, StudentUser, TeacherAccount } from "../types";
 import { getStudentCurrentWeek } from "../utils/bookHelpers";
 import { playSoftTone } from "../utils/speech";
@@ -10,6 +10,7 @@ interface EntryPortalProps {
   books: Book[];
   selectedUserId: string;
   onSelectStudent: (userId: string) => void;
+  onOpenVocabGrading: () => void;
   onStudentLoginSuccess: (user: StudentUser) => void;
   onTeacherLoginSuccess: (teacher: TeacherAccount) => void;
 }
@@ -20,6 +21,7 @@ export const EntryPortal: React.FC<EntryPortalProps> = ({
   books,
   selectedUserId,
   onSelectStudent,
+  onOpenVocabGrading,
   onStudentLoginSuccess,
   onTeacherLoginSuccess
 }) => {
@@ -109,6 +111,34 @@ export const EntryPortal: React.FC<EntryPortalProps> = ({
             </h1>
           </div>
         </header>
+
+        {/* Dedicated Direct Entry Button for Standalone Vocab Audio Grading Page */}
+        <div className="surface-water-glass rounded-2xl px-5 py-4 flex flex-wrap items-center justify-between gap-4 border border-sky-200/80">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+              <Volume2 className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-sm md:text-base font-extrabold text-slate-900">
+                영단어 종이 시험 · 소리 듣고 채점하기
+              </div>
+              <p className="text-xs font-medium text-slate-600 mt-0.5">
+                로그인 없이 초등·중고등·혼합 알파벳 단어를 순서대로 들으며 바로 채점할 수 있어요.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              playSoftTone(660, 0.12);
+              onOpenVocabGrading();
+            }}
+            className="px-5 py-2.5 rounded-full btn-water-glass text-xs md:text-sm font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+          >
+            영단어 채점 열기
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
 
         {/* Two Portals separated by clean vertical hairline */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">

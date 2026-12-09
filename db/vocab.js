@@ -18,6 +18,9 @@ const {
 
 const MASTER_JSON_PATH = path.resolve(__dirname, "..", "data", "vocab_master.json");
 
+let cachedPublicCatalog = null;
+const cachedStage1UnitMap = new Map();
+
 function toKstDate(ts) {
   if (!ts) return "";
   try {
@@ -148,6 +151,8 @@ async function runChunkedPgUpsert(client, items, chunkSize, colCasts, mapRow, sq
  * Loads `data/vocab_master.json` and upserts all units, words, and affix families.
  */
 async function syncVocabMasterData() {
+  cachedPublicCatalog = null;
+  cachedStage1UnitMap.clear();
   if (!fs.existsSync(MASTER_JSON_PATH)) {
     throw new Error("data/vocab_master.json 파일이 없습니다. 먼저 `python scripts/extract_vocab_pdfs.py`를 실행해 주세요.");
   }
@@ -627,6 +632,36 @@ function sortWordsConcreteFirst(words, tier) {
     .map((w) => (tier === "mid_high" ? { ...w, image_url: null } : w));
 }
 
+async function getPublicVocabCatalog() {
+  if (cachedPublicCatalog) {
+    return cachedPublicCatalog;
+  }
+
+  const pgPool = getPgPool();
+  let rows = [];
+  if (pgPool) {
+    const res = await pgPool.query(
+      "SELECT id, tier, stage, unit_key, title_kr, rule_summary_kr, word_count, sort_order FROM vocab_units WHERE stage = 1 ORDER BY sort_order ASC"
+    );
+    rows = res.rows;
+  } else {
+    rows = getSqliteDb()
+      .prepare(
+        "SELECT id, tier, stage, unit_key, title_kr, rule_summary_kr, word_count, sort_order FROM vocab_units WHERE stage = 1 ORDER BY sort_order ASC"
+      )
+      .all();
+  }
+
+  cachedPublicCatalog = {
+    stage1ByTier: {
+      elem_800: rows.filter((u) => u.tier === "elem_800"),
+      mid_high: rows.filter((u) => u.tier === "mid_high"),
+      all: rows.filter((u) => u.tier === "all")
+    }
+  };
+  return cachedPublicCatalog;
+}
+
 async function getVocabUnitContent({ tier = "all", stage = 1, unitKey = "A" }) {
   const cleanTier = normalizeVocabTier(tier);
   const numStage = Number(stage) || 1;
@@ -635,6 +670,12 @@ async function getVocabUnitContent({ tier = "all", stage = 1, unitKey = "A" }) {
 
   if (numStage === 1) {
     const cleanLetter = normalizeSingleStage1Key(cleanKey);
+    const cacheKey = `${cleanTier}:${cleanLetter}`;
+    if (cachedStage1UnitMap.has(cacheKey)) {
+      return cachedStage1UnitMap.get(cacheKey);
+    }
+
+    let payload = null;
     if (pgPool) {
       const unitRes = await pgPool.query(
         "SELECT * FROM vocab_units WHERE stage = 1 AND tier = $1 AND unit_key = $2 LIMIT 1",
@@ -650,36 +691,39 @@ async function getVocabUnitContent({ tier = "all", stage = 1, unitKey = "A" }) {
         `SELECT * FROM vocab_bank WHERE initial_letter = $1 ${tierWhere} ORDER BY LOWER(word) ASC`,
         [cleanLetter]
       );
-      return {
+      payload = {
         stage: 1,
         tier: cleanTier,
         unit: unitRes.rows[0] || null,
         words: sortWordsConcreteFirst(wordRes.rows.map(formatVocabWordRow), cleanTier),
         affixItems: []
       };
+    } else {
+      const sqliteDb = getSqliteDb();
+      const unit = sqliteDb
+        .prepare("SELECT * FROM vocab_units WHERE stage = 1 AND tier = ? AND unit_key = ? LIMIT 1")
+        .get(cleanTier, cleanLetter);
+      const tierWhere =
+        cleanTier === "elem_800"
+          ? "AND is_elem_800 = 1"
+          : cleanTier === "mid_high"
+            ? "AND is_mid_high = 1"
+            : "";
+      const words = sqliteDb
+        .prepare(`SELECT * FROM vocab_bank WHERE initial_letter = ? ${tierWhere} ORDER BY LOWER(word) ASC`)
+        .all(cleanLetter)
+        .map(formatVocabWordRow);
+      payload = {
+        stage: 1,
+        tier: cleanTier,
+        unit: unit || null,
+        words: sortWordsConcreteFirst(words, cleanTier),
+        affixItems: []
+      };
     }
 
-    const sqliteDb = getSqliteDb();
-    const unit = sqliteDb
-      .prepare("SELECT * FROM vocab_units WHERE stage = 1 AND tier = ? AND unit_key = ? LIMIT 1")
-      .get(cleanTier, cleanLetter);
-    const tierWhere =
-      cleanTier === "elem_800"
-        ? "AND is_elem_800 = 1"
-        : cleanTier === "mid_high"
-          ? "AND is_mid_high = 1"
-          : "";
-    const words = sqliteDb
-      .prepare(`SELECT * FROM vocab_bank WHERE initial_letter = ? ${tierWhere} ORDER BY LOWER(word) ASC`)
-      .all(cleanLetter)
-      .map(formatVocabWordRow);
-    return {
-      stage: 1,
-      tier: cleanTier,
-      unit: unit || null,
-      words: sortWordsConcreteFirst(words, cleanTier),
-      affixItems: []
-    };
+    cachedStage1UnitMap.set(cacheKey, payload);
+    return payload;
   }
 
   if (numStage === 2) {
@@ -1472,6 +1516,7 @@ module.exports = {
   seedVocabIfEmpty,
   getOrInitStudentVocabProgress,
   getStudentVocabState,
+  getPublicVocabCatalog,
   getVocabUnitContent,
   buildVocabQuiz,
   submitVocabAttempt,

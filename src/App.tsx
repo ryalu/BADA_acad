@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Compass, LogOut } from "lucide-react";
 import type { Book, PhonicsCurriculumTier, SeasonalSong, StudentUser, TeacherAccount } from "./types";
 import { getStudentCurrentWeek } from "./utils/bookHelpers";
@@ -9,6 +9,7 @@ import { FlashcardDeck } from "./components/FlashcardDeck";
 import { SpeakingStage } from "./components/SpeakingStage";
 import { CurriculumPlayground } from "./components/CurriculumPlayground";
 import { VocabStudio } from "./components/vocab/VocabStudio";
+import { VocabGradingPage } from "./components/vocab/VocabGradingPage";
 import { SeasonalSongStudio } from "./components/song/SeasonalSongStudio";
 import { TreasureBookshelf } from "./components/TreasureBookshelf";
 import { TeacherDashboard, type TeacherTab } from "./components/TeacherDashboard";
@@ -29,6 +30,9 @@ export default function App() {
   const [currSubview, setCurrSubview] = useState<"hub" | "phonics" | "classcard" | "upper">("hub");
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState(false);
+  const bootstrapStartedRef = useRef(false);
+
+  const isVocabGradingRoute = route === "/vocab-check" || route.startsWith("/vocab-check/");
 
   const loadBootstrap = async () => {
     setApiError(false);
@@ -62,8 +66,13 @@ export default function App() {
   };
 
   useEffect(() => {
-    loadBootstrap();
+    if (!isVocabGradingRoute && !bootstrapStartedRef.current) {
+      bootstrapStartedRef.current = true;
+      loadBootstrap();
+    }
+  }, [isVocabGradingRoute]);
 
+  useEffect(() => {
     const onPopState = () => {
       setRoute(window.location.pathname || "/");
     };
@@ -138,6 +147,16 @@ export default function App() {
     navigate("/student");
   };
 
+  // 0. Isolated Offline Vocab Test Audio Grading Page (/vocab-check) — no login, no student/book access
+  if (isVocabGradingRoute) {
+    return (
+      <>
+        <OceanBackdrop />
+        <VocabGradingPage />
+      </>
+    );
+  }
+
   if (loading) {
     return (
       <>
@@ -185,7 +204,7 @@ export default function App() {
   }
 
   // 1. Entry Portal (/)
-  if (route === "/" || (!route.startsWith("/student") && !route.startsWith("/teacher"))) {
+  if (route === "/" || (!route.startsWith("/student") && !route.startsWith("/teacher") && !isVocabGradingRoute)) {
     return (
       <>
         <OceanBackdrop />
@@ -195,6 +214,7 @@ export default function App() {
           books={books}
           selectedUserId={selectedUserId}
           onSelectStudent={handleSelectStudent}
+          onOpenVocabGrading={() => navigate("/vocab-check")}
           onStudentLoginSuccess={(user) => {
             setSelectedUserId(user.id);
             setCurrentWeek(getStudentCurrentWeek(user));

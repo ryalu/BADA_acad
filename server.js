@@ -38,6 +38,7 @@ const {
   getOrCreateBookWorksheets,
   seedVocabIfEmpty,
   getStudentVocabState,
+  getPublicVocabCatalog,
   getVocabUnitContent,
   buildVocabQuiz,
   submitVocabAttempt,
@@ -502,13 +503,32 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (pathname === "/api/vocab/catalog" && req.method === "GET") {
+      try {
+        const catalog = await getPublicVocabCatalog();
+        return sendJson(
+          res,
+          200,
+          { ok: true, ...catalog },
+          { "Cache-Control": "public, max-age=300" }
+        );
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
     if (pathname === "/api/vocab/unit" && req.method === "GET") {
       try {
         const tier = String(urlObj.searchParams.get("tier") || "all").trim();
         const stage = Number(urlObj.searchParams.get("stage")) || 1;
         const unitKey = String(urlObj.searchParams.get("unitKey") || "A").trim();
         const content = await getVocabUnitContent({ tier, stage, unitKey });
-        return sendJson(res, 200, { ok: true, ...content });
+        return sendJson(
+          res,
+          200,
+          { ok: true, ...content },
+          stage === 1 ? { "Cache-Control": "public, max-age=300" } : {}
+        );
       } catch (err) {
         return sendJson(res, 400, { ok: false, error: err.message });
       }
@@ -974,7 +994,7 @@ function normalizeTextForTtsServer(rawText) {
       // Check permanent PostgreSQL / SQLite TTS cache before calling OpenAI
       const dbAudio = await getCachedTtsAudio(cacheKey);
       if (dbAudio) {
-        if (cache.size >= 200) cache.delete(cache.keys().next().value);
+        if (cache.size >= 1200) cache.delete(cache.keys().next().value);
         cache.set(cacheKey, dbAudio);
         res.writeHead(200, {
           ...SECURITY_HEADERS,
@@ -1029,7 +1049,7 @@ function normalizeTextForTtsServer(rawText) {
       }
 
       const audioBuf = Buffer.from(await ttsRes.arrayBuffer());
-      if (cache.size >= 200) {
+      if (cache.size >= 1200) {
         const oldestKey = cache.keys().next().value;
         cache.delete(oldestKey);
       }
