@@ -35,7 +35,7 @@ export const PhonicsWordDisplay: React.FC<PhonicsWordDisplayProps> = ({
       ? "text-2xl font-black tracking-tight"
       : size === "md"
         ? "text-4xl font-black tracking-tight"
-        : "text-5xl md:text-6xl font-black tracking-tight";
+        : "text-4xl sm:text-5xl md:text-6xl font-black tracking-tight";
 
   if (mode === "initial") {
     const first = word.slice(0, 1);

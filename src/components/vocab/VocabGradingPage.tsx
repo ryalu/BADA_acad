@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ArrowLeft,
-  Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -48,18 +47,10 @@ export const VocabGradingPage: React.FC = () => {
   const [unitError, setUnitError] = useState("");
 
   const [wordIdx, setWordIdx] = useState(0);
-  const [autoShowMeaning, setAutoShowMeaning] = useState(true);
-  const [revealed, setRevealed] = useState(true);
-  const [checkedIds, setCheckedIds] = useState<string[]>([]);
+  const [autoShowMeaning, setAutoShowMeaning] = useState(false);
+  const [revealed, setRevealed] = useState(false);
   const [showWordList, setShowWordList] = useState(false);
-  const [listFilter, setListFilter] = useState<"all" | "unchecked">("all");
   const [unitCompleted, setUnitCompleted] = useState(false);
-
-  const [completedUnitsByTier, setCompletedUnitsByTier] = useState<Record<VocabTier, string[]>>({
-    elem_800: [],
-    mid_high: [],
-    all: []
-  });
 
   const loadCatalog = useCallback(async () => {
     setLoadingCatalog(true);
@@ -95,9 +86,7 @@ export const VocabGradingPage: React.FC = () => {
       setUnitError("");
       setUnitCompleted(false);
       setWordIdx(0);
-      setCheckedIds([]);
       setShowWordList(false);
-      setListFilter("all");
       try {
         const res = await fetch(
           `/api/vocab/unit?stage=1&tier=${encodeURIComponent(activeTier)}&unitKey=${encodeURIComponent(
@@ -116,7 +105,6 @@ export const VocabGradingPage: React.FC = () => {
         setWordIdx(0);
         setRevealed(autoShowMeaning);
         if (loadedWords[0]) {
-          setCheckedIds([loadedWords[0].id]);
           speakEnglish(loadedWords[0].word, 0.85, 1.04);
         }
       } catch {
@@ -132,28 +120,6 @@ export const VocabGradingPage: React.FC = () => {
   }, [activeTier, selectedUnitKey]);
 
   const activeWord = words[wordIdx] || words[0];
-  const checkedSet = new Set(checkedIds);
-  const validCheckedCount = words.filter((w) => checkedSet.has(w.id)).length;
-  const uncheckedWords = words.filter((w) => !checkedSet.has(w.id));
-  const visibleGridWords = listFilter === "unchecked" ? uncheckedWords : words;
-
-  const markWordChecked = useCallback((wordId: string) => {
-    setCheckedIds((prev) => (prev.includes(wordId) ? prev : [...prev, wordId]));
-  }, []);
-
-  const markUnitFinished = useCallback(() => {
-    if (!selectedUnitKey) return;
-    setUnitCompleted(true);
-    setCompletedUnitsByTier((prev) => {
-      const existing = prev[activeTier] || [];
-      if (existing.includes(selectedUnitKey)) return prev;
-      return {
-        ...prev,
-        [activeTier]: [...existing, selectedUnitKey]
-      };
-    });
-    playSoftTone(880, 0.16);
-  }, [activeTier, selectedUnitKey]);
 
   const handleSelectTier = (nextTier: VocabTier) => {
     stopAllSpeech();
@@ -182,49 +148,35 @@ export const VocabGradingPage: React.FC = () => {
   const revealAndSpeakCurrent = useCallback(() => {
     if (!activeWord) return;
     setRevealed(true);
-    markWordChecked(activeWord.id);
     speakEnglish(activeWord.word, 0.85, 1.04);
-  }, [activeWord, markWordChecked]);
+  }, [activeWord]);
 
   const goPrev = useCallback(() => {
     if (words.length === 0 || wordIdx <= 0) return;
     const prev = wordIdx - 1;
     setWordIdx(prev);
     setRevealed(autoShowMeaning);
-    markWordChecked(words[prev].id);
     speakEnglish(words[prev].word, 0.85, 1.04);
-  }, [wordIdx, words, autoShowMeaning, markWordChecked]);
+  }, [wordIdx, words, autoShowMeaning]);
 
   const goNext = useCallback(() => {
     if (words.length === 0) return;
-    if (activeWord) markWordChecked(activeWord.id);
     if (wordIdx + 1 >= words.length) {
-      markUnitFinished();
+      setUnitCompleted(true);
+      playSoftTone(880, 0.16);
       return;
     }
     const next = wordIdx + 1;
     setWordIdx(next);
     setRevealed(autoShowMeaning);
-    markWordChecked(words[next].id);
     speakEnglish(words[next].word, 0.85, 1.04);
-  }, [words, activeWord, wordIdx, autoShowMeaning, markWordChecked, markUnitFinished]);
-
-  const jumpToFirstUnchecked = () => {
-    const idx = words.findIndex((w) => !checkedSet.has(w.id));
-    if (idx >= 0) {
-      setWordIdx(idx);
-      setRevealed(autoShowMeaning);
-      markWordChecked(words[idx].id);
-      speakEnglish(words[idx].word, 0.85, 1.04);
-    }
-  };
+  }, [words, wordIdx, autoShowMeaning]);
 
   const handleRestartFromFirst = () => {
     if (words.length === 0) return;
     setUnitCompleted(false);
     setWordIdx(0);
     setRevealed(autoShowMeaning);
-    setCheckedIds([words[0].id]);
     speakEnglish(words[0].word, 0.85, 1.04);
   };
 
@@ -249,35 +201,36 @@ export const VocabGradingPage: React.FC = () => {
   }, [selectedUnitKey, loadingUnit, unitCompleted, activeWord, revealAndSpeakCurrent, goNext, goPrev]);
 
   const tierUnits = catalog?.[activeTier] || [];
-  const completedInTier = completedUnitsByTier[activeTier] || [];
   const activeTierMeta = GRADING_TIER_OPTIONS.find((t) => t.id === activeTier);
   const meaningVisible = autoShowMeaning || revealed;
+  const mobilePct = words.length > 0 ? Math.min(100, Math.round(((wordIdx + 1) / words.length) * 100)) : 0;
 
   return (
     <div className="min-h-screen bg-transparent flex flex-col">
-      {/* Strictly Isolated Grading Header — ZERO navigation links to student/teacher/storybook features */}
-      <header className="bg-[#fbf8f2]/85 backdrop-blur-md border-b border-[#e8dfd1] px-4 md:px-8 py-3 sticky top-0 z-40">
-        <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      {/* Strictly Isolated Responsive Header — ZERO navigation links to student/teacher/storybook features */}
+      <header className="bg-[#fbf8f2]/85 backdrop-blur-md border-b border-[#e8dfd1] px-3 sm:px-5 md:px-8 py-2.5 sm:py-3 sticky top-0 z-40">
+        <div className="max-w-5xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
           <button
             type="button"
             onClick={handleReturnToAlphabetList}
-            className="flex items-center gap-3 text-left cursor-pointer focus:outline-none"
+            className="flex items-center gap-2.5 text-left cursor-pointer focus:outline-none shrink-0"
           >
             <img
               src="/assets/popo-3d.jpg"
               alt="BADA English"
-              className="w-9 h-9 rounded-full object-cover border-2 border-cyan-300 shadow-xs shrink-0"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full object-cover border-2 border-cyan-300 shadow-xs shrink-0"
             />
-            <div>
-              <div className="text-sm font-extrabold text-slate-900">BADA 영단어 채점</div>
-              <div className="text-[11px] font-semibold text-sky-800">
-                오프라인 시험지 확인 · 소리 듣기 전용
-              </div>
-            </div>
+            <span className="text-sm sm:text-base font-extrabold text-slate-900 whitespace-nowrap">
+              BADA 영단어 채점
+            </span>
           </button>
 
-          {/* Tier Selection Buttons */}
-          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="어휘 과정 선택">
+          {/* Tier Selection Buttons (compact horizontal row on phones, zero wrapping) */}
+          <div
+            className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0"
+            role="tablist"
+            aria-label="어휘 과정 선택"
+          >
             {GRADING_TIER_OPTIONS.map((opt) => {
               const isSelected = activeTier === opt.id;
               if (opt.comingSoon) {
@@ -287,10 +240,10 @@ export const VocabGradingPage: React.FC = () => {
                     type="button"
                     disabled
                     title="추후 중등 심화 단어가 추가될 예정입니다"
-                    className="px-3 py-1.5 rounded-full text-xs font-bold bg-[#f2ece1]/70 text-slate-400 border border-[#e5dcc9] cursor-not-allowed inline-flex items-center gap-1.5"
+                    className="px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-bold bg-[#f2ece1]/70 text-slate-400 border border-[#e5dcc9] cursor-not-allowed inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                   >
                     <span>{opt.labelKr}</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/70 text-slate-500">
+                    <span className="hidden sm:inline text-[10px] px-1.5 py-0.5 rounded-full bg-white/70 text-slate-500">
                       {opt.subKr}
                     </span>
                   </button>
@@ -303,7 +256,7 @@ export const VocabGradingPage: React.FC = () => {
                   role="tab"
                   aria-selected={isSelected}
                   onClick={() => handleSelectTier(opt.id as VocabTier)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer inline-flex items-center gap-1.5 ${
+                  className={`px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                     isSelected
                       ? "btn-water-glass shadow-xs"
                       : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
@@ -311,7 +264,7 @@ export const VocabGradingPage: React.FC = () => {
                 >
                   <span>{opt.labelKr}</span>
                   <span
-                    className={`text-[10px] font-bold ${
+                    className={`hidden md:inline text-[10px] font-bold ${
                       isSelected ? "text-slate-700" : "text-slate-500"
                     }`}
                   >
@@ -324,37 +277,17 @@ export const VocabGradingPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 md:px-6 py-5 space-y-5">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-4 md:px-6 py-3 sm:py-5 space-y-4 sm:space-y-5">
         {!selectedUnitKey ? (
-          /* View A: Alphabet Selection Grid */
-          <div className="space-y-5">
-            <div className="pb-4 border-b border-[#e5dcc9] flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h1 className="text-xl md:text-2xl font-extrabold text-slate-900">
-                  {activeTierMeta?.labelKr || "초등 어휘"} 알파벳 선택
-                </h1>
-                <p className="text-xs md:text-sm font-medium text-slate-600 mt-1">
-                  시험 본 알파벳을 누르면 단어 시험지 순서대로 소리와 뜻을 들으며 채점할 수 있어요.
-                </p>
-              </div>
-
-              {completedInTier.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-extrabold text-emerald-800">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    오늘 채점 완료: {completedInTier.join(", ")} ({completedInTier.length}개)
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCompletedUnitsByTier((prev) => ({ ...prev, [activeTier]: [] }))
-                    }
-                    className="px-3 py-1.5 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-600 text-[11px] font-bold transition cursor-pointer"
-                  >
-                    완료 표시 지우기
-                  </button>
-                </div>
-              )}
+          /* View A: Clean Alphabet Selection Grid (No counts, no completion badges) */
+          <div className="space-y-4 sm:space-y-5">
+            <div className="pb-3 sm:pb-4 border-b border-[#e5dcc9]">
+              <h1 className="text-lg sm:text-xl md:text-2xl font-extrabold text-slate-900">
+                {activeTierMeta?.labelKr || "초등 어휘"} 알파벳 선택
+              </h1>
+              <p className="text-xs sm:text-sm font-medium text-slate-600 mt-1">
+                시험 본 알파벳을 누르면 시험지 순서대로 소리를 들으며 채점할 수 있어요.
+              </p>
             </div>
 
             {loadingCatalog ? (
@@ -367,7 +300,7 @@ export const VocabGradingPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void loadCatalog()}
-                  className="px-5 py-2 rounded-full btn-water-glass text-xs font-bold"
+                  className="px-5 py-2 rounded-full btn-water-glass text-xs font-bold whitespace-nowrap cursor-pointer"
                 >
                   다시 불러오기
                 </button>
@@ -377,60 +310,39 @@ export const VocabGradingPage: React.FC = () => {
                 등록된 알파벳 단원이 없습니다.
               </div>
             ) : (
-              <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 gap-3">
-                {tierUnits.map((u) => {
-                  const isDone = completedInTier.includes(u.unit_key);
-                  return (
-                    <button
-                      key={u.id}
-                      type="button"
-                      onClick={() => handleSelectAlphabet(u.unit_key)}
-                      className={`relative rounded-2xl p-4 text-center transition cursor-pointer flex flex-col items-center justify-center gap-1.5 ${
-                        isDone
-                          ? "bg-emerald-50/75 hover:bg-emerald-50 border-2 border-emerald-300 shadow-xs"
-                          : "card-clear-glass hover:bg-white/75 hover:scale-[1.02]"
-                      }`}
-                    >
-                      {isDone && (
-                        <span className="absolute top-2 right-2 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold">
-                          <Check className="w-2.5 h-2.5" />
-                          완료
-                        </span>
-                      )}
-                      <span className="storybook-font text-3xl md:text-4xl font-black text-slate-900 leading-none">
-                        {u.unit_key}
-                      </span>
-                      <span className="text-xs font-bold text-slate-600">
-                        {u.word_count}단어
-                      </span>
-                    </button>
-                  );
-                })}
+              <div className="grid grid-cols-5 sm:grid-cols-6 md:grid-cols-7 gap-2 sm:gap-3">
+                {tierUnits.map((u) => (
+                  <button
+                    key={u.id}
+                    type="button"
+                    onClick={() => handleSelectAlphabet(u.unit_key)}
+                    className="card-clear-glass hover:bg-white/75 active:scale-95 rounded-2xl py-3 sm:py-5 px-2 text-center transition cursor-pointer flex items-center justify-center"
+                  >
+                    <span className="storybook-font text-2xl sm:text-3xl md:text-4xl font-black text-slate-900 leading-none">
+                      {u.unit_key}
+                    </span>
+                  </button>
+                ))}
               </div>
             )}
           </div>
         ) : (
-          /* View B: Sequential Audio Grading Study View (Matches Stage1UnitView) */
-          <div className="space-y-5">
-            {/* Unit Bar: Back to Alphabet List + Unit Title + Instant Meaning Toggle */}
-            <div className="pb-3.5 border-b border-[#e5dcc9] flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3">
+          /* View B: Sequential Audio Grading View (Responsive Mobile + Tablet + Desktop) */
+          <div className="space-y-3 sm:space-y-5">
+            {/* Compact Single-Row Sub-Bar */}
+            <div className="pb-2.5 sm:pb-3.5 border-b border-[#e5dcc9] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                 <button
                   type="button"
                   onClick={handleReturnToAlphabetList}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-800 text-xs font-extrabold transition cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-800 text-xs font-extrabold transition cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   알파벳 목록
                 </button>
-                <div>
-                  <h2 className="text-lg md:text-xl font-extrabold text-slate-900">
-                    {unitMeta?.title_kr || `${selectedUnitKey} 단어 채점`}
-                  </h2>
-                  <p className="text-xs font-semibold text-slate-600">
-                    {activeTierMeta?.labelKr} · 총 {words.length}단어 (시험지 번호순)
-                  </p>
-                </div>
+                <h2 className="text-sm sm:text-lg md:text-xl font-extrabold text-slate-900 truncate">
+                  {unitMeta?.title_kr || `${selectedUnitKey} 단어 채점`}
+                </h2>
               </div>
 
               <button
@@ -440,7 +352,7 @@ export const VocabGradingPage: React.FC = () => {
                   setAutoShowMeaning(nextVal);
                   setRevealed(nextVal);
                 }}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-extrabold transition cursor-pointer ${
+                className={`inline-flex items-center gap-1 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-full text-xs font-extrabold transition cursor-pointer whitespace-nowrap shrink-0 ${
                   autoShowMeaning
                     ? "btn-water-glass"
                     : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
@@ -470,31 +382,30 @@ export const VocabGradingPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleReturnToAlphabetList}
-                  className="px-5 py-2 rounded-full btn-water-glass text-xs font-bold"
+                  className="px-5 py-2 rounded-full btn-water-glass text-xs font-bold whitespace-nowrap cursor-pointer"
                 >
                   알파벳 목록으로 돌아가기
                 </button>
               </div>
             ) : unitCompleted ? (
-              /* Unit Complete Gate -> Quickly pick next alphabet or review again */
-              <div className="max-w-lg mx-auto card-clear-glass rounded-3xl p-7 md:p-8 text-center space-y-5">
-                <div className="w-14 h-14 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
-                  <CheckCircle2 className="w-8 h-8" />
+              <div className="max-w-lg mx-auto card-clear-glass rounded-3xl p-6 sm:p-8 text-center space-y-5">
+                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
+                  <CheckCircle2 className="w-7 h-7 sm:w-8 sm:h-8" />
                 </div>
                 <div className="space-y-1.5">
-                  <h3 className="text-xl font-extrabold text-slate-900">
-                    알파벳 {selectedUnitKey} 채점 완료!
+                  <h3 className="text-lg sm:text-xl font-extrabold text-slate-900">
+                    알파벳 {selectedUnitKey} 채점 끝!
                   </h3>
-                  <p className="text-sm font-semibold text-slate-600">
-                    총 {words.length}개 단어를 모두 확인했습니다. 다른 알파벳 시험지도 이어서 채점할 수 있어요.
+                  <p className="text-xs sm:text-sm font-semibold text-slate-600">
+                    총 {words.length}개 단어를 모두 들었습니다. 다른 알파벳도 이어서 선택할 수 있어요.
                   </p>
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 sm:gap-3 pt-1">
                   <button
                     type="button"
                     onClick={handleReturnToAlphabetList}
-                    className="w-full sm:w-auto px-6 py-3 rounded-2xl btn-water-glass text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full sm:w-auto px-5 py-2.5 sm:px-6 sm:py-3 rounded-2xl btn-water-glass text-sm font-extrabold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
                   >
                     <ArrowLeft className="w-4 h-4" />
                     다른 알파벳 선택하기
@@ -502,7 +413,7 @@ export const VocabGradingPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleRestartFromFirst}
-                    className="w-full sm:w-auto px-5 py-3 rounded-2xl btn-clear-glass text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="w-full sm:w-auto px-5 py-2.5 sm:py-3 rounded-2xl btn-clear-glass text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                   >
                     <RotateCcw className="w-4 h-4" />
                     1번부터 다시 듣기
@@ -510,37 +421,32 @@ export const VocabGradingPage: React.FC = () => {
                 </div>
               </div>
             ) : activeWord ? (
-              <div className="space-y-6">
-                <div className="max-w-4xl mx-auto flex flex-col md:flex-row items-center md:items-start justify-center gap-6">
-                  <OceanProgressGauge
-                    seenCount={validCheckedCount}
-                    totalCount={words.length}
-                    onJumpUnseen={jumpToFirstUnchecked}
-                  />
+              <div className="space-y-4 sm:space-y-6">
+                <div className="max-w-4xl mx-auto flex flex-col md:flex-row items-center md:items-start justify-center gap-4 md:gap-6">
+                  {/* Desktop/Tablet: Left Vertical Ocean Tube */}
+                  <div className="hidden md:block">
+                    <OceanProgressGauge seenCount={wordIdx + 1} totalCount={words.length} />
+                  </div>
 
-                  <div className="w-full max-w-xl space-y-4">
-                    <div className="card-clear-glass rounded-3xl p-6 md:p-8 text-center space-y-5">
+                  <div className="w-full max-w-xl space-y-3 sm:space-y-4">
+                    <div className="card-clear-glass rounded-3xl p-4 sm:p-6 md:p-8 text-center space-y-3.5 sm:space-y-5">
+                      {/* Mobile-only ultra-compact progress line (keeps entire card within 1 screen height) */}
+                      <div className="md:hidden w-full h-1.5 rounded-full bg-white/55 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-sky-500 transition-all duration-300"
+                          style={{ width: `${mobilePct}%` }}
+                        />
+                      </div>
+
                       <div className="flex items-center justify-between text-xs font-bold text-slate-600">
-                        <span className="px-2.5 py-1 rounded-full bg-white/70 border border-white/90 text-slate-900 font-extrabold">
-                          {wordIdx + 1}번 / {words.length}단어
+                        <span className="px-2.5 py-0.5 rounded-full bg-white/75 border border-white/90 text-slate-900 font-extrabold whitespace-nowrap">
+                          {wordIdx + 1} / {words.length}
                         </span>
-                        <div className="flex items-center gap-1.5">
-                          {activeWord.image_url && (
-                            <span className="px-2.5 py-0.5 rounded-full bg-white/50 border border-white/80 text-slate-600">
-                              {activeWord.is_abstract ? "상황 만화" : "그림 단어"}
-                            </span>
-                          )}
-                          {checkedSet.has(activeWord.id) ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100/70 border border-emerald-300/70 text-emerald-800">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              확인 완료
-                            </span>
-                          ) : (
-                            <span className="px-2.5 py-0.5 rounded-full bg-white/50 border border-white/80 text-slate-600">
-                              미확인
-                            </span>
-                          )}
-                        </div>
+                        {activeWord.image_url && (
+                          <span className="px-2.5 py-0.5 rounded-full bg-white/50 border border-white/80 text-slate-600 whitespace-nowrap">
+                            {activeWord.is_abstract ? "상황 만화" : "그림 단어"}
+                          </span>
+                        )}
                       </div>
 
                       {activeWord.image_url && (
@@ -552,7 +458,7 @@ export const VocabGradingPage: React.FC = () => {
                           <img
                             src={activeWord.image_url}
                             alt={activeWord.word}
-                            className="w-44 h-44 sm:w-52 sm:h-52 rounded-2xl object-cover border-2 border-white/85 shadow-md mx-auto bg-white/60"
+                            className="w-28 h-28 sm:w-44 sm:h-44 md:w-52 md:h-52 rounded-2xl object-cover border-2 border-white/85 shadow-md mx-auto bg-white/60"
                           />
                         </button>
                       )}
@@ -560,7 +466,7 @@ export const VocabGradingPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={revealAndSpeakCurrent}
-                        className="w-full py-2 focus:outline-none cursor-pointer"
+                        className="w-full py-1 sm:py-2 focus:outline-none cursor-pointer"
                       >
                         <PhonicsWordDisplay word={activeWord.word} mode="initial" size="lg" />
                       </button>
@@ -568,170 +474,120 @@ export const VocabGradingPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={revealAndSpeakCurrent}
-                        className={`w-full min-h-[64px] flex items-center justify-center gap-2 rounded-2xl border px-4 py-3 backdrop-blur-md transition cursor-pointer ${
+                        className={`w-full min-h-[52px] sm:min-h-[64px] flex items-center justify-center gap-2 rounded-2xl border px-4 py-2.5 sm:py-3 backdrop-blur-md transition cursor-pointer ${
                           meaningVisible
                             ? "bg-white/60 border-white/95 shadow-xs"
                             : "bg-white/35 hover:bg-white/52 border-dashed border-white/85"
                         }`}
                       >
                         {meaningVisible ? (
-                          <span className="text-xl font-extrabold text-slate-900">
+                          <span className="text-lg sm:text-xl font-extrabold text-slate-900">
                             {activeWord.meaning_kr}
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-2 text-sm font-extrabold text-slate-800">
-                            <Eye className="w-4 h-4 text-slate-700" />
+                          <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-extrabold text-slate-800 whitespace-nowrap">
+                            <Eye className="w-4 h-4 text-slate-700 shrink-0" />
                             눌러서 뜻 확인하기
                           </span>
                         )}
                       </button>
 
-                      <div className="flex items-center justify-center gap-3">
+                      {/* Responsive 3-column mobile button grid so text NEVER wraps */}
+                      <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center sm:justify-center sm:gap-3 pt-0.5">
                         <button
                           type="button"
                           onClick={goPrev}
                           disabled={wordIdx <= 0}
-                          className="btn-clear-glass inline-flex items-center gap-1 px-4 py-2.5 rounded-2xl text-sm font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                          className="btn-clear-glass inline-flex items-center justify-center gap-1 px-2.5 sm:px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap cursor-pointer"
                         >
-                          <ChevronLeft className="w-4 h-4" />
+                          <ChevronLeft className="w-4 h-4 shrink-0" />
                           이전
                         </button>
                         <button
                           type="button"
                           onClick={() => speakEnglish(activeWord.word, 0.85, 1.04)}
-                          className="btn-clear-glass inline-flex items-center gap-1.5 px-5 py-2.5 rounded-2xl text-sm font-bold cursor-pointer"
+                          className="btn-clear-glass inline-flex items-center justify-center gap-1 px-2.5 sm:px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer"
                         >
-                          <Volume2 className="w-4 h-4 text-slate-700" />
+                          <Volume2 className="w-4 h-4 text-slate-700 shrink-0" />
                           소리 듣기
                         </button>
                         <button
                           type="button"
                           onClick={goNext}
-                          className="inline-flex items-center gap-1 px-5 py-2.5 rounded-2xl btn-water-glass text-sm font-bold cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1 px-2.5 sm:px-5 py-2.5 rounded-2xl btn-water-glass text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer"
                         >
-                          {wordIdx + 1 >= words.length ? "채점 완료" : "다음"}
-                          <ChevronRight className="w-4 h-4" />
+                          {wordIdx + 1 >= words.length ? "마치기" : "다음"}
+                          <ChevronRight className="w-4 h-4 shrink-0" />
                         </button>
                       </div>
 
-                      <p className="text-[11px] font-semibold text-slate-500">
+                      <p className="hidden sm:block text-[11px] font-semibold text-slate-500">
                         단축키: Space 소리 듣기 · ←/→ 이전·다음 단어
                       </p>
                     </div>
                   </div>
                 </div>
 
-                {/* Collapsible Whole Word List (Exact Sequential Test Numbering) */}
+                {/* Collapsible Whole Word List */}
                 <div className="max-w-4xl mx-auto card-clear-glass rounded-2xl overflow-hidden">
                   <button
                     type="button"
                     onClick={() => setShowWordList((v) => !v)}
-                    className="w-full px-5 py-3.5 flex items-center justify-between text-sm font-extrabold text-slate-800 hover:bg-white/30 transition cursor-pointer"
+                    className="w-full px-4 sm:px-5 py-3 flex items-center justify-between text-xs sm:text-sm font-extrabold text-slate-800 hover:bg-white/30 transition cursor-pointer"
                   >
-                    <span>
-                      전체 단어 모아보기 (확인 {validCheckedCount} / {words.length})
-                    </span>
+                    <span className="whitespace-nowrap">전체 단어 모아보기 ({words.length})</span>
                     {showWordList ? (
-                      <ChevronUp className="w-4 h-4 text-slate-600" />
+                      <ChevronUp className="w-4 h-4 text-slate-600 shrink-0" />
                     ) : (
-                      <ChevronDown className="w-4 h-4 text-slate-600" />
+                      <ChevronDown className="w-4 h-4 text-slate-600 shrink-0" />
                     )}
                   </button>
 
                   {showWordList && (
-                    <div className="p-4 pt-2 border-t border-white/60 space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
+                    <div className="p-3 sm:p-4 pt-2 border-t border-white/60 space-y-2.5">
+                      <p className="text-[11px] font-semibold text-slate-600">
+                        단어를 누르면 해당 번호로 이동해 발음이 재생됩니다
+                      </p>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2 sm:gap-2.5">
+                        {words.map((w, origIdx) => (
                           <button
+                            key={w.id}
                             type="button"
-                            onClick={() => setListFilter("all")}
-                            className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer ${
-                              listFilter === "all"
-                                ? "btn-clear-glass font-extrabold"
-                                : "bg-white/30 hover:bg-white/50 text-slate-700"
+                            onClick={() => {
+                              speakEnglish(w.word, 0.85, 1.04);
+                              setWordIdx(origIdx);
+                              setRevealed(true);
+                            }}
+                            className={`p-2.5 sm:p-3 rounded-2xl text-left transition cursor-pointer ${
+                              origIdx === wordIdx
+                                ? "bg-white/75 border-2 border-slate-500 backdrop-blur-md shadow-sm"
+                                : "btn-clear-glass"
                             }`}
                           >
-                            전체 ({words.length})
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-[11px] font-extrabold text-slate-400 shrink-0">
+                                {origIdx + 1}.
+                              </span>
+                              {w.image_url && (
+                                <img
+                                  src={w.image_url}
+                                  alt=""
+                                  className="w-7 h-7 rounded-lg object-cover border border-white/80 shrink-0"
+                                />
+                              )}
+                              <span className="storybook-font text-sm sm:text-base font-extrabold text-slate-900 truncate">
+                                <span className="text-sky-700">{w.word.slice(0, 1)}</span>
+                                {w.word.slice(1)}
+                              </span>
+                            </div>
+                            {autoShowMeaning && (
+                              <div className="text-xs font-semibold text-slate-700 truncate mt-0.5">
+                                {w.meaning_kr}
+                              </div>
+                            )}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setListFilter("unchecked")}
-                            className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer ${
-                              listFilter === "unchecked"
-                                ? "btn-clear-glass font-extrabold"
-                                : "bg-white/30 hover:bg-white/50 text-slate-700"
-                            }`}
-                          >
-                            미확인 ({uncheckedWords.length})
-                          </button>
-                        </div>
-                        <span className="text-[11px] font-semibold text-slate-600">
-                          단어를 누르면 해당 번호로 이동해 발음이 재생됩니다
-                        </span>
+                        ))}
                       </div>
-
-                      {visibleGridWords.length === 0 ? (
-                        <div className="py-6 text-center text-xs font-bold text-emerald-700">
-                          모든 단어를 다 확인했어요!
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5">
-                          {visibleGridWords.map((w) => {
-                            const isChecked = checkedSet.has(w.id);
-                            const origIdx = words.findIndex((x) => x.id === w.id);
-                            return (
-                              <button
-                                key={w.id}
-                                type="button"
-                                onClick={() => {
-                                  markWordChecked(w.id);
-                                  speakEnglish(w.word, 0.85, 1.04);
-                                  if (origIdx >= 0) {
-                                    setWordIdx(origIdx);
-                                    setRevealed(true);
-                                  }
-                                }}
-                                className={`p-3 rounded-2xl text-left transition cursor-pointer ${
-                                  origIdx === wordIdx
-                                    ? "bg-white/70 border-2 border-slate-500 backdrop-blur-md shadow-sm"
-                                    : isChecked
-                                      ? "bg-emerald-50/55 border border-emerald-300/80 backdrop-blur-md"
-                                      : "btn-clear-glass"
-                                }`}
-                              >
-                                <div className="flex items-center justify-between gap-1.5">
-                                  <div className="flex items-center gap-1.5 min-w-0">
-                                    <span className="text-[11px] font-extrabold text-slate-400 shrink-0">
-                                      {origIdx + 1}.
-                                    </span>
-                                    {w.image_url && (
-                                      <img
-                                        src={w.image_url}
-                                        alt=""
-                                        className="w-7 h-7 rounded-lg object-cover border border-white/80 shrink-0"
-                                      />
-                                    )}
-                                    <span className="storybook-font text-base font-extrabold text-slate-900 truncate">
-                                      <span className="text-sky-700">{w.word.slice(0, 1)}</span>
-                                      {w.word.slice(1)}
-                                    </span>
-                                  </div>
-                                  {isChecked && (
-                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                  )}
-                                </div>
-                                <div className="text-xs font-semibold truncate mt-0.5">
-                                  {autoShowMeaning || isChecked ? (
-                                    <span className="text-slate-700">{w.meaning_kr}</span>
-                                  ) : (
-                                    <span className="text-slate-500">눌러서 뜻 보기</span>
-                                  )}
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
                     </div>
                   )}
                 </div>
