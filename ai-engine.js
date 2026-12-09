@@ -562,6 +562,7 @@ function analyzeTextWithLLM(rawText, level = "Level 2", customKoreanText = "") {
   for (const token of rawTokens) {
     const cleanWord = token.replace(/[^a-zA-Z]/g, "").toLowerCase();
     if (cleanWord.length < 1 || wordsSeen.has(cleanWord)) continue;
+    if (cleanWord.length === 1 && cleanWord !== "a" && cleanWord !== "i") continue;
     wordsSeen.add(cleanWord);
 
     const entry = lookupLexiconWithStemming(cleanWord) || {
@@ -1950,6 +1951,23 @@ function normalizeAndCompleteWorksheets(parsed, ctx) {
   const fb = buildFallbackWorksheetsV2(ctx);
   if (!parsed || typeof parsed !== "object") return fb;
 
+  const normSentText = (str) => String(str || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const trByNormEn = new Map();
+  for (const tr of ctx.translations || []) {
+    const k = normSentText(tr?.en);
+    const v = String(tr?.kr || "").trim();
+    if (k && v) trByNormEn.set(k, v);
+  }
+  const resolveTeacherKr = (en, pageIdx, fallbackKr) => {
+    const byEn = trByNormEn.get(normSentText(en));
+    if (byEn) return byEn;
+    if (Number.isInteger(pageIdx) && ctx.translations?.[pageIdx]?.kr) {
+      const byIdx = String(ctx.translations[pageIdx].kr || "").trim();
+      if (byIdx) return byIdx;
+    }
+    return String(fallbackKr || "").trim();
+  };
+
   const rawVocab =
     Array.isArray(parsed.vocab_items) && parsed.vocab_items.length >= 2
       ? parsed.vocab_items.slice(0, 8).map((v, idx) => {
@@ -1998,13 +2016,14 @@ function normalizeAndCompleteWorksheets(parsed, ctx) {
     Array.isArray(parsed.sentence_items) && parsed.sentence_items.length >= 2
       ? parsed.sentence_items.slice(0, 8).map((s, idx) => {
         const fbItem = fb.sentence_items[idx % fb.sentence_items.length] || {};
+        const pageIdx = Number.isFinite(Number(s?.page_index)) ? Number(s.page_index) : idx;
         const en = String(s?.en || fbItem.en || "").trim();
-        const kr = String(s?.kr || fbItem.kr || "").trim();
+        const kr = resolveTeacherKr(en, pageIdx, s?.kr || fbItem.kr || "");
         return {
-          page_index: Number.isFinite(Number(s?.page_index)) ? Number(s.page_index) : idx,
+          page_index: pageIdx,
           en,
           kr,
-          daily_kr: String(s?.daily_kr || kr),
+          daily_kr: kr || String(s?.daily_kr || "").trim(),
           scrambled_chunks:
             Array.isArray(s?.scrambled_chunks) && s.scrambled_chunks.length > 1
               ? s.scrambled_chunks.map(String)
@@ -2014,7 +2033,11 @@ function normalizeAndCompleteWorksheets(parsed, ctx) {
         };
       })
       : fb.sentence_items;
-  const sentenceItems = topUpArrayByKey(rawSentences, fb.sentence_items, 4, 8, (x) => x.en);
+  const sentenceItems = topUpArrayByKey(rawSentences, fb.sentence_items, 4, 8, (x) => x.en).map((s, idx) => {
+    const pageIdx = Number.isFinite(Number(s?.page_index)) ? Number(s.page_index) : idx;
+    const teacherKr = resolveTeacherKr(s.en, pageIdx, "");
+    return teacherKr ? { ...s, kr: teacherKr, daily_kr: teacherKr } : s;
+  });
 
   const trueFalseItems =
     Array.isArray(parsed.true_false_items) && parsed.true_false_items.length >= 3
@@ -2029,9 +2052,11 @@ function normalizeAndCompleteWorksheets(parsed, ctx) {
     Array.isArray(parsed.pattern_swaps) && parsed.pattern_swaps.length >= 2
       ? parsed.pattern_swaps.slice(0, 4).map((p, idx) => {
         const fbItem = fb.pattern_swaps[idx % fb.pattern_swaps.length];
+        const baseEn = String(p?.base_en || fbItem.base_en);
+        const teacherBaseKr = resolveTeacherKr(baseEn, idx, p?.base_kr || fbItem.base_kr);
         return {
-          base_en: String(p?.base_en || fbItem.base_en),
-          base_kr: String(p?.base_kr || fbItem.base_kr),
+          base_en: baseEn,
+          base_kr: teacherBaseKr,
           pattern_en: String(p?.pattern_en || fbItem.pattern_en),
           pattern_kr: String(p?.pattern_kr || fbItem.pattern_kr),
           example_en: String(p?.example_en || fbItem.example_en),
@@ -2157,6 +2182,7 @@ async function generateBookWorksheetsWithLLM(book) {
               content:
                 "You are an expert English storybook activity-book designer for BADA English (Korean kindergarten to elementary students, Pre-Level ~ Level 8). " +
                 `${goalGuidance} ` +
+                "CRITICAL: When `translations` are provided, keep those exact Korean translations verbatim in `sentence_items[].kr` and `sentence_items[].daily_kr`. " +
                 "Your goal is to help children understand the story deeply, convert naturally between spoken Korean and spoken English chunks (e.g. '저거 봐!' <-> 'Look at that!'), and personalize story patterns into their own English sentences. " +
                 "Return ONLY valid JSON with these exact keys:\n" +
                 "- `vocab_items`: 6-8 content words from the story: { word, meaning_kr (concise 1-3 words Korean), phonics_hint, missing_word (1 letter replaced with _), missing_answer (that single missing letter), distractors: [wrongWord1, wrongWord2] }\n" +

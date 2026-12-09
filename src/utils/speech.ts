@@ -1,21 +1,54 @@
+const TTS_SPELLING_ACRONYMS = new Set([
+  "OK", "TV", "ID", "AI", "AM", "PM", "CD", "DVD", "PC", "USA", "UK", "EU", "UN",
+  "VIP", "DJ", "BBQ", "SNS", "DIY", "GPS", "PDF", "URL", "USB", "UFO", "SOS",
+  "ABC", "XYZ", "UVWXYZ", "VWXYZ", "WXYZ", "ABCD", "EFG", "HIJK", "LMNOP", "QRS", "TUV", "WXY"
+]);
+
+const TTS_HONORIFIC_MAP: Record<string, string> = {
+  MR: "Mr",
+  MRS: "Mrs",
+  MS: "Ms",
+  DR: "Dr",
+  ST: "St"
+};
+
+function normalizeAllCapsTokensForTts(input: string): string {
+  return String(input || "").replace(/\b([A-Z]{2,}(?:'[A-Z]+)?|I'[A-Z]+)\b/g, (tok) => {
+    if (/^I'[A-Z]+$/.test(tok)) {
+      return `I${tok.slice(1).toLowerCase()}`;
+    }
+    const base = tok.replace(/'[A-Z]+$/, "");
+    if (TTS_HONORIFIC_MAP[base]) {
+      return TTS_HONORIFIC_MAP[base];
+    }
+    if (TTS_SPELLING_ACRONYMS.has(tok) || !/[AEIOUY]/.test(base)) {
+      return tok;
+    }
+    return tok.toLowerCase();
+  });
+}
+
 export function formatTextForNaturalTts(text: string, contextNextWord = ""): string {
   const trimmed = String(text || "").trim();
   if (!trimmed) return "";
 
   if (!/\s/.test(trimmed)) {
     const bare = trimmed.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9'-]+$/g, "");
-    const lower = bare.toLowerCase();
-    if (lower === "a") return "uh";
-    if (lower === "the") {
+    if (bare === "a") return "uh";
+    if (bare === "A") {
+      const nextClean = String(contextNextWord || "").trim().replace(/^[^a-zA-Z]+/, "");
+      return /^[bcdfghjklmnpqrstvwxyz]/.test(nextClean) ? "uh" : "A";
+    }
+    if (bare.toLowerCase() === "the") {
       const nextClean = String(contextNextWord || "").replace(/^[^a-zA-Z]+/, "");
       return /^[aeiou]/i.test(nextClean) ? "thee" : "thuh";
     }
-    return bare || trimmed;
+    return normalizeAllCapsTokensForTts(bare || trimmed);
   }
 
-  return trimmed
-    .replace(/^(['"“”‘’]?)A\s+/g, "$1a ")
-    .replace(/([.!?]\s+)A\s+/g, "$1a ");
+  return normalizeAllCapsTokensForTts(trimmed)
+    .replace(/^(['"“”‘’]?)A(?=\s+[bcdfghjklmnpqrstvwxyz])/g, "$1a")
+    .replace(/([.!?]\s+)A(?=\s+[bcdfghjklmnpqrstvwxyz])/g, "$1a");
 }
 
 interface ExpressiveSegment {
@@ -267,7 +300,7 @@ async function tryPlayServerNeuralTts(
 ): Promise<boolean> {
   const isSingle = !/\s/.test(spokenText);
   const speed = isSingle ? 0.85 : rate < 0.85 ? 0.80 : 0.90;
-  const cacheKey = `v3|${speed.toFixed(2)}|${spokenText}`;
+  const cacheKey = `v4|${speed.toFixed(2)}|${spokenText}`;
   return playAudioFromServerTts({ text: spokenText, speed }, cacheKey, onEnd, token);
 }
 

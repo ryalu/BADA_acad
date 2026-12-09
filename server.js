@@ -900,6 +900,31 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+const SERVER_TTS_SPELLING_ACRONYMS = new Set([
+  "OK", "TV", "ID", "AI", "AM", "PM", "CD", "DVD", "PC", "USA", "UK", "EU", "UN",
+  "VIP", "DJ", "BBQ", "SNS", "DIY", "GPS", "PDF", "URL", "USB", "UFO", "SOS",
+  "ABC", "XYZ", "UVWXYZ", "VWXYZ", "WXYZ", "ABCD", "EFG", "HIJK", "LMNOP", "QRS", "TUV", "WXY"
+]);
+const SERVER_TTS_HONORIFIC_MAP = { MR: "Mr", MRS: "Mrs", MS: "Ms", DR: "Dr", ST: "St" };
+
+function normalizeTextForTtsServer(rawText) {
+  const trimmed = String(rawText || "").trim();
+  if (!trimmed) return "";
+  return trimmed.replace(/\b([A-Z]{2,}(?:'[A-Z]+)?|I'[A-Z]+)\b/g, (tok) => {
+    if (/^I'[A-Z]+$/.test(tok)) {
+      return `I${tok.slice(1).toLowerCase()}`;
+    }
+    const base = tok.replace(/'[A-Z]+$/, "");
+    if (SERVER_TTS_HONORIFIC_MAP[base]) {
+      return SERVER_TTS_HONORIFIC_MAP[base];
+    }
+    if (SERVER_TTS_SPELLING_ACRONYMS.has(tok) || !/[AEIOUY]/.test(base)) {
+      return tok;
+    }
+    return tok.toLowerCase();
+  });
+}
+
     // 6. Natural Storyteller TTS endpoint (OpenAI gpt-4o-mini-tts / tts-1-hd when OPENAI_API_KEY is set; 204 otherwise)
     if (pathname === "/api/tts" && req.method === "POST") {
       const apiKey = process.env.OPENAI_API_KEY;
@@ -909,12 +934,13 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       const body = await parseJsonBody(req);
-      const text = String(body.text || "").trim().slice(0, 1500);
-      if (!text) {
+      const rawInputText = String(body.text || "").trim().slice(0, 1500);
+      if (!rawInputText) {
         return sendJson(res, 400, { error: "text is required" });
       }
       const persona = String(body.persona || "default").trim();
       const isPopoKo = persona === "popo_ko";
+      const text = isPopoKo ? rawInputText : normalizeTextForTtsServer(rawInputText);
       const isSingleWord = !isPopoKo && !/\s/.test(text);
       const rawSpeed = Number(body.speed) || (isPopoKo ? 1.02 : 0.90);
       const speed = isPopoKo
@@ -930,7 +956,7 @@ const server = http.createServer(async (req, res) => {
       const crypto = require("node:crypto");
       const rawKey = isPopoKo
         ? `v4_popo_ko|${voice}|${speed.toFixed(2)}|${text}`
-        : `v3|${voice}|${speed.toFixed(2)}|${text}`;
+        : `v4|${voice}|${speed.toFixed(2)}|${text}`;
       const cacheKey = crypto.createHash("sha256").update(rawKey).digest("hex");
       if (!global.__badaTtsCache) global.__badaTtsCache = new Map();
       const cache = global.__badaTtsCache;
@@ -962,7 +988,7 @@ const server = http.createServer(async (req, res) => {
       const instructions = isPopoKo
         ? "You are Popo, an adorable, cheerful baby sea whale mascot talking in Korean to a 7-year-old child. Speak naturally with a bright, cute, warm cartoon-character voice, gentle playful intonation, and friendly energy—never stiff, formal, or robotic."
         : isSingleWord
-          ? "Speak with a bright, sweet, youthful voice like a friendly young older-sister or teen storyteller. Pronounce this single English word clearly, crisply, and at a cheerful, confident volume so elementary phonics beginners can hear every sound distinctly."
+          ? "Speak with a bright, sweet, youthful voice like a friendly young older-sister or teen storyteller. Pronounce this single English word clearly, crisply, and at a cheerful, confident volume so elementary phonics beginners can hear every sound distinctly. Always pronounce the word naturally as a spoken English word—never spell it out letter by letter unless the input is a single alphabet letter."
           : "Read aloud with a bright, sweet, youthful voice like a friendly young storyteller reading a picture book to kids. Use lively natural melody, gentle pauses at commas, warm enthusiasm, and crisp articulation.";
 
       let ttsRes = await fetch("https://api.openai.com/v1/audio/speech", {

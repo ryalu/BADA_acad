@@ -1,5 +1,6 @@
 import type {
   Book,
+  BookLearningGoal,
   BookWorksheets,
   PageIllustration,
   WorksheetChunkItem,
@@ -7,8 +8,17 @@ import type {
   WorksheetSentenceItem,
   WorksheetVocabItem
 } from "../../types";
-import { getBookSentences, splitBookIntoContextPages } from "../../utils/bookHelpers";
+import {
+  getBookSentences,
+  getSentenceKoreanMeaning,
+  isPlaceholderWordMeaning,
+  splitBookIntoContextPages
+} from "../../utils/bookHelpers";
 import { buildBookletImpositionHtml } from "./worksheetBooklet";
+import {
+  buildWordSearchGrid,
+  type PrintableVocabItem
+} from "./vocabWorksheetHelpers";
 import {
   CALIBRATION_SCRIPT_SNIPPET,
   escHtml,
@@ -100,10 +110,64 @@ function formatStorySentenceHtml(en: string): string {
   return escHtml(clean);
 }
 
+function normalizeSentenceForLookup(text: string): string {
+  return String(text || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function normalizeStoryWordForWorksheet(word: string): string {
+  const clean = String(word || "").trim();
+  if (/^[A-Z]{2,}(?:'[A-Z]+)?$/.test(clean) && /[AEIOUY]/.test(clean)) {
+    return clean.toLowerCase();
+  }
+  return clean;
+}
+
+function detectEffectiveLearningGoal(targetBook: Book): BookLearningGoal {
+  const explicitGoal = targetBook.learning_goal;
+  if (explicitGoal && explicitGoal !== "story_comprehension") {
+    return explicitGoal;
+  }
+  const sentences = getBookSentences(targetBook);
+  if (sentences.length >= 6) {
+    const uniqueLetters = new Set<string>();
+    for (const s of sentences) {
+      const m = /^([A-HJ-Z])(?:[\s,.:;-]|$)/.exec(String(s || "").trim());
+      if (m) uniqueLetters.add(m[1]);
+    }
+    if (uniqueLetters.size >= 6) {
+      return "alphabet_phonics";
+    }
+  }
+  return "story_comprehension";
+}
+
 function extractNormalizedData(targetBook: Book, ws: BookWorksheets) {
   const sentences = getBookSentences(targetBook);
+  const trByNormEn = new Map<string, string>();
+  for (const st of targetBook.sentence_translations || []) {
+    const k = normalizeSentenceForLookup(st?.en || "");
+    const v = String(st?.kr || "").trim();
+    if (k && v) trByNormEn.set(k, v);
+  }
+  const vocabByLower = new Map<string, { meaning_kr: string; phonetic?: string }>();
+  for (const bv of targetBook.vocab || []) {
+    const k = String(bv?.word || bv?.surface || "").replace(/[^a-zA-Z]/g, "").toLowerCase();
+    const mk = String(bv?.meaning_kr || "").trim();
+    if (k && mk && !isPlaceholderWordMeaning(mk)) {
+      vocabByLower.set(k, { meaning_kr: mk, phonetic: bv?.phonetic });
+    }
+  }
+  const resolveTeacherTranslation = (en: string, idxFallback = -1, existingKr = ""): string => {
+    const exact = trByNormEn.get(normalizeSentenceForLookup(en));
+    if (exact) return exact;
+    if (idxFallback >= 0 && targetBook.sentence_translations?.[idxFallback]?.kr) {
+      const byIdx = String(targetBook.sentence_translations[idxFallback].kr || "").trim();
+      if (byIdx) return byIdx;
+    }
+    return String(existingKr || "").trim();
+  };
 
-  const vocabItems: WorksheetVocabItem[] =
+  const rawVocabItems: WorksheetVocabItem[] =
     Array.isArray(ws.vocab_items) && ws.vocab_items.length
       ? ws.vocab_items
       : (ws.week1?.vocab_test || targetBook.vocab || []).slice(0, 8).map((v: any, idx) => {
@@ -123,6 +187,29 @@ function extractNormalizedData(targetBook: Book, ws: BookWorksheets) {
           };
         });
 
+  const vocabItems: WorksheetVocabItem[] = rawVocabItems
+    .map((v) => {
+      const normalizedWord = normalizeStoryWordForWorksheet(v.word);
+      const lowKey = normalizedWord.replace(/[^a-zA-Z]/g, "").toLowerCase();
+      const rawKr = String(v.meaning_kr || "").trim();
+      const cleanKr = isPlaceholderWordMeaning(rawKr)
+        ? vocabByLower.get(lowKey)?.meaning_kr || normalizedWord
+        : rawKr.replace(/\s*\((?:스토리 어휘|원서 어휘|문맥 핵심 어휘)\)\s*/g, "").trim();
+      const mid = Math.max(0, Math.floor(normalizedWord.length / 2));
+      return {
+        ...v,
+        word: normalizedWord,
+        meaning_kr: cleanKr || normalizedWord,
+        missing_word:
+          normalizedWord.length >= 2 && v.missing_word.length === normalizedWord.length
+            ? normalizeStoryWordForWorksheet(v.missing_word)
+            : normalizedWord.length >= 2
+              ? `${normalizedWord.slice(0, mid)}_${normalizedWord.slice(mid + 1)}`
+              : normalizedWord
+      };
+    })
+    .filter((v) => v.word.replace(/[^a-zA-Z]/g, "").length >= 2);
+
   const chunkItems: WorksheetChunkItem[] =
     Array.isArray(ws.chunk_items) && ws.chunk_items.length
       ? ws.chunk_items
@@ -141,7 +228,7 @@ function extractNormalizedData(targetBook: Book, ws: BookWorksheets) {
           };
         });
 
-  const sentenceItems: WorksheetSentenceItem[] =
+  const rawSentenceItems: WorksheetSentenceItem[] =
     Array.isArray(ws.sentence_items) && ws.sentence_items.length
       ? ws.sentence_items
       : sentences.slice(0, 8).map((en, idx) => {
@@ -162,6 +249,16 @@ function extractNormalizedData(targetBook: Book, ws: BookWorksheets) {
             blank_answer: ans
           };
         });
+
+  const sentenceItems: WorksheetSentenceItem[] = rawSentenceItems.map((s, idx) => {
+    const pageIdx = Number.isFinite(Number(s.page_index)) ? Number(s.page_index) : idx;
+    const syncedKr = resolveTeacherTranslation(s.en, pageIdx, s.kr);
+    return {
+      ...s,
+      kr: syncedKr || s.kr,
+      daily_kr: syncedKr || s.daily_kr || s.kr
+    };
+  });
 
   const tfItems =
     Array.isArray(ws.true_false_items) && ws.true_false_items.length
@@ -187,7 +284,7 @@ function extractNormalizedData(targetBook: Book, ws: BookWorksheets) {
           }
         ];
 
-  const patternSwaps: WorksheetPatternSwap[] =
+  const patternSwaps: WorksheetPatternSwap[] = (
     Array.isArray(ws.pattern_swaps) && ws.pattern_swaps.length
       ? ws.pattern_swaps
       : [
@@ -205,7 +302,14 @@ function extractNormalizedData(targetBook: Book, ws: BookWorksheets) {
               { word: "moon", meaning_kr: "달" }
             ]
           }
-        ];
+        ]
+  ).map((p, idx) => {
+    const syncedBaseKr = resolveTeacherTranslation(p.base_en, idx, p.base_kr);
+    return {
+      ...p,
+      base_kr: syncedBaseKr || p.base_kr
+    };
+  });
 
   const qaItems =
     Array.isArray(ws.qa_items) && ws.qa_items.length
@@ -358,49 +462,950 @@ function renderMatchingColumns(
     </div>`;
 }
 
+interface AlphabetPhonicsEntry {
+  letterUpper: string;
+  letterLower: string;
+  pairLabel: string;
+  word: string;
+  meaning_kr: string;
+  sentenceEn: string;
+  sentenceKr: string;
+  thumbHtml: string;
+}
+
+const ALPHA_BEGINNER_GLOSSARY: Record<string, string> = {
+  all: "모두",
+  apple: "사과",
+  pie: "파이",
+  bit: "베어 물다",
+  bite: "베어 물다",
+  cut: "자르다",
+  dealt: "나누어 주다",
+  deal: "나누어 주다",
+  eat: "먹다",
+  ate: "먹었다",
+  fought: "다투다",
+  fight: "싸우다",
+  got: "얻다",
+  get: "얻다",
+  had: "가지다",
+  have: "가지다",
+  joined: "함께하다",
+  kept: "간직하다",
+  longed: "간절히 바라다",
+  mourned: "슬퍼하다",
+  nodded: "끄덕이다",
+  opened: "열다",
+  peered: "들여다보다",
+  quartered: "네 조각내다",
+  ran: "달리다",
+  sang: "노래하다",
+  took: "집어 들다",
+  viewed: "바라보다",
+  wanted: "원하다",
+  share: "나누다",
+  shares: "나누다",
+  slice: "조각"
+};
+
+const ALPHA_CONFUSABLE_MAP: Record<string, string[]> = {
+  A: ["a", "e", "o", "u"],
+  B: ["b", "d", "p", "q"],
+  C: ["c", "e", "o", "s"],
+  D: ["d", "b", "p", "q"],
+  E: ["e", "c", "a", "o"],
+  F: ["f", "t", "l", "r"],
+  G: ["g", "q", "p", "y"],
+  H: ["h", "n", "b", "k"],
+  I: ["i", "l", "j", "t"],
+  J: ["j", "i", "g", "y"],
+  K: ["k", "h", "x", "r"],
+  L: ["l", "i", "t", "h"],
+  M: ["m", "n", "w", "u"],
+  N: ["n", "m", "u", "h"],
+  O: ["o", "a", "c", "e"],
+  P: ["p", "q", "b", "d"],
+  Q: ["q", "p", "g", "d"],
+  R: ["r", "n", "f", "t"],
+  S: ["s", "z", "c", "x"],
+  T: ["t", "f", "l", "i"],
+  U: ["u", "v", "n", "w"],
+  V: ["v", "u", "w", "y"],
+  W: ["w", "m", "v", "u"],
+  X: ["x", "z", "k", "s"],
+  Y: ["y", "v", "j", "g"],
+  Z: ["z", "s", "x", "n"]
+};
+
+const ALPHA_STOP_WORDS = new Set([
+  "it", "in", "on", "at", "to", "of", "for", "by", "the", "and", "or", "is", "are", "was", "were", "all"
+]);
+
 function extractAlphabetPhonicsEntries(
   targetBook: Book,
   words: WorksheetVocabItem[],
   origin: string
-) {
-  const byLetter = new Map<
-    string,
-    { letterUpper: string; letterLower: string; pairLabel: string; word: string; meaning_kr: string; thumbHtml: string }
-  >();
+): AlphabetPhonicsEntry[] {
+  const vocabByLower = new Map<string, WorksheetVocabItem>();
+  for (const w of words) {
+    const k = String(w.word || "").replace(/[^a-zA-Z]/g, "").toLowerCase();
+    if (k && !vocabByLower.has(k)) vocabByLower.set(k, w);
+  }
+  for (const bv of targetBook.vocab || []) {
+    const k = String(bv.word || bv.surface || "").replace(/[^a-zA-Z]/g, "").toLowerCase();
+    const mk = String(bv.meaning_kr || "").trim();
+    if (k && mk && !isPlaceholderWordMeaning(mk) && !vocabByLower.has(k)) {
+      vocabByLower.set(k, {
+        word: normalizeStoryWordForWorksheet(bv.surface || bv.word || k),
+        meaning_kr: mk,
+        phonics_hint: bv.phonetic || "",
+        missing_word: k,
+        missing_answer: k[0] || "",
+        distractors: []
+      });
+    }
+  }
+
+  const resolveWordMeaning = (cleanWordLower: string, sentenceKrFallback = ""): string => {
+    const v = vocabByLower.get(cleanWordLower);
+    if (v && v.meaning_kr && !isPlaceholderWordMeaning(v.meaning_kr) && v.meaning_kr.toLowerCase() !== cleanWordLower) {
+      return v.meaning_kr;
+    }
+    if (ALPHA_BEGINNER_GLOSSARY[cleanWordLower]) {
+      return ALPHA_BEGINNER_GLOSSARY[cleanWordLower];
+    }
+    if (sentenceKrFallback) {
+      return sentenceKrFallback;
+    }
+    return cleanWordLower;
+  };
+
+  const byLetter = new Map<string, AlphabetPhonicsEntry>();
   const sentences = getBookSentences(targetBook);
-  for (const s of sentences) {
+
+  sentences.forEach((s, sIdx) => {
     const cleanToks = s.split(/\s+/).map((t) => t.replace(/[^a-zA-Z]/g, "")).filter(Boolean);
+    const sentenceKr = getSentenceKoreanMeaning(targetBook, s, sIdx);
+
     if (cleanToks.length >= 2 && cleanToks[0].length === 1) {
-      const upper = cleanToks[0].toUpperCase();
-      if (!byLetter.has(upper)) {
-        const contentWord =
+      const singleLeadingLetters = cleanToks.filter((t) => t.length === 1 && t === t.toUpperCase());
+      const contentCandidates = cleanToks.filter((t) => t.length >= 2 && !ALPHA_STOP_WORDS.has(t.toLowerCase()));
+      const lettersToRegister = singleLeadingLetters.length > 0 ? singleLeadingLetters : [cleanToks[0].toUpperCase()];
+
+      for (const rawCh of lettersToRegister) {
+        const upper = rawCh.toUpperCase();
+        if (byLetter.has(upper)) continue;
+        const pickedRaw =
           cleanToks.find((w, idx) => idx > 0 && w.toLowerCase().startsWith(upper.toLowerCase()) && w.length >= 2) ||
-          cleanToks[cleanToks.length - 1];
-        const matchedV = words.find((w) => w.word.toLowerCase() === contentWord.toLowerCase());
+          contentCandidates[0] ||
+          cleanToks.find((w) => w.length >= 2) ||
+          upper;
+        const cleanWord = normalizeStoryWordForWorksheet(pickedRaw);
+        const low = cleanWord.toLowerCase();
+        const matchedV = vocabByLower.get(low);
         byLetter.set(upper, {
           letterUpper: upper,
           letterLower: upper.toLowerCase(),
           pairLabel: `${upper} ${upper.toLowerCase()}`,
-          word: matchedV?.word || contentWord,
-          meaning_kr: matchedV?.meaning_kr || contentWord,
-          thumbHtml: renderVocabThumb(matchedV?.image_url, contentWord, origin, 48)
+          word: matchedV?.word || cleanWord,
+          meaning_kr: resolveWordMeaning(low, sentenceKr),
+          sentenceEn: s,
+          sentenceKr,
+          thumbHtml: renderVocabThumb(matchedV?.image_url, cleanWord, origin, 46)
         });
       }
     }
-  }
+  });
+
   for (const w of words) {
     const ch = String(w.word || "").replace(/[^a-zA-Z]/g, "").slice(0, 1).toUpperCase();
     if (!ch || byLetter.has(ch)) continue;
+    const cleanWord = normalizeStoryWordForWorksheet(w.word);
     byLetter.set(ch, {
       letterUpper: ch,
       letterLower: ch.toLowerCase(),
       pairLabel: `${ch} ${ch.toLowerCase()}`,
-      word: w.word,
-      meaning_kr: w.meaning_kr,
-      thumbHtml: renderVocabThumb(w.image_url, w.word, origin, 48)
+      word: cleanWord,
+      meaning_kr: resolveWordMeaning(cleanWord.toLowerCase()),
+      sentenceEn: cleanWord,
+      sentenceKr: resolveWordMeaning(cleanWord.toLowerCase()),
+      thumbHtml: renderVocabThumb(w.image_url, cleanWord, origin, 46)
     });
   }
-  return Array.from(byLetter.values()).slice(0, 5);
+
+  return Array.from(byLetter.values()).slice(0, 26);
+}
+
+function sliceAlphabetWeekEntries(allEntries: AlphabetPhonicsEntry[], weekNum: 1 | 2 | 3 | 4): AlphabetPhonicsEntry[] {
+  if (allEntries.length === 0) return [];
+  const total = allEntries.length;
+  const start = Math.floor(((weekNum - 1) * total) / 4);
+  const end = Math.floor((weekNum * total) / 4);
+  const slice = allEntries.slice(start, Math.max(start + 1, end));
+  if (slice.length >= 5 || total <= slice.length) {
+    return slice;
+  }
+  const padded = [...slice];
+  const seen = new Set(padded.map((it) => it.letterUpper));
+  for (let i = 0; i < total && padded.length < 5; i += 1) {
+    const candidate = allEntries[(start + padded.length + i) % total];
+    if (!seen.has(candidate.letterUpper)) {
+      seen.add(candidate.letterUpper);
+      padded.push(candidate);
+    }
+  }
+  return padded;
+}
+
+function extractAlphabetWordSearchPool(
+  targetBook: Book,
+  weekEntries: AlphabetPhonicsEntry[],
+  allEntries: AlphabetPhonicsEntry[],
+  vocabItems: WorksheetVocabItem[],
+  weekNum: 1 | 2 | 3 | 4
+): PrintableVocabItem[] {
+  const candidates: PrintableVocabItem[] = [];
+  const seen = new Set<string>();
+
+  const pushCandidate = (rawWord: string, meaningKr: string) => {
+    const norm = normalizeStoryWordForWorksheet(rawWord).replace(/[^a-zA-Z]/g, "");
+    const low = norm.toLowerCase();
+    if (low.length < 3 || low.length > 10 || ALPHA_STOP_WORDS.has(low) || seen.has(low)) return;
+    seen.add(low);
+    const glossaryKr = ALPHA_BEGINNER_GLOSSARY[low];
+    const resolvedMeaning =
+      meaningKr && !isPlaceholderWordMeaning(meaningKr) && meaningKr.toLowerCase() !== low
+        ? meaningKr
+        : glossaryKr || low;
+    candidates.push({
+      id: `ws_${weekNum}_${low}`,
+      word: low,
+      displayWord: low,
+      meaningKr: resolvedMeaning
+    });
+  };
+
+  for (const e of weekEntries) {
+    pushCandidate(e.word, e.meaning_kr);
+  }
+  if (weekNum === 4) {
+    for (const e of rotateArray(allEntries, 2)) {
+      if (candidates.length >= 8) break;
+      pushCandidate(e.word, e.meaning_kr);
+    }
+  }
+  for (const v of vocabItems) {
+    if (candidates.length >= 8) break;
+    pushCandidate(v.word, v.meaning_kr);
+  }
+  for (const e of allEntries) {
+    if (candidates.length >= 8) break;
+    pushCandidate(e.word, e.meaning_kr);
+  }
+  const sentences = getBookSentences(targetBook);
+  for (const s of sentences) {
+    if (candidates.length >= 8) break;
+    const toks = s.split(/\s+/).map((t) => t.replace(/[^a-zA-Z]/g, "")).filter(Boolean);
+    for (const t of toks) {
+      if (candidates.length >= 8) break;
+      pushCandidate(t, "");
+    }
+  }
+
+  return candidates.slice(0, 7);
+}
+
+function renderAlphabetWordSearchBlock({
+  stepNum,
+  titleText,
+  items,
+  theme,
+  seed
+}: {
+  stepNum: number;
+  titleText: string;
+  items: PrintableVocabItem[];
+  theme: WorksheetTheme;
+  seed: number;
+}): string {
+  const ws = buildWordSearchGrid(items, seed);
+  return `
+    <div class="q-block">
+      <div class="q-title"><span class="q-num" style="background:${theme.primary};">${stepNum}</span> ${escHtml(titleText)}</div>
+      <div class="alpha-ws-wrap">
+        <table class="alpha-ws-table" style="border-color:${theme.primary};">
+          <tbody>
+            ${ws.grid
+              .map(
+                (row) =>
+                  `<tr>${row.map((ch) => `<td class="alpha-ws-cell">${escHtml(ch)}</td>`).join("")}</tr>`
+              )
+              .join("")}
+          </tbody>
+        </table>
+        <div class="alpha-ws-checklist">
+          ${ws.placedItems
+            .map((p) => {
+              const hint = p.meaningKr && p.meaningKr.toLowerCase() !== p.displayWord.toLowerCase()
+                ? `<span class="kr-small">${escHtml(p.meaningKr)}</span>`
+                : "";
+              return `
+                <div class="alpha-ws-item" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <span class="alpha-check-box" style="border-color:${theme.primary};"></span>
+                    <span class="en-chunk">${escHtml(p.displayWord)}</span>
+                  </div>
+                  ${hint}
+                </div>`;
+            })
+            .join("")}
+        </div>
+      </div>
+    </div>
+    <div class="q-block">
+      <div class="q-title"><span class="q-num" style="background:${theme.primary};">${stepNum + 1}</span> 워드서치에서 찾은 단어 2개를 3선 노트에 바르게 써 보세요.</div>
+      <div class="two-col">
+        ${renderRuledSvgBlock({ text: "", showShadow: false, fontSize: 28, maxChars: 14, svgWidth: 245, theme })}
+        ${renderRuledSvgBlock({ text: "", showShadow: false, fontSize: 28, maxChars: 14, svgWidth: 245, theme })}
+      </div>
+    </div>`;
+}
+
+function renderAlphabetLetterHuntHtml({
+  stepNum,
+  targetEntry,
+  theme,
+  seed
+}: {
+  stepNum: number;
+  targetEntry: AlphabetPhonicsEntry;
+  theme: WorksheetTheme;
+  seed: number;
+}): string {
+  const upper = targetEntry.letterUpper;
+  const lower = targetEntry.letterLower;
+  const rawConfusables = ALPHA_CONFUSABLE_MAP[upper] || [lower, "b", "d", "p"];
+  const decoyChars = rawConfusables.filter((c) => c.toLowerCase() !== lower);
+  const decoys = [
+    ...decoyChars.map((c) => c.toUpperCase()),
+    ...decoyChars.map((c) => c.toLowerCase()),
+    upper === "M" ? "W" : "M",
+    lower === "n" ? "u" : "n"
+  ].filter((c) => c !== upper && c !== lower);
+
+  const cells: string[] = [];
+  for (let i = 0; i < 40; i += 1) {
+    if (i % 5 === 1 || i % 11 === 4) {
+      cells.push(upper);
+    } else if (i % 5 === 3 || i % 13 === 7) {
+      cells.push(lower);
+    } else {
+      cells.push(decoys[(i * 3 + seed) % decoys.length] || "o");
+    }
+  }
+  const rotated = rotateArray(cells, seed);
+
+  return `
+    <div class="q-block">
+      <div class="q-title"><span class="q-num" style="background:${theme.primary};">${stepNum}</span> 숨어 있는 알파벳 <strong>${escHtml(upper)} · ${escHtml(lower)}</strong> 를 모두 찾아 동그라미 ○ 하세요!</div>
+      <div class="alpha-hunt-grid">
+        ${rotated
+          .map(
+            (ch) =>
+              `<div class="alpha-hunt-cell" style="border-color:${theme.softBorder};">${escHtml(ch)}</div>`
+          )
+          .join("")}
+      </div>
+      <div class="alpha-hunt-tally" style="border-color:${theme.softBorder};background:${theme.softBg};">
+        찾은 대문자 <strong>${escHtml(upper)}</strong> : ( &nbsp;&nbsp;&nbsp; )개 &nbsp;&nbsp;|&nbsp;&nbsp; 찾은 소문자 <strong>${escHtml(lower)}</strong> : ( &nbsp;&nbsp;&nbsp; )개
+      </div>
+    </div>`;
+}
+
+function renderAlphabetTrainBlock({
+  stepNum,
+  titleText,
+  startCode,
+  count,
+  blankOffsets,
+  lowercase,
+  theme
+}: {
+  stepNum: number;
+  titleText: string;
+  startCode: number;
+  count: number;
+  blankOffsets: Set<number>;
+  lowercase: boolean;
+  theme: WorksheetTheme;
+}): string {
+  const cars = Array.from({ length: count }, (_, idx) => {
+    const ch = String.fromCharCode(startCode + idx);
+    const shown = lowercase ? ch.toLowerCase() : ch.toUpperCase();
+    const isBlank = blankOffsets.has(idx);
+    return `<div class="alpha-train-car${isBlank ? " alpha-train-blank" : ""}" style="border-color:${isBlank ? theme.primary : theme.softBorder};">${isBlank ? "&nbsp;" : escHtml(shown)}</div>`;
+  }).join("");
+
+  return `
+    <div class="q-block">
+      <div class="q-title"><span class="q-num" style="background:${theme.primary};">${stepNum}</span> ${escHtml(titleText)}</div>
+      <div class="alpha-train-grid">${cars}</div>
+    </div>`;
+}
+
+function renderAlphabetFullMatrixHtml({
+  lowercase,
+  blankIndices,
+  theme
+}: {
+  lowercase: boolean;
+  blankIndices: Set<number>;
+  theme: WorksheetTheme;
+}): string {
+  const cells = Array.from({ length: 26 }, (_, idx) => {
+    const ch = String.fromCharCode(65 + idx);
+    const shown = lowercase ? ch.toLowerCase() : ch;
+    const isBlank = blankIndices.has(idx);
+    return `<div class="alpha-az-cell${isBlank ? " alpha-az-blank" : ""}" style="border-color:${isBlank ? theme.primary : theme.softBorder};">${isBlank ? "&nbsp;" : escHtml(shown)}</div>`;
+  });
+  cells.push(
+    `<div class="alpha-az-cell alpha-az-finish" style="border-color:${theme.softBorder};background:${theme.softBg};color:${theme.primaryDark};">START ~</div>`
+  );
+  cells.push(
+    `<div class="alpha-az-cell alpha-az-finish" style="border-color:${theme.softBorder};background:${theme.softBg};color:${theme.primaryDark};">FINISH!</div>`
+  );
+  return `<div class="alpha-az-grid">${cells.join("")}</div>`;
+}
+
+function buildAlphabetPlayfulWeekPages({
+  weekNum,
+  targetBook,
+  data,
+  theme,
+  nameMode,
+  studentName,
+  origin
+}: {
+  weekNum: 1 | 2 | 3 | 4;
+  targetBook: Book;
+  data: ReturnType<typeof extractNormalizedData>;
+  theme: WorksheetTheme;
+  nameMode: WorksheetNameMode;
+  studentName: string;
+  origin: string;
+}): string[] {
+  const allEntries = extractAlphabetPhonicsEntries(targetBook, data.vocabItems, origin);
+  const wEntries = sliceAlphabetWeekEntries(allEntries, weekNum);
+  const pairSet = wEntries.slice(0, 5);
+  const traceSet = wEntries.slice(0, 4);
+  const wsItems = extractAlphabetWordSearchPool(targetBook, wEntries, allEntries, data.vocabItems, weekNum);
+  const allStoryLines = getBookSentences(targetBook).map((en, idx) => ({
+    en,
+    kr: getSentenceKoreanMeaning(targetBook, en, idx)
+  }));
+  const weekLineStart = Math.floor(((weekNum - 1) * allStoryLines.length) / 4);
+  const weekRhythmLines = (allStoryLines.slice(weekLineStart, weekLineStart + 4).length >= 2
+    ? allStoryLines.slice(weekLineStart, weekLineStart + 4)
+    : allStoryLines.slice(0, 4)
+  ).slice(0, 4);
+
+  const buildPage = (dayNum: number, pageLabel: string, bodyHtml: string) =>
+    wrapWorksheetPage({
+      bookTitle: targetBook.title,
+      weekNum,
+      dayNum,
+      theme,
+      nameMode,
+      studentName,
+      pageLabel,
+      bodyHtml
+    });
+
+  // Day 1 (all weeks): Uppercase <-> Lowercase line matching + 3-line tracing
+  const day1 = buildPage(
+    1,
+    `Week ${weekNum} · Day 1`,
+    `
+      <div class="q-block">
+        <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 같은 알파벳의 대문자(큰 글자)와 소문자(작은 글자)를 선으로 이어 보세요.</div>
+        ${renderMatchingColumns(
+          pairSet.map((it) => ({
+            labelHtml: `<span class="en-word-big">${escHtml(it.letterUpper)}</span> <span class="kr-small" style="margin-left:8px;">(${escHtml(it.word)})</span>`
+          })),
+          pairSet.map((it) => ({
+            labelHtml: `<span class="en-word-big">${escHtml(it.letterLower)}</span>`
+          }))
+        )}
+      </div>
+      <div class="q-block">
+        <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 대·소문자 짝꿍을 소리 내어 읽으며 3선 노트에 바르게 따라 써 보세요.</div>
+        <div class="two-col">
+          ${traceSet
+            .map(
+              (it) => `
+              <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                <div class="trace-head">
+                  <strong class="en-chunk">${escHtml(it.pairLabel)}</strong>
+                  <span class="kr-small">${escHtml(it.word)} · ${escHtml(it.meaning_kr)}</span>
+                </div>
+                ${renderRuledSvgBlock({ text: `${it.letterUpper}${it.letterLower} ${it.word}`, showShadow: true, fontSize: 27, maxChars: 16, svgWidth: 245, theme })}
+              </div>`
+            )
+            .join("")}
+        </div>
+      </div>`
+  );
+
+  if (weekNum === 1) {
+    const day2 = buildPage(
+      2,
+      "Week 1 · Day 2",
+      `
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> Circle the matching lowercase! 대문자와 짝꿍인 소문자에 동그라미 ○ 하세요.</div>
+          <div class="list-stack">
+            ${traceSet
+              .map((it, idx) => {
+                const rawChoices = ALPHA_CONFUSABLE_MAP[it.letterUpper] || [it.letterLower, "b", "d", "p"];
+                const choices = shuffleChoicesDeterministic(rawChoices, idx + 1);
+                return `
+                  <div class="choice-row" style="border-color:${theme.softBorder};">
+                    <div class="choice-prompt">
+                      <span class="en-word-big">${escHtml(it.letterUpper)}</span>
+                      <span class="kr-small">(${escHtml(it.word)})</span>
+                    </div>
+                    <div class="choice-pills">
+                      ${choices.map((c) => `<span class="circle-opt">${escHtml(c)}</span>`).join("")}
+                    </div>
+                  </div>`;
+              })
+              .join("")}
+          </div>
+        </div>
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> Trace the alphabet pairs and story words.</div>
+          <div class="two-col">
+            ${traceSet
+              .map(
+                (it) => `
+                <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                  <div class="trace-head"><strong class="kr-label">${escHtml(it.meaning_kr)}</strong></div>
+                  ${renderRuledSvgBlock({ text: `${it.letterUpper}${it.letterLower} ${it.word}`, showShadow: true, fontSize: 27, maxChars: 16, svgWidth: 245, theme })}
+                </div>`
+              )
+              .join("")}
+          </div>
+        </div>`
+    );
+
+    const day3 = buildPage(
+      3,
+      "Week 1 · Day 3",
+      `
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 첫소리 알파벳(대·소문자)과 원서 단어를 선으로 이어 보세요.</div>
+          ${renderMatchingColumns(
+            traceSet.map((it) => ({
+              labelHtml: `<span class="en-word-big">${escHtml(it.pairLabel)}</span>`
+            })),
+            traceSet.map((it) => ({
+              labelHtml: `<div class="match-left-row">${it.thumbHtml}<span class="en-chunk">${escHtml(it.word)}</span> <span class="kr-small">(${escHtml(it.meaning_kr)})</span></div>`
+            }))
+          )}
+        </div>
+        ${renderAlphabetLetterHuntHtml({ stepNum: 2, targetEntry: wEntries[1] || wEntries[0], theme, seed: 3 })}`
+    );
+
+    const day4 = buildPage(
+      4,
+      "Week 1 · Day 4",
+      renderAlphabetWordSearchBlock({
+        stepNum: 1,
+        titleText: "Word Search! 아래 원서 단어들을 퍼즐에서 찾아 선을 그어 보세요.",
+        items: wsItems,
+        theme,
+        seed: 101
+      })
+    );
+
+    const day5 = buildPage(
+      5,
+      "Week 1 · Day 5 (Review)",
+      `
+        ${renderAlphabetTrainBlock({
+          stepNum: 1,
+          titleText: "알파벳 대문자 기차의 빈 칸에 알맞은 글자를 채워 보세요. (A ~ H)",
+          startCode: 65,
+          count: 8,
+          blankOffsets: new Set([1, 3, 5, 6]),
+          lowercase: false,
+          theme
+        })}
+        ${renderAlphabetTrainBlock({
+          stepNum: 2,
+          titleText: "알파벳 소문자 기차의 빈 칸도 채워 보세요. (a ~ h)",
+          startCode: 65,
+          count: 8,
+          blankOffsets: new Set([0, 2, 4, 7]),
+          lowercase: true,
+          theme
+        })}
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">3</span> 대문자 옆에 짝꿍 소문자를 3선 노트에 크게 써 보세요.</div>
+          <div class="two-col">
+            ${traceSet
+              .map(
+                (it) => `
+                <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                  <div class="trace-head">
+                    <strong class="en-word-big">${escHtml(it.letterUpper)}</strong>
+                    <span class="kr-small">짝꿍 소문자 쓰기</span>
+                  </div>
+                  ${renderRuledSvgBlock({ text: it.letterLower, showShadow: true, fontSize: 31, maxChars: 10, svgWidth: 245, theme })}
+                </div>`
+              )
+              .join("")}
+          </div>
+        </div>`
+    );
+
+    return [day1, day2, day3, day4, day5];
+  }
+
+  if (weekNum === 2) {
+    const allChoicesPool = ["A", "B", "D", "F", "G", "H", "J", "K", "L", "M", "P", "R", "S", "T"];
+    const day2 = buildPage(
+      2,
+      "Week 2 · Day 2",
+      `
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> Beginning Sound! 단어를 보고 알맞은 첫소리 알파벳에 동그라미 ○ 하세요.</div>
+          <div class="list-stack">
+            ${traceSet
+              .map((it, idx) => {
+                const d1 = allChoicesPool.find((ch) => ch !== it.letterUpper) || "A";
+                const d2 = allChoicesPool.find((ch) => ch !== it.letterUpper && ch !== d1) || "M";
+                const choices = shuffleChoicesDeterministic(
+                  [`${it.letterUpper} ${it.letterLower}`, `${d1} ${d1.toLowerCase()}`, `${d2} ${d2.toLowerCase()}`],
+                  idx + 5
+                );
+                return `
+                  <div class="choice-row" style="border-color:${theme.softBorder};">
+                    <div class="choice-prompt">
+                      ${it.thumbHtml}
+                      <span class="en-chunk">${escHtml(it.word)}</span>
+                      <span class="kr-small">(${escHtml(it.meaning_kr)})</span>
+                    </div>
+                    <div class="choice-pills">
+                      ${choices.map((c) => `<span class="circle-opt">${escHtml(c)}</span>`).join("")}
+                    </div>
+                  </div>`;
+              })
+              .join("")}
+          </div>
+        </div>
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> Read and trace each letter and word neatly.</div>
+          <div class="two-col">
+            ${traceSet
+              .map(
+                (it) => `
+                <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                  <div class="trace-head"><strong class="kr-label">${escHtml(it.meaning_kr)}</strong></div>
+                  ${renderRuledSvgBlock({ text: `${it.letterUpper}${it.letterLower} ${it.word}`, showShadow: true, fontSize: 27, maxChars: 16, svgWidth: 245, theme })}
+                </div>`
+              )
+              .join("")}
+          </div>
+        </div>`
+    );
+
+    const day3 = buildPage(
+      3,
+      "Week 2 · Day 3",
+      `
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 소문자와 같은 알파벳 대문자를 찾아 동그라미 ○ 해 보세요.</div>
+          <div class="list-stack">
+            ${traceSet
+              .map((it, idx) => {
+                const rawLowers = ALPHA_CONFUSABLE_MAP[it.letterUpper] || [it.letterLower, "b", "d", "p"];
+                const choices = shuffleChoicesDeterministic(
+                  rawLowers.map((c) => c.toUpperCase()),
+                  idx + 9
+                );
+                return `
+                  <div class="choice-row" style="border-color:${theme.softBorder};">
+                    <div class="choice-prompt">
+                      <span class="en-word-big">${escHtml(it.letterLower)}</span>
+                      <span class="kr-small">(${escHtml(it.meaning_kr)})</span>
+                    </div>
+                    <div class="choice-pills">
+                      ${choices.map((c) => `<span class="circle-opt">${escHtml(c)}</span>`).join("")}
+                    </div>
+                  </div>`;
+              })
+              .join("")}
+          </div>
+        </div>
+        ${renderAlphabetLetterHuntHtml({ stepNum: 2, targetEntry: wEntries[2] || wEntries[0], theme, seed: 7 })}`
+    );
+
+    const day4 = buildPage(
+      4,
+      "Week 2 · Day 4",
+      renderAlphabetWordSearchBlock({
+        stepNum: 1,
+        titleText: "Word Search Puzzle! 그림책 속 영어 단어를 찾아보세요.",
+        items: wsItems,
+        theme,
+        seed: 202
+      })
+    );
+
+    const day5 = buildPage(
+      5,
+      "Week 2 · Day 5 (Review)",
+      `
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 원서 문장을 리듬에 맞춰 3번 소리 내어 읽고 □에 표시(✓)해 보세요.</div>
+          <div class="list-stack">
+            ${weekRhythmLines
+              .slice(0, 3)
+              .map(
+                (s) => `
+                <div class="speak-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                  <div class="speak-top">
+                    <strong class="kr-big-prompt">${escHtml(s.en)} <span class="kr-small">(${escHtml(s.kr)})</span></strong>
+                    <div class="check-trio"><span>□</span><span>□</span><span>□</span></div>
+                  </div>
+                  ${renderRuledSvgBlock({ text: s.en, showShadow: true, fontSize: 24, maxChars: 34, svgWidth: 490, theme })}
+                </div>`
+              )
+              .join("")}
+          </div>
+        </div>
+        ${renderAlphabetTrainBlock({
+          stepNum: 2,
+          titleText: "알파벳 기차 이어 달리기! (I ~ P / i ~ p)",
+          startCode: 73,
+          count: 8,
+          blankOffsets: new Set([1, 3, 5, 7]),
+          lowercase: false,
+          theme
+        })}`
+    );
+
+    return [day1, day2, day3, day4, day5];
+  }
+
+  if (weekNum === 3) {
+    const day2 = buildPage(
+      2,
+      "Week 3 · Day 2",
+      `
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> Missing First Letter! 빈 칸에 첫 글자를 써 넣고 단어를 따라 써 보세요.</div>
+          <div class="list-stack">
+            ${traceSet
+              .map((it) => {
+                const rest = it.word.length >= 2 ? it.word.slice(1) : "";
+                return `
+                  <div class="missing-row" style="border-color:${theme.softBorder};">
+                    <div class="missing-left">
+                      ${it.thumbHtml}
+                      <div>
+                        <div class="kr-label">${escHtml(it.meaning_kr)}</div>
+                        <div class="missing-word">_${escHtml(rest)}</div>
+                      </div>
+                    </div>
+                    <div class="missing-write">
+                      ${renderRuledSvgBlock({ text: it.word, showShadow: true, fontSize: 28, maxChars: 14, svgWidth: 250, theme })}
+                    </div>
+                  </div>`;
+              })
+              .join("")}
+          </div>
+        </div>
+        ${renderAlphabetLetterHuntHtml({ stepNum: 2, targetEntry: wEntries[1] || wEntries[0], theme, seed: 11 })}`
+    );
+
+    const day3 = buildPage(
+      3,
+      "Week 3 · Day 3",
+      renderAlphabetWordSearchBlock({
+        stepNum: 1,
+        titleText: "BADA 워드서치 놀이! 가로·세로 숨은 영단어를 모두 찾아보세요.",
+        items: wsItems,
+        theme,
+        seed: 303
+      })
+    );
+
+    const favEntry = wEntries[0] || allEntries[0];
+    const day4 = buildPage(
+      4,
+      "Week 3 · Day 4",
+      `
+        <div class="q-block q-block-grow">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> Draw the story scene for "${escHtml(favEntry?.pairLabel || "A a")}"! 장면을 자유롭게 그려 보세요.</div>
+          <div class="draw-frame" style="border-color:${theme.primary};">
+            <div class="draw-corner-hint" style="color:${theme.primaryDark};">${escHtml(favEntry?.sentenceEn || "")}</div>
+          </div>
+        </div>
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 오늘 배운 알파벳과 단어를 크게 써 보세요.</div>
+          ${renderRuledSvgBlock({ text: favEntry ? `${favEntry.letterUpper}${favEntry.letterLower} ${favEntry.word}` : "", showShadow: true, fontSize: 28, maxChars: 24, minLines: 1, svgWidth: 490, theme })}
+        </div>`
+    );
+
+    const matchLines = weekRhythmLines.slice(0, 4);
+    const day5 = buildPage(
+      5,
+      "Week 3 · Day 5 (Review)",
+      `
+        ${renderAlphabetTrainBlock({
+          stepNum: 1,
+          titleText: "알파벳 마지막 기차를 완성해 보세요! (Q ~ Z)",
+          startCode: 81,
+          count: 10,
+          blankOffsets: new Set([1, 3, 5, 7, 8]),
+          lowercase: false,
+          theme
+        })}
+        <div class="q-block">
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 책 속 영어 표현과 우리말 뜻을 선으로 이어 보세요.</div>
+          ${renderMatchingColumns(
+            matchLines.map((l) => ({ labelHtml: `<span class="en-chunk">${escHtml(l.en)}</span>` })),
+            matchLines.map((l) => ({ labelHtml: `<span class="kr-label">${escHtml(l.kr)}</span>` }))
+          )}
+        </div>`
+    );
+
+    return [day1, day2, day3, day4, day5];
+  }
+
+  // Week 4 (Mastery A-Z, a-z, Final Word Search, Tricky Review)
+  const trickyPairs = ["B", "D", "P", "Q"]
+    .map((ch) => allEntries.find((e) => e.letterUpper === ch) || {
+      letterUpper: ch,
+      letterLower: ch.toLowerCase(),
+      pairLabel: `${ch} ${ch.toLowerCase()}`,
+      word: ch === "B" ? "ball" : ch === "D" ? "dog" : ch === "P" ? "pie" : "queen",
+      meaning_kr: ch === "B" ? "공" : ch === "D" ? "강아지" : ch === "P" ? "파이" : "여왕",
+      sentenceEn: "",
+      sentenceKr: "",
+      thumbHtml: ""
+    });
+
+  const day2 = buildPage(
+    2,
+    "Week 4 · Day 2",
+    `
+      <div class="q-block">
+        <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> A부터 Z까지 빠진 대문자 알파벳을 채워 완성해 보세요!</div>
+        ${renderAlphabetFullMatrixHtml({
+          lowercase: false,
+          blankIndices: new Set([1, 3, 6, 9, 11, 13, 15, 17, 20, 23, 25]),
+          theme
+        })}
+      </div>
+      <div class="q-block">
+        <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 헷갈리기 쉬운 알파벳 대문자를 반듯하게 써 보세요.</div>
+        <div class="two-col">
+          ${trickyPairs
+            .map(
+              (tp) => `
+              <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                <div class="trace-head"><strong class="en-chunk">${escHtml(tp.letterUpper)}</strong> <span class="kr-small">(${escHtml(tp.word)})</span></div>
+                ${renderRuledSvgBlock({ text: `${tp.letterUpper} ${tp.letterUpper}`, showShadow: true, fontSize: 30, maxChars: 12, svgWidth: 245, theme })}
+              </div>`
+            )
+            .join("")}
+        </div>
+      </div>`
+  );
+
+  const day3 = buildPage(
+    3,
+    "Week 4 · Day 3",
+    `
+      <div class="q-block">
+        <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> a부터 z까지 빠진 소문자 알파벳을 채워 완성해 보세요!</div>
+        ${renderAlphabetFullMatrixHtml({
+          lowercase: true,
+          blankIndices: new Set([1, 3, 5, 6, 9, 12, 15, 16, 20, 24]),
+          theme
+        })}
+      </div>
+      <div class="q-block">
+        <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 헷갈리기 쉬운 소문자(b·d·p·q)를 크게 따라 써 보세요.</div>
+        <div class="two-col">
+          ${trickyPairs
+            .map(
+              (tp) => `
+              <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                <div class="trace-head"><strong class="en-chunk">${escHtml(tp.letterUpper)} → ${escHtml(tp.letterLower)}</strong></div>
+                ${renderRuledSvgBlock({ text: `${tp.letterLower} ${tp.letterLower}`, showShadow: true, fontSize: 30, maxChars: 12, svgWidth: 245, theme })}
+              </div>`
+            )
+            .join("")}
+        </div>
+      </div>`
+  );
+
+  const day4 = buildPage(
+    4,
+    "Week 4 · Day 4",
+    renderAlphabetWordSearchBlock({
+      stepNum: 1,
+      titleText: "Final Word Search! 책 전체의 핵심 영어 단어를 모두 찾아보세요.",
+      items: wsItems,
+      theme,
+      seed: 404
+    })
+  );
+
+  const day5 = buildPage(
+    5,
+    "Week 4 · Day 5 (Final Review)",
+    `
+      <div class="q-block">
+        <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 헷갈리기 쉬운 대문자·소문자 짝꿍을 정확히 선으로 이어 보세요.</div>
+        ${renderMatchingColumns(
+          trickyPairs.map((tp) => ({ labelHtml: `<span class="en-word-big">${escHtml(tp.letterUpper)}</span>` })),
+          trickyPairs.map((tp) => ({ labelHtml: `<span class="en-word-big">${escHtml(tp.letterLower)}</span>` }))
+        )}
+      </div>
+      <div class="q-block">
+        <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 원서의 처음과 마지막 대표 문장을 3번 소리 내어 읽고 □에 표시(✓)해 보세요.</div>
+        <div class="list-stack">
+          ${(allStoryLines.length >= 2
+            ? [allStoryLines[0], allStoryLines[allStoryLines.length - 1]]
+            : weekRhythmLines.length
+              ? weekRhythmLines
+              : allStoryLines
+          )
+            .slice(0, 2)
+            .map(
+              (s) => `
+              <div class="speak-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                <div class="speak-top">
+                  <strong class="kr-big-prompt">${escHtml(s.en)} <span class="kr-small">(${escHtml(s.kr)})</span></strong>
+                  <div class="check-trio"><span>□</span><span>□</span><span>□</span></div>
+                </div>
+              </div>`
+            )
+            .join("")}
+        </div>
+      </div>
+      <div class="star-box" style="background:${theme.softBg};border-color:${theme.softBorder};">
+        <div class="kr-label">알파벳 원서 한 권 완주! 별 5개를 색칠해 주세요.</div>
+        <div class="stars-row" style="color:${theme.primary};">☆ &nbsp; ☆ &nbsp; ☆ &nbsp; ☆ &nbsp; ☆</div>
+      </div>`
+  );
+
+  return [day1, day2, day3, day4, day5];
 }
 
 function buildWeek1Pages({
@@ -423,196 +1428,107 @@ function buildWeek1Pages({
   const setB = words.slice(4, 8).length >= 2 ? words.slice(4, 8) : words.slice(0, 4);
   const levelRank = getBookLevelRank(targetBook.level);
   const supportEarlyShadow = levelRank <= 3;
-  const learningGoal = targetBook.learning_goal || "story_comprehension";
-
-  let day1: string;
-  let day2: string;
+  const learningGoal = detectEffectiveLearningGoal(targetBook);
 
   if (learningGoal === "alphabet_phonics") {
-    const alphaItems = extractAlphabetPhonicsEntries(targetBook, words, origin);
-    const matchSet = alphaItems.slice(0, 4);
-    const allLetters = ["A", "B", "C", "D", "E", "F", "M", "P", "S", "T"];
-
-    day1 = wrapWorksheetPage({
-      bookTitle: targetBook.title,
+    return buildAlphabetPlayfulWeekPages({
       weekNum: 1,
-      dayNum: 1,
+      targetBook,
+      data,
       theme,
       nameMode,
       studentName,
-      pageLabel: "Week 1 · Day 1",
-      bodyHtml: `
-        <div class="q-block">
-          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 그림과 단어의 첫소리 알파벳(대·소문자)을 선으로 이어 보세요.</div>
-          ${renderMatchingColumns(
-            matchSet.map((it) => ({
-              labelHtml: `<span class="en-word-big">${escHtml(it.pairLabel)}</span>`
-            })),
-            matchSet.map((it) => ({
-              labelHtml: `<div class="match-left-row">${it.thumbHtml}<span class="en-chunk">${escHtml(it.word)}</span> <span class="kr-small">(${escHtml(it.meaning_kr)})</span></div>`
-            }))
-          )}
-        </div>
-        <div class="q-block">
-          <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 첫소리 알파벳과 단어를 소리 내어 읽으며 3선 노트에 따라 써 보세요.</div>
-          <div class="two-col">
-            ${matchSet
-              .map(
-                (it) => `
-                <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
-                  <div class="trace-head">
-                    <strong class="kr-label">${escHtml(it.meaning_kr)}</strong>
-                    <span class="en-chip">${escHtml(it.pairLabel)} · ${escHtml(it.word)}</span>
-                  </div>
-                  ${renderRuledSvgBlock({ text: `${it.letterUpper}${it.letterLower} ${it.word}`, showShadow: true, fontSize: 28, maxChars: 16, svgWidth: 245, theme })}
-                </div>`
-              )
-              .join("")}
-          </div>
-        </div>`
-    });
-
-    day2 = wrapWorksheetPage({
-      bookTitle: targetBook.title,
-      weekNum: 1,
-      dayNum: 2,
-      theme,
-      nameMode,
-      studentName,
-      pageLabel: "Week 1 · Day 2",
-      bodyHtml: `
-        <div class="q-block">
-          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> Beginning Sound! 그림과 뜻을 보고 알맞은 첫소리 알파벳에 동그라미 하세요.</div>
-          <div class="list-stack">
-            ${setB
-              .map((w, idx) => {
-                const targetCh = (w.word.replace(/[^a-zA-Z]/g, "").slice(0, 1) || "A").toUpperCase();
-                const d1 = allLetters.find((ch) => ch !== targetCh) || "B";
-                const d2 = allLetters.find((ch) => ch !== targetCh && ch !== d1) || "C";
-                const choices = shuffleChoicesDeterministic(
-                  [`${targetCh} ${targetCh.toLowerCase()}`, `${d1} ${d1.toLowerCase()}`, `${d2} ${d2.toLowerCase()}`],
-                  idx
-                );
-                return `
-                  <div class="choice-row" style="border-color:${theme.softBorder};">
-                    <div class="choice-prompt">
-                      ${renderVocabThumb(w.image_url, w.word, origin, 52)}
-                      <span class="kr-label">${escHtml(w.meaning_kr)}</span>
-                    </div>
-                    <div class="choice-pills">
-                      ${choices.map((c) => `<span class="circle-opt">${escHtml(c)}</span>`).join("")}
-                    </div>
-                  </div>`;
-              })
-              .join("")}
-          </div>
-        </div>
-        <div class="q-block">
-          <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> Read the word aloud and trace it neatly.</div>
-          <div class="two-col">
-            ${setB
-              .map(
-                (w) => `
-                <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
-                  <div class="trace-head">
-                    <strong class="kr-label">${escHtml(w.meaning_kr)}</strong>
-                  </div>
-                  ${renderRuledSvgBlock({ text: w.word, showShadow: true, fontSize: 31, maxChars: 14, svgWidth: 245, theme })}
-                </div>`
-              )
-              .join("")}
-          </div>
-        </div>`
-    });
-  } else {
-    // Week 1 · Day 1 (KR): 그림-단어 선 잇기 + 그림자 따라쓰기
-    day1 = wrapWorksheetPage({
-      bookTitle: targetBook.title,
-      weekNum: 1,
-      dayNum: 1,
-      theme,
-      nameMode,
-      studentName,
-      pageLabel: "Week 1 · Day 1",
-      bodyHtml: `
-        <div class="q-block">
-          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 그림과 뜻을 보고 알맞은 영단어와 선으로 이어 보세요.</div>
-          ${renderMatchingColumns(
-            setA.map((w) => ({
-              labelHtml: `<div class="match-left-row">${renderVocabThumb(w.image_url, w.word, origin, 54)}<span class="kr-label">${escHtml(w.meaning_kr)}</span></div>`
-            })),
-            setA.map((w) => ({
-              labelHtml: `<span class="en-word-big">${escHtml(w.word)}</span>`
-            }))
-          )}
-        </div>
-        <div class="q-block">
-          <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 큰 소리로 읽으며 그림자 글씨를 따라 써 보세요.</div>
-          <div class="two-col">
-            ${setA
-              .map(
-                (w) => `
-                <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
-                  <div class="trace-head">
-                    <strong class="kr-label">${escHtml(w.meaning_kr)}</strong>
-                    <span class="en-chip">${escHtml(w.word)}</span>
-                  </div>
-                  ${renderRuledSvgBlock({ text: w.word, showShadow: true, fontSize: 31, maxChars: 14, svgWidth: 245, theme })}
-                </div>`
-              )
-              .join("")}
-          </div>
-        </div>`
-    });
-
-    // Week 1 · Day 2 (EN): Circle the matching word. + Read and trace.
-    day2 = wrapWorksheetPage({
-      bookTitle: targetBook.title,
-      weekNum: 1,
-      dayNum: 2,
-      theme,
-      nameMode,
-      studentName,
-      pageLabel: "Week 1 · Day 2",
-      bodyHtml: `
-        <div class="q-block">
-          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> Circle the matching word.</div>
-          <div class="list-stack">
-            ${setB
-              .map((w, idx) => {
-                const choices = shuffleChoicesDeterministic([w.word, ...(w.distractors || [])], idx);
-                return `
-                  <div class="choice-row" style="border-color:${theme.softBorder};">
-                    <div class="choice-prompt">
-                      ${renderVocabThumb(w.image_url, w.word, origin, 54)}
-                      <span class="kr-label">${escHtml(w.meaning_kr)}</span>
-                    </div>
-                    <div class="choice-pills">
-                      ${choices.map((c) => `<span class="circle-opt">${escHtml(c)}</span>`).join("")}
-                    </div>
-                  </div>`;
-              })
-              .join("")}
-          </div>
-        </div>
-        <div class="q-block">
-          <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> Read and trace.</div>
-          <div class="two-col">
-            ${setB
-              .map(
-                (w) => `
-                <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
-                  <div class="trace-head">
-                    <strong class="kr-label">${escHtml(w.meaning_kr)}</strong>
-                  </div>
-                  ${renderRuledSvgBlock({ text: w.word, showShadow: true, fontSize: 31, maxChars: 14, svgWidth: 245, theme })}
-                </div>`
-              )
-              .join("")}
-          </div>
-        </div>`
+      origin
     });
   }
+
+  // Week 1 · Day 1 (KR): 그림-단어 선 잇기 + 그림자 따라쓰기
+  const day1 = wrapWorksheetPage({
+    bookTitle: targetBook.title,
+    weekNum: 1,
+    dayNum: 1,
+    theme,
+    nameMode,
+    studentName,
+    pageLabel: "Week 1 · Day 1",
+    bodyHtml: `
+      <div class="q-block">
+        <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 그림과 뜻을 보고 알맞은 영단어와 선으로 이어 보세요.</div>
+        ${renderMatchingColumns(
+          setA.map((w) => ({
+            labelHtml: `<div class="match-left-row">${renderVocabThumb(w.image_url, w.word, origin, 54)}<span class="kr-label">${escHtml(w.meaning_kr)}</span></div>`
+          })),
+          setA.map((w) => ({
+            labelHtml: `<span class="en-word-big">${escHtml(w.word)}</span>`
+          }))
+        )}
+      </div>
+      <div class="q-block">
+        <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 큰 소리로 읽으며 그림자 글씨를 따라 써 보세요.</div>
+        <div class="two-col">
+          ${setA
+            .map(
+              (w) => `
+              <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                <div class="trace-head">
+                  <strong class="kr-label">${escHtml(w.meaning_kr)}</strong>
+                  <span class="en-chip">${escHtml(w.word)}</span>
+                </div>
+                ${renderRuledSvgBlock({ text: w.word, showShadow: true, fontSize: 31, maxChars: 14, svgWidth: 245, theme })}
+              </div>`
+            )
+            .join("")}
+        </div>
+      </div>`
+  });
+
+  // Week 1 · Day 2 (EN): Circle the matching word. + Read and trace.
+  const day2 = wrapWorksheetPage({
+    bookTitle: targetBook.title,
+    weekNum: 1,
+    dayNum: 2,
+    theme,
+    nameMode,
+    studentName,
+    pageLabel: "Week 1 · Day 2",
+    bodyHtml: `
+      <div class="q-block">
+        <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> Circle the matching word.</div>
+        <div class="list-stack">
+          ${setB
+            .map((w, idx) => {
+              const choices = shuffleChoicesDeterministic([w.word, ...(w.distractors || [])], idx);
+              return `
+                <div class="choice-row" style="border-color:${theme.softBorder};">
+                  <div class="choice-prompt">
+                    ${renderVocabThumb(w.image_url, w.word, origin, 54)}
+                    <span class="kr-label">${escHtml(w.meaning_kr)}</span>
+                  </div>
+                  <div class="choice-pills">
+                    ${choices.map((c) => `<span class="circle-opt">${escHtml(c)}</span>`).join("")}
+                  </div>
+                </div>`;
+            })
+            .join("")}
+        </div>
+      </div>
+      <div class="q-block">
+        <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> Read and trace.</div>
+        <div class="two-col">
+          ${setB
+            .map(
+              (w) => `
+              <div class="trace-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
+                <div class="trace-head">
+                  <strong class="kr-label">${escHtml(w.meaning_kr)}</strong>
+                </div>
+                ${renderRuledSvgBlock({ text: w.word, showShadow: true, fontSize: 31, maxChars: 14, svgWidth: 245, theme })}
+              </div>`
+            )
+            .join("")}
+        </div>
+      </div>`
+  });
 
   // Week 1 · Day 3 (KR): 빠진 알파벳 채우기 + 따라 쓰기
   const day3Words = words.slice(0, 5);
@@ -766,46 +1682,22 @@ function buildWeek2Pages({
   const setA = chunks.slice(0, 4);
   const levelRank = getBookLevelRank(targetBook.level);
   const supportEarlyShadow = levelRank <= 3;
-  const learningGoal = targetBook.learning_goal || "story_comprehension";
+  const learningGoal = detectEffectiveLearningGoal(targetBook);
 
-  let day1: string;
   if (learningGoal === "alphabet_phonics") {
-    const rhythmLines = data.sentenceItems.slice(0, 4);
-    day1 = wrapWorksheetPage({
-      bookTitle: targetBook.title,
+    return buildAlphabetPlayfulWeekPages({
       weekNum: 2,
-      dayNum: 1,
+      targetBook,
+      data,
       theme,
       nameMode,
       studentName,
-      pageLabel: "Week 2 · Day 1",
-      bodyHtml: `
-        <div class="q-block q-block-grow">
-          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 리듬과 첫소리를 살려 3번 소리 내어 읽고 □에 표시(✓)한 뒤 따라 써 보세요.</div>
-          <div class="list-stack list-stack-grow">
-            ${rhythmLines
-              .map(
-                (s) => `
-                <div class="speak-card" style="border-color:${theme.softBorder};background:${theme.softBg};">
-                  <div class="speak-top">
-                    <strong class="kr-big-prompt">${escHtml(s.en)} <span class="kr-small">(${escHtml(s.daily_kr || s.kr)})</span></strong>
-                    <div class="check-trio"><span>□</span><span>□</span><span>□</span></div>
-                  </div>
-                  ${renderRuledSvgBlock({
-                    text: s.en,
-                    showShadow: true,
-                    fontSize: 25,
-                    maxChars: 34,
-                    svgWidth: 490,
-                    theme
-                  })}
-                </div>`
-              )
-              .join("")}
-          </div>
-        </div>`
+      origin
     });
-  } else if (learningGoal === "sight_fluency") {
+  }
+
+  let day1: string;
+  if (learningGoal === "sight_fluency") {
     day1 = wrapWorksheetPage({
       bookTitle: targetBook.title,
       weekNum: 2,
@@ -1115,7 +2007,19 @@ function buildWeek3Pages({
   const sents = data.sentenceItems;
   const levelRank = getBookLevelRank(targetBook.level);
   const showShadowW34 = levelRank <= 3;
-  const learningGoal = targetBook.learning_goal || "story_comprehension";
+  const learningGoal = detectEffectiveLearningGoal(targetBook);
+
+  if (learningGoal === "alphabet_phonics") {
+    return buildAlphabetPlayfulWeekPages({
+      weekNum: 3,
+      targetBook,
+      data,
+      theme,
+      nameMode,
+      studentName,
+      origin
+    });
+  }
 
   let day1: string;
   if (learningGoal === "sight_fluency") {
@@ -1380,18 +2284,32 @@ function buildWeek4Pages({
   data,
   theme,
   nameMode,
-  studentName
+  studentName,
+  origin = ""
 }: {
   targetBook: Book;
   data: ReturnType<typeof extractNormalizedData>;
   theme: WorksheetTheme;
   nameMode: WorksheetNameMode;
   studentName: string;
+  origin?: string;
 }): string[] {
   const sents = data.sentenceItems;
   const levelRank = getBookLevelRank(targetBook.level);
   const showShadowW34 = levelRank <= 3;
-  const learningGoal = targetBook.learning_goal || "story_comprehension";
+  const learningGoal = detectEffectiveLearningGoal(targetBook);
+
+  if (learningGoal === "alphabet_phonics") {
+    return buildAlphabetPlayfulWeekPages({
+      weekNum: 4,
+      targetBook,
+      data,
+      theme,
+      nameMode,
+      studentName,
+      origin
+    });
+  }
 
   let day1: string;
   if (learningGoal === "grammar_expression") {
@@ -1788,7 +2706,7 @@ export function buildWorksheetDocumentHtml({
       origin
     });
   } else if (normalizedMode === "week4") {
-    pages = buildWeek4Pages({ targetBook, data, theme, nameMode, studentName });
+    pages = buildWeek4Pages({ targetBook, data, theme, nameMode, studentName, origin });
   } else {
     const cover = buildStorybookCoverPage({
       targetBook,
@@ -1823,7 +2741,7 @@ export function buildWorksheetDocumentHtml({
       studentName,
       origin
     });
-    const w4 = buildWeek4Pages({ targetBook, data, theme, nameMode, studentName });
+    const w4 = buildWeek4Pages({ targetBook, data, theme, nameMode, studentName, origin });
     pages = [cover, ...storyPages, ...w1, ...w2, ...w3, ...w4];
   }
 
@@ -2265,6 +3183,95 @@ export function buildWorksheetDocumentHtml({
     border-radius: 16px;
   }
   .stars-row { font-size: 32px; letter-spacing: 0.1em; }
+
+  .alpha-ws-wrap { display: flex; flex-direction: column; align-items: center; gap: 11px; }
+  .alpha-ws-table { border-collapse: collapse; margin: 0 auto; border: 2px solid; background: #ffffff; }
+  .alpha-ws-cell {
+    width: 31px;
+    height: 31px;
+    text-align: center;
+    vertical-align: middle;
+    font-family: "Andika", sans-serif;
+    font-size: 16.5px;
+    font-weight: 700;
+    color: #0f172a;
+    border: 1px solid #cbd5e1;
+  }
+  .alpha-ws-checklist { width: 100%; display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px 12px; }
+  .alpha-ws-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 11px;
+    border: 1.5px solid;
+    border-radius: 10px;
+  }
+  .alpha-check-box {
+    display: inline-block;
+    width: 15px;
+    height: 15px;
+    border: 1.8px solid;
+    border-radius: 4px;
+    background: #ffffff;
+    flex-shrink: 0;
+  }
+  .alpha-hunt-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
+  .alpha-hunt-cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 42px;
+    border: 1.8px solid;
+    border-radius: 999px;
+    font-family: "Andika", sans-serif;
+    font-size: 21px;
+    font-weight: 700;
+    color: #0f172a;
+    background: #ffffff;
+  }
+  .alpha-hunt-tally {
+    margin-top: 6px;
+    padding: 8px 14px;
+    border: 1.5px dashed;
+    border-radius: 12px;
+    text-align: center;
+    font-size: 15px;
+    font-weight: 700;
+    color: #1e293b;
+  }
+  .alpha-train-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .alpha-train-car {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 48px;
+    border: 2px solid;
+    border-radius: 12px;
+    font-family: "Andika", sans-serif;
+    font-size: 23px;
+    font-weight: 700;
+    color: #0f172a;
+    background: #ffffff;
+  }
+  .alpha-train-blank { background: #fffbeb; border-style: dashed; }
+  .alpha-az-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+  .alpha-az-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 54px;
+    border: 2px solid;
+    border-radius: 12px;
+    font-family: "Andika", sans-serif;
+    font-size: 23px;
+    font-weight: 700;
+    color: #0f172a;
+    background: #ffffff;
+  }
+  .alpha-az-blank { background: #fffdf5; border-style: dashed; }
+  .alpha-az-finish { font-family: "Fredoka", sans-serif; font-size: 12.5px; font-weight: 700; }
 
   /* Full-Bleed Picture-Book Front Cover */
   .cover-page {

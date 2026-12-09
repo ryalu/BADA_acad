@@ -304,9 +304,35 @@ export function splitBookIntoContextPages(book?: Book | null): BookPageSpread[] 
   return spreads;
 }
 
+export function isPlaceholderWordMeaning(kr?: string | null): boolean {
+  const trimmed = String(kr || "").trim();
+  if (!trimmed) return true;
+  return /\((?:스토리 어휘|원서 어휘|문맥 핵심 어휘)\)|^(?:단어|스토리 어휘|원서 어휘)$/.test(trimmed);
+}
+
 export function lookupWordMeaning(rawToken: string, book?: Book | null) {
-  const clean = (rawToken || "").replace(/[^a-zA-Z]/g, "").toLowerCase();
-  if (!clean) return { word: rawToken, kr: "단어", phonetic: "", pos: "", tip: "", isCore: false };
+  const rawLetters = (rawToken || "").replace(/[^a-zA-Z]/g, "");
+  const clean = rawLetters.toLowerCase();
+  if (!clean) {
+    return { word: rawToken, kr: "", phonetic: "", pos: "", tip: "", isCore: false, hasMeaning: false };
+  }
+
+  const isAlphabetLetterToken =
+    clean.length === 1 &&
+    clean !== "i" &&
+    rawLetters === rawLetters.toUpperCase() &&
+    (book?.learning_goal === "alphabet_phonics" || clean !== "a");
+  if (isAlphabetLetterToken) {
+    return {
+      word: rawLetters,
+      kr: "",
+      phonetic: "",
+      pos: "알파벳",
+      tip: "",
+      isCore: false,
+      hasMeaning: false
+    };
+  }
 
   const bookVocab = book?.vocab || [];
   const fromBook = bookVocab.find(
@@ -315,19 +341,21 @@ export function lookupWordMeaning(rawToken: string, book?: Book | null) {
       v.surface?.replace(/[^a-zA-Z]/g, "").toLowerCase() === clean
   );
   if (fromBook) {
+    const hasMeaning = !isPlaceholderWordMeaning(fromBook.meaning_kr);
     return {
       word: fromBook.surface || fromBook.word,
-      kr: fromBook.meaning_kr,
-      phonetic: fromBook.phonetic || `/${clean}/`,
+      kr: hasMeaning ? fromBook.meaning_kr : "",
+      phonetic: hasMeaning ? (fromBook.phonetic || `/${clean}/`) : "",
       pos: fromBook.pos || "핵심 단어",
-      tip: fromBook.popo_tip || "원서 핵심 단어입니다.",
-      isCore: !["단어", "기본어", "관사", "전치사", "접속사"].includes(fromBook.pos || "")
+      tip: hasMeaning ? (fromBook.popo_tip || "원서 핵심 단어입니다.") : "",
+      isCore: hasMeaning && !["단어", "기본어", "관사", "전치사", "접속사"].includes(fromBook.pos || ""),
+      hasMeaning
     };
   }
 
   const fromDict = FALLBACK_WORD_DICT[clean];
   if (fromDict) {
-    return { word: clean, ...fromDict, isCore: false };
+    return { word: clean, ...fromDict, isCore: false, hasMeaning: true };
   }
 
   const stemCandidates: string[] = [];
@@ -344,27 +372,30 @@ export function lookupWordMeaning(rawToken: string, book?: Book | null) {
   for (const root of stemCandidates) {
     const bv = bookVocab.find((v) => v.word?.toLowerCase() === root);
     if (bv) {
+      const hasMeaning = !isPlaceholderWordMeaning(bv.meaning_kr);
       return {
         word: clean,
-        kr: bv.meaning_kr,
-        phonetic: `/${clean}/`,
+        kr: hasMeaning ? bv.meaning_kr : "",
+        phonetic: hasMeaning ? `/${clean}/` : "",
         pos: bv.pos || "단어",
-        tip: bv.popo_tip || "원서에서 배운 단어입니다.",
-        isCore: false
+        tip: hasMeaning ? (bv.popo_tip || "원서에서 배운 단어입니다.") : "",
+        isCore: false,
+        hasMeaning
       };
     }
     if (FALLBACK_WORD_DICT[root]) {
-      return { word: clean, ...FALLBACK_WORD_DICT[root], isCore: false };
+      return { word: clean, ...FALLBACK_WORD_DICT[root], isCore: false, hasMeaning: true };
     }
   }
 
   return {
     word: clean,
-    kr: `${clean} (원서 어휘)`,
-    phonetic: `/${clean}/`,
+    kr: "",
+    phonetic: "",
     pos: "단어",
-    tip: "클릭하면 원어민 발음을 들을 수 있습니다.",
-    isCore: false
+    tip: "",
+    isCore: false,
+    hasMeaning: false
   };
 }
 

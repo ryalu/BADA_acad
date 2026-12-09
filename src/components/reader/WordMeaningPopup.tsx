@@ -1,5 +1,6 @@
 import React from "react";
 import { Volume2 } from "lucide-react";
+import { isPlaceholderWordMeaning } from "../../utils/bookHelpers";
 import { speakEnglish } from "../../utils/speech";
 
 export interface FocusWordDisplay {
@@ -21,16 +22,20 @@ export const WordMeaningPopup: React.FC<WordMeaningPopupProps> = ({
   focusDisplay,
   weekNum
 }) => {
+  const showMeaning = Boolean(focusDisplay.kr) && !isPlaceholderWordMeaning(focusDisplay.kr);
+
   return (
     <div className="pt-2.5 border-t border-[#e5dcc9] flex items-center justify-between gap-3">
       <div className="flex items-center gap-2.5 min-w-0">
         <span className="font-bold text-sm text-slate-900 truncate">{focusDisplay.word}</span>
-        {focusDisplay.phonetic && (
+        {showMeaning && focusDisplay.phonetic && (
           <span className="text-xs text-stone-400 shrink-0">{focusDisplay.phonetic}</span>
         )}
-        <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-100/80 text-amber-900 truncate">
-          {focusDisplay.kr}
-        </span>
+        {showMeaning && (
+          <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-100/80 text-amber-900 truncate">
+            {focusDisplay.kr}
+          </span>
+        )}
       </div>
       <button
         type="button"

@@ -590,6 +590,23 @@ async function updateBook(payload) {
   }
 
   const analysis = await getOrExtractVocabAndChunks(full_text, level, id, false, korean_text);
+  // Clear cached worksheets synchronously so stale pre-edit translations are never served before regeneration finishes
+  if (pgPool) {
+    await pgPool.query("UPDATE vocab_chunks SET worksheets_json = '{}'::jsonb WHERE text_hash = $1", [tHash]);
+    if (oldHash && oldHash !== tHash) {
+      await pgPool.query("UPDATE vocab_chunks SET worksheets_json = '{}'::jsonb WHERE text_hash = $1", [oldHash]);
+    }
+  } else {
+    const clearNow = new Date().toISOString();
+    getSqliteDb()
+      .prepare("UPDATE vocab_chunks SET worksheets_json = '{}', last_hit_at = ? WHERE text_hash = ?")
+      .run(clearNow, tHash);
+    if (oldHash && oldHash !== tHash) {
+      getSqliteDb()
+        .prepare("UPDATE vocab_chunks SET worksheets_json = '{}', last_hit_at = ? WHERE text_hash = ?")
+        .run(clearNow, oldHash);
+    }
+  }
   if (migratedIllus && migratedIllus.length > 0) {
     if (pgPool) {
       await pgPool.query(
@@ -1429,15 +1446,21 @@ async function getOrCreateBookWorksheets(bookId, force = false) {
   const cleanId = String(bookId || "").trim();
   if (!cleanId) throw new Error("교재 ID가 필요합니다.");
 
-  const jobKey = `${cleanId}:${force ? "force" : "cached"}`;
-  if (inFlightWorksheetJobs.has(jobKey)) {
-    return inFlightWorksheetJobs.get(jobKey);
+  const existing = inFlightWorksheetJobs.get(cleanId);
+  if (existing) {
+    if (!force || existing.force) {
+      return existing.promise;
+    }
+    await existing.promise.catch(() => {});
   }
 
   const promise = runGetOrCreateBookWorksheets(cleanId, force).finally(() => {
-    inFlightWorksheetJobs.delete(jobKey);
+    const cur = inFlightWorksheetJobs.get(cleanId);
+    if (cur && cur.promise === promise) {
+      inFlightWorksheetJobs.delete(cleanId);
+    }
   });
-  inFlightWorksheetJobs.set(jobKey, promise);
+  inFlightWorksheetJobs.set(cleanId, { promise, force: Boolean(force) });
   return promise;
 }
 

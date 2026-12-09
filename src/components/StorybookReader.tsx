@@ -1007,8 +1007,8 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
       }
       : {
         word: activeWordInfo.word,
-        kr: activeWordInfo.kr,
-        phonetic: activeWordInfo.phonetic,
+        kr: activeWordInfo.hasMeaning ? activeWordInfo.kr : "",
+        phonetic: activeWordInfo.hasMeaning ? activeWordInfo.phonetic : "",
         nextWord: activeWords[safeWordIdx + 1] || ""
       };
 
@@ -1224,8 +1224,8 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
                             onMouseEnter={() =>
                               setHoveredWordInfo({
                                 word: info.word,
-                                kr: info.kr,
-                                phonetic: info.phonetic,
+                                kr: info.hasMeaning ? info.kr : "",
+                                phonetic: info.hasMeaning ? info.phonetic : "",
                                 nextWord: words[wIdx + 1] || ""
                               })
                             }
@@ -1261,17 +1261,19 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
                               }`}
                           >
                             {tok}
-                            <span
-                              className={`pointer-events-none font-sans absolute left-1/2 -translate-x-1/2 bottom-[calc(100%+8px)] whitespace-nowrap bg-slate-900 text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-lg z-30 transition-opacity ${isPinned
-                                ? "opacity-100"
-                                : "opacity-0 group-hover:opacity-100 group-focus:opacity-100"
-                                }`}
-                            >
-                              <span className="text-amber-300 font-bold">{info.kr}</span>
-                              {info.phonetic && (
-                                <span className="text-slate-300 ml-1.5 font-normal">{info.phonetic}</span>
-                              )}
-                            </span>
+                            {info.hasMeaning && (
+                              <span
+                                className={`pointer-events-none font-sans absolute left-1/2 -translate-x-1/2 bottom-[calc(100%+8px)] whitespace-nowrap bg-slate-900 text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-lg z-30 transition-opacity ${isPinned
+                                  ? "opacity-100"
+                                  : "opacity-0 group-hover:opacity-100 group-focus:opacity-100"
+                                  }`}
+                              >
+                                <span className="text-amber-300 font-bold">{info.kr}</span>
+                                {info.phonetic && (
+                                  <span className="text-slate-300 ml-1.5 font-normal">{info.phonetic}</span>
+                                )}
+                              </span>
+                            )}
                           </span>{" "}
                           {weekNum === 2 && wIdx < words.length - 1 && chunkEnds.has(wIdx) && (
                             <span className="font-sans inline-block mx-1 px-1.5 py-0.5 text-xs font-bold rounded bg-stone-100 text-sky-700 border border-stone-200 align-middle">
