@@ -1,0 +1,3154 @@
+{
+  "categories": [
+    {
+      "id": "irregular_verbs",
+      "title_kr": "과거 · 과거분사",
+      "short_kr": "과거·과거분사",
+      "desc_kr": "중등 필수 불규칙 동사 3단 변화 (원형 · 과거 · 과거분사)",
+      "deck_ids": [
+        "iv_aaa_aba",
+        "iv_abb_1",
+        "iv_abb_2",
+        "iv_abc_1",
+        "iv_abc_2"
+      ]
+    },
+    {
+      "id": "pronouns",
+      "title_kr": "인칭대명사 격변화",
+      "short_kr": "대명사 격변화",
+      "desc_kr": "주격 · 소유격 · 목적격 · 소유대명사 · 재귀대명사 5단 표",
+      "deck_ids": [
+        "pron_all"
+      ]
+    },
+    {
+      "id": "comparatives",
+      "title_kr": "비교급 · 최상급",
+      "short_kr": "비교급·최상급",
+      "desc_kr": "규칙 대표 변화와 중등 필수 불규칙 비교급 · 최상급",
+      "deck_ids": [
+        "comp_regular",
+        "comp_irregular"
+      ]
+    },
+    {
+      "id": "calendar_numbers",
+      "title_kr": "달 · 요일 · 숫자",
+      "short_kr": "달·요일·숫자",
+      "desc_kr": "요일, 12달, 기수(기본 숫자), 서수(순서 숫자)",
+      "deck_ids": [
+        "cal_days",
+        "cal_months",
+        "cal_cardinals",
+        "cal_ordinals"
+      ]
+    }
+  ],
+  "decks": [
+    {
+      "id": "iv_aaa_aba",
+      "category_id": "irregular_verbs",
+      "kind": "forms",
+      "title_kr": "불규칙 동사 · A-A-A / A-B-A형",
+      "short_label_kr": "A-A-A / A-B-A형",
+      "columns": [
+        "원형",
+        "과거",
+        "과거분사"
+      ],
+      "prompt_col_index": 0,
+      "items": [
+        {
+          "id": "iv_bet",
+          "prompt": "bet",
+          "meaning_kr": "내기하다",
+          "forms": [
+            "bet",
+            "bet",
+            "bet"
+          ],
+          "cell_tts": [
+            "bet",
+            "bet",
+            "bet"
+          ],
+          "tts_text": "bet, bet, bet"
+        },
+        {
+          "id": "iv_burst",
+          "prompt": "burst",
+          "meaning_kr": "터지다, 폭발하다",
+          "forms": [
+            "burst",
+            "burst",
+            "burst"
+          ],
+          "cell_tts": [
+            "burst",
+            "burst",
+            "burst"
+          ],
+          "tts_text": "burst, burst, burst"
+        },
+        {
+          "id": "iv_cost",
+          "prompt": "cost",
+          "meaning_kr": "비용이 들다",
+          "forms": [
+            "cost",
+            "cost",
+            "cost"
+          ],
+          "cell_tts": [
+            "cost",
+            "cost",
+            "cost"
+          ],
+          "tts_text": "cost, cost, cost"
+        },
+        {
+          "id": "iv_cut",
+          "prompt": "cut",
+          "meaning_kr": "자르다, 베다",
+          "forms": [
+            "cut",
+            "cut",
+            "cut"
+          ],
+          "cell_tts": [
+            "cut",
+            "cut",
+            "cut"
+          ],
+          "tts_text": "cut, cut, cut"
+        },
+        {
+          "id": "iv_hit",
+          "prompt": "hit",
+          "meaning_kr": "치다, 때리다",
+          "forms": [
+            "hit",
+            "hit",
+            "hit"
+          ],
+          "cell_tts": [
+            "hit",
+            "hit",
+            "hit"
+          ],
+          "tts_text": "hit, hit, hit"
+        },
+        {
+          "id": "iv_hurt",
+          "prompt": "hurt",
+          "meaning_kr": "다치게 하다, 아프다",
+          "forms": [
+            "hurt",
+            "hurt",
+            "hurt"
+          ],
+          "cell_tts": [
+            "hurt",
+            "hurt",
+            "hurt"
+          ],
+          "tts_text": "hurt, hurt, hurt"
+        },
+        {
+          "id": "iv_let",
+          "prompt": "let",
+          "meaning_kr": "~하게 두다, 허락하다",
+          "forms": [
+            "let",
+            "let",
+            "let"
+          ],
+          "cell_tts": [
+            "let",
+            "let",
+            "let"
+          ],
+          "tts_text": "let, let, let"
+        },
+        {
+          "id": "iv_put",
+          "prompt": "put",
+          "meaning_kr": "놓다, 두다",
+          "forms": [
+            "put",
+            "put",
+            "put"
+          ],
+          "cell_tts": [
+            "put",
+            "put",
+            "put"
+          ],
+          "tts_text": "put, put, put"
+        },
+        {
+          "id": "iv_quit",
+          "prompt": "quit",
+          "meaning_kr": "그만두다",
+          "forms": [
+            "quit",
+            "quit",
+            "quit"
+          ],
+          "cell_tts": [
+            "quit",
+            "quit",
+            "quit"
+          ],
+          "tts_text": "quit, quit, quit"
+        },
+        {
+          "id": "iv_read",
+          "prompt": "read",
+          "meaning_kr": "읽다",
+          "forms": [
+            "read",
+            "read",
+            "read"
+          ],
+          "cell_tts": [
+            "read",
+            "red",
+            "red"
+          ],
+          "tts_text": "read, red, red"
+        },
+        {
+          "id": "iv_set",
+          "prompt": "set",
+          "meaning_kr": "놓다, 설정하다",
+          "forms": [
+            "set",
+            "set",
+            "set"
+          ],
+          "cell_tts": [
+            "set",
+            "set",
+            "set"
+          ],
+          "tts_text": "set, set, set"
+        },
+        {
+          "id": "iv_shut",
+          "prompt": "shut",
+          "meaning_kr": "닫다",
+          "forms": [
+            "shut",
+            "shut",
+            "shut"
+          ],
+          "cell_tts": [
+            "shut",
+            "shut",
+            "shut"
+          ],
+          "tts_text": "shut, shut, shut"
+        },
+        {
+          "id": "iv_spread",
+          "prompt": "spread",
+          "meaning_kr": "퍼지다, 펴다",
+          "forms": [
+            "spread",
+            "spread",
+            "spread"
+          ],
+          "cell_tts": [
+            "spread",
+            "spread",
+            "spread"
+          ],
+          "tts_text": "spread, spread, spread"
+        },
+        {
+          "id": "iv_become",
+          "prompt": "become",
+          "meaning_kr": "~이 되다",
+          "forms": [
+            "become",
+            "became",
+            "become"
+          ],
+          "cell_tts": [
+            "become",
+            "became",
+            "become"
+          ],
+          "tts_text": "become, became, become"
+        },
+        {
+          "id": "iv_come",
+          "prompt": "come",
+          "meaning_kr": "오다",
+          "forms": [
+            "come",
+            "came",
+            "come"
+          ],
+          "cell_tts": [
+            "come",
+            "came",
+            "come"
+          ],
+          "tts_text": "come, came, come"
+        },
+        {
+          "id": "iv_run",
+          "prompt": "run",
+          "meaning_kr": "달리다, 운영하다",
+          "forms": [
+            "run",
+            "ran",
+            "run"
+          ],
+          "cell_tts": [
+            "run",
+            "ran",
+            "run"
+          ],
+          "tts_text": "run, ran, run"
+        }
+      ]
+    },
+    {
+      "id": "iv_abb_1",
+      "category_id": "irregular_verbs",
+      "kind": "forms",
+      "title_kr": "불규칙 동사 · A-B-B형 ①",
+      "short_label_kr": "A-B-B형 ①",
+      "columns": [
+        "원형",
+        "과거",
+        "과거분사"
+      ],
+      "prompt_col_index": 0,
+      "items": [
+        {
+          "id": "iv_bring",
+          "prompt": "bring",
+          "meaning_kr": "가져오다",
+          "forms": [
+            "bring",
+            "brought",
+            "brought"
+          ],
+          "cell_tts": [
+            "bring",
+            "brought",
+            "brought"
+          ],
+          "tts_text": "bring, brought, brought"
+        },
+        {
+          "id": "iv_build",
+          "prompt": "build",
+          "meaning_kr": "짓다, 세우다",
+          "forms": [
+            "build",
+            "built",
+            "built"
+          ],
+          "cell_tts": [
+            "build",
+            "built",
+            "built"
+          ],
+          "tts_text": "build, built, built"
+        },
+        {
+          "id": "iv_buy",
+          "prompt": "buy",
+          "meaning_kr": "사다",
+          "forms": [
+            "buy",
+            "bought",
+            "bought"
+          ],
+          "cell_tts": [
+            "buy",
+            "bought",
+            "bought"
+          ],
+          "tts_text": "buy, bought, bought"
+        },
+        {
+          "id": "iv_catch",
+          "prompt": "catch",
+          "meaning_kr": "잡다",
+          "forms": [
+            "catch",
+            "caught",
+            "caught"
+          ],
+          "cell_tts": [
+            "catch",
+            "caught",
+            "caught"
+          ],
+          "tts_text": "catch, caught, caught"
+        },
+        {
+          "id": "iv_dig",
+          "prompt": "dig",
+          "meaning_kr": "파다",
+          "forms": [
+            "dig",
+            "dug",
+            "dug"
+          ],
+          "cell_tts": [
+            "dig",
+            "dug",
+            "dug"
+          ],
+          "tts_text": "dig, dug, dug"
+        },
+        {
+          "id": "iv_feed",
+          "prompt": "feed",
+          "meaning_kr": "먹이를 주다",
+          "forms": [
+            "feed",
+            "fed",
+            "fed"
+          ],
+          "cell_tts": [
+            "feed",
+            "fed",
+            "fed"
+          ],
+          "tts_text": "feed, fed, fed"
+        },
+        {
+          "id": "iv_feel",
+          "prompt": "feel",
+          "meaning_kr": "느끼다",
+          "forms": [
+            "feel",
+            "felt",
+            "felt"
+          ],
+          "cell_tts": [
+            "feel",
+            "felt",
+            "felt"
+          ],
+          "tts_text": "feel, felt, felt"
+        },
+        {
+          "id": "iv_fight",
+          "prompt": "fight",
+          "meaning_kr": "싸우다",
+          "forms": [
+            "fight",
+            "fought",
+            "fought"
+          ],
+          "cell_tts": [
+            "fight",
+            "fought",
+            "fought"
+          ],
+          "tts_text": "fight, fought, fought"
+        },
+        {
+          "id": "iv_find",
+          "prompt": "find",
+          "meaning_kr": "찾다, 발견하다",
+          "forms": [
+            "find",
+            "found",
+            "found"
+          ],
+          "cell_tts": [
+            "find",
+            "found",
+            "found"
+          ],
+          "tts_text": "find, found, found"
+        },
+        {
+          "id": "iv_get",
+          "prompt": "get",
+          "meaning_kr": "얻다, 받다",
+          "forms": [
+            "get",
+            "got",
+            "got (gotten)"
+          ],
+          "cell_tts": [
+            "get",
+            "got",
+            "got"
+          ],
+          "tts_text": "get, got, got"
+        },
+        {
+          "id": "iv_hang",
+          "prompt": "hang",
+          "meaning_kr": "걸다, 매달다",
+          "forms": [
+            "hang",
+            "hung",
+            "hung"
+          ],
+          "cell_tts": [
+            "hang",
+            "hung",
+            "hung"
+          ],
+          "tts_text": "hang, hung, hung"
+        },
+        {
+          "id": "iv_have",
+          "prompt": "have",
+          "meaning_kr": "가지다, 먹다",
+          "forms": [
+            "have",
+            "had",
+            "had"
+          ],
+          "cell_tts": [
+            "have",
+            "had",
+            "had"
+          ],
+          "tts_text": "have, had, had"
+        },
+        {
+          "id": "iv_hear",
+          "prompt": "hear",
+          "meaning_kr": "듣다",
+          "forms": [
+            "hear",
+            "heard",
+            "heard"
+          ],
+          "cell_tts": [
+            "hear",
+            "heard",
+            "heard"
+          ],
+          "tts_text": "hear, heard, heard"
+        },
+        {
+          "id": "iv_hold",
+          "prompt": "hold",
+          "meaning_kr": "잡다, 개최하다",
+          "forms": [
+            "hold",
+            "held",
+            "held"
+          ],
+          "cell_tts": [
+            "hold",
+            "held",
+            "held"
+          ],
+          "tts_text": "hold, held, held"
+        },
+        {
+          "id": "iv_keep",
+          "prompt": "keep",
+          "meaning_kr": "유지하다, 지키다",
+          "forms": [
+            "keep",
+            "kept",
+            "kept"
+          ],
+          "cell_tts": [
+            "keep",
+            "kept",
+            "kept"
+          ],
+          "tts_text": "keep, kept, kept"
+        },
+        {
+          "id": "iv_lay",
+          "prompt": "lay",
+          "meaning_kr": "놓다, (알을) 낳다",
+          "forms": [
+            "lay",
+            "laid",
+            "laid"
+          ],
+          "cell_tts": [
+            "lay",
+            "laid",
+            "laid"
+          ],
+          "tts_text": "lay, laid, laid"
+        },
+        {
+          "id": "iv_lead",
+          "prompt": "lead",
+          "meaning_kr": "이끌다, 인도하다",
+          "forms": [
+            "lead",
+            "led",
+            "led"
+          ],
+          "cell_tts": [
+            "lead",
+            "led",
+            "led"
+          ],
+          "tts_text": "lead, led, led"
+        },
+        {
+          "id": "iv_leave",
+          "prompt": "leave",
+          "meaning_kr": "떠나다, 남기다",
+          "forms": [
+            "leave",
+            "left",
+            "left"
+          ],
+          "cell_tts": [
+            "leave",
+            "left",
+            "left"
+          ],
+          "tts_text": "leave, left, left"
+        },
+        {
+          "id": "iv_lend",
+          "prompt": "lend",
+          "meaning_kr": "빌려주다",
+          "forms": [
+            "lend",
+            "lent",
+            "lent"
+          ],
+          "cell_tts": [
+            "lend",
+            "lent",
+            "lent"
+          ],
+          "tts_text": "lend, lent, lent"
+        },
+        {
+          "id": "iv_light",
+          "prompt": "light",
+          "meaning_kr": "불을 붙이다, 비추다",
+          "forms": [
+            "light",
+            "lit",
+            "lit"
+          ],
+          "cell_tts": [
+            "light",
+            "lit",
+            "lit"
+          ],
+          "tts_text": "light, lit, lit"
+        },
+        {
+          "id": "iv_lose",
+          "prompt": "lose",
+          "meaning_kr": "잃다, 지다",
+          "forms": [
+            "lose",
+            "lost",
+            "lost"
+          ],
+          "cell_tts": [
+            "lose",
+            "lost",
+            "lost"
+          ],
+          "tts_text": "lose, lost, lost"
+        },
+        {
+          "id": "iv_make",
+          "prompt": "make",
+          "meaning_kr": "만들다",
+          "forms": [
+            "make",
+            "made",
+            "made"
+          ],
+          "cell_tts": [
+            "make",
+            "made",
+            "made"
+          ],
+          "tts_text": "make, made, made"
+        },
+        {
+          "id": "iv_mean",
+          "prompt": "mean",
+          "meaning_kr": "의미하다",
+          "forms": [
+            "mean",
+            "meant",
+            "meant"
+          ],
+          "cell_tts": [
+            "mean",
+            "meant",
+            "meant"
+          ],
+          "tts_text": "mean, meant, meant"
+        },
+        {
+          "id": "iv_meet",
+          "prompt": "meet",
+          "meaning_kr": "만나다",
+          "forms": [
+            "meet",
+            "met",
+            "met"
+          ],
+          "cell_tts": [
+            "meet",
+            "met",
+            "met"
+          ],
+          "tts_text": "meet, met, met"
+        }
+      ]
+    },
+    {
+      "id": "iv_abb_2",
+      "category_id": "irregular_verbs",
+      "kind": "forms",
+      "title_kr": "불규칙 동사 · A-B-B형 ②",
+      "short_label_kr": "A-B-B형 ②",
+      "columns": [
+        "원형",
+        "과거",
+        "과거분사"
+      ],
+      "prompt_col_index": 0,
+      "items": [
+        {
+          "id": "iv_burn",
+          "prompt": "burn",
+          "meaning_kr": "타다, 태우다",
+          "forms": [
+            "burn",
+            "burnt",
+            "burnt"
+          ],
+          "cell_tts": [
+            "burn",
+            "burnt",
+            "burnt"
+          ],
+          "tts_text": "burn, burnt, burnt"
+        },
+        {
+          "id": "iv_pay",
+          "prompt": "pay",
+          "meaning_kr": "지불하다",
+          "forms": [
+            "pay",
+            "paid",
+            "paid"
+          ],
+          "cell_tts": [
+            "pay",
+            "paid",
+            "paid"
+          ],
+          "tts_text": "pay, paid, paid"
+        },
+        {
+          "id": "iv_say",
+          "prompt": "say",
+          "meaning_kr": "말하다",
+          "forms": [
+            "say",
+            "said",
+            "said"
+          ],
+          "cell_tts": [
+            "say",
+            "said",
+            "said"
+          ],
+          "tts_text": "say, said, said"
+        },
+        {
+          "id": "iv_sell",
+          "prompt": "sell",
+          "meaning_kr": "팔다",
+          "forms": [
+            "sell",
+            "sold",
+            "sold"
+          ],
+          "cell_tts": [
+            "sell",
+            "sold",
+            "sold"
+          ],
+          "tts_text": "sell, sold, sold"
+        },
+        {
+          "id": "iv_send",
+          "prompt": "send",
+          "meaning_kr": "보내다",
+          "forms": [
+            "send",
+            "sent",
+            "sent"
+          ],
+          "cell_tts": [
+            "send",
+            "sent",
+            "sent"
+          ],
+          "tts_text": "send, sent, sent"
+        },
+        {
+          "id": "iv_shine",
+          "prompt": "shine",
+          "meaning_kr": "빛나다",
+          "forms": [
+            "shine",
+            "shone",
+            "shone"
+          ],
+          "cell_tts": [
+            "shine",
+            "shone",
+            "shone"
+          ],
+          "tts_text": "shine, shone, shone"
+        },
+        {
+          "id": "iv_shoot",
+          "prompt": "shoot",
+          "meaning_kr": "쏘다",
+          "forms": [
+            "shoot",
+            "shot",
+            "shot"
+          ],
+          "cell_tts": [
+            "shoot",
+            "shot",
+            "shot"
+          ],
+          "tts_text": "shoot, shot, shot"
+        },
+        {
+          "id": "iv_sit",
+          "prompt": "sit",
+          "meaning_kr": "앉다",
+          "forms": [
+            "sit",
+            "sat",
+            "sat"
+          ],
+          "cell_tts": [
+            "sit",
+            "sat",
+            "sat"
+          ],
+          "tts_text": "sit, sat, sat"
+        },
+        {
+          "id": "iv_sleep",
+          "prompt": "sleep",
+          "meaning_kr": "자다",
+          "forms": [
+            "sleep",
+            "slept",
+            "slept"
+          ],
+          "cell_tts": [
+            "sleep",
+            "slept",
+            "slept"
+          ],
+          "tts_text": "sleep, slept, slept"
+        },
+        {
+          "id": "iv_slide",
+          "prompt": "slide",
+          "meaning_kr": "미끄러지다",
+          "forms": [
+            "slide",
+            "slid",
+            "slid"
+          ],
+          "cell_tts": [
+            "slide",
+            "slid",
+            "slid"
+          ],
+          "tts_text": "slide, slid, slid"
+        },
+        {
+          "id": "iv_spend",
+          "prompt": "spend",
+          "meaning_kr": "쓰다, (시간을) 보내다",
+          "forms": [
+            "spend",
+            "spent",
+            "spent"
+          ],
+          "cell_tts": [
+            "spend",
+            "spent",
+            "spent"
+          ],
+          "tts_text": "spend, spent, spent"
+        },
+        {
+          "id": "iv_stand",
+          "prompt": "stand",
+          "meaning_kr": "서다, 참다",
+          "forms": [
+            "stand",
+            "stood",
+            "stood"
+          ],
+          "cell_tts": [
+            "stand",
+            "stood",
+            "stood"
+          ],
+          "tts_text": "stand, stood, stood"
+        },
+        {
+          "id": "iv_stick",
+          "prompt": "stick",
+          "meaning_kr": "붙이다, 찌르다",
+          "forms": [
+            "stick",
+            "stuck",
+            "stuck"
+          ],
+          "cell_tts": [
+            "stick",
+            "stuck",
+            "stuck"
+          ],
+          "tts_text": "stick, stuck, stuck"
+        },
+        {
+          "id": "iv_strike",
+          "prompt": "strike",
+          "meaning_kr": "치다, 부딪치다",
+          "forms": [
+            "strike",
+            "struck",
+            "struck"
+          ],
+          "cell_tts": [
+            "strike",
+            "struck",
+            "struck"
+          ],
+          "tts_text": "strike, struck, struck"
+        },
+        {
+          "id": "iv_sweep",
+          "prompt": "sweep",
+          "meaning_kr": "(빗자루로) 쓸다",
+          "forms": [
+            "sweep",
+            "swept",
+            "swept"
+          ],
+          "cell_tts": [
+            "sweep",
+            "swept",
+            "swept"
+          ],
+          "tts_text": "sweep, swept, swept"
+        },
+        {
+          "id": "iv_swing",
+          "prompt": "swing",
+          "meaning_kr": "흔들다, 휘두르다",
+          "forms": [
+            "swing",
+            "swung",
+            "swung"
+          ],
+          "cell_tts": [
+            "swing",
+            "swung",
+            "swung"
+          ],
+          "tts_text": "swing, swung, swung"
+        },
+        {
+          "id": "iv_teach",
+          "prompt": "teach",
+          "meaning_kr": "가르치다",
+          "forms": [
+            "teach",
+            "taught",
+            "taught"
+          ],
+          "cell_tts": [
+            "teach",
+            "taught",
+            "taught"
+          ],
+          "tts_text": "teach, taught, taught"
+        },
+        {
+          "id": "iv_tell",
+          "prompt": "tell",
+          "meaning_kr": "말하다, 알려주다",
+          "forms": [
+            "tell",
+            "told",
+            "told"
+          ],
+          "cell_tts": [
+            "tell",
+            "told",
+            "told"
+          ],
+          "tts_text": "tell, told, told"
+        },
+        {
+          "id": "iv_think",
+          "prompt": "think",
+          "meaning_kr": "생각하다",
+          "forms": [
+            "think",
+            "thought",
+            "thought"
+          ],
+          "cell_tts": [
+            "think",
+            "thought",
+            "thought"
+          ],
+          "tts_text": "think, thought, thought"
+        },
+        {
+          "id": "iv_understand",
+          "prompt": "understand",
+          "meaning_kr": "이해하다",
+          "forms": [
+            "understand",
+            "understood",
+            "understood"
+          ],
+          "cell_tts": [
+            "understand",
+            "understood",
+            "understood"
+          ],
+          "tts_text": "understand, understood, understood"
+        },
+        {
+          "id": "iv_win",
+          "prompt": "win",
+          "meaning_kr": "이기다, 우승하다",
+          "forms": [
+            "win",
+            "won",
+            "won"
+          ],
+          "cell_tts": [
+            "win",
+            "won",
+            "won"
+          ],
+          "tts_text": "win, won, won"
+        }
+      ]
+    },
+    {
+      "id": "iv_abc_1",
+      "category_id": "irregular_verbs",
+      "kind": "forms",
+      "title_kr": "불규칙 동사 · A-B-C형 ①",
+      "short_label_kr": "A-B-C형 ①",
+      "columns": [
+        "원형",
+        "과거",
+        "과거분사"
+      ],
+      "prompt_col_index": 0,
+      "items": [
+        {
+          "id": "iv_be",
+          "prompt": "be",
+          "meaning_kr": "~이다, 있다",
+          "forms": [
+            "be",
+            "was (were)",
+            "been"
+          ],
+          "cell_tts": [
+            "be",
+            "was, were",
+            "been"
+          ],
+          "tts_text": "be, was, were, been"
+        },
+        {
+          "id": "iv_bear",
+          "prompt": "bear",
+          "meaning_kr": "견디다, 낳다",
+          "forms": [
+            "bear",
+            "bore",
+            "born"
+          ],
+          "cell_tts": [
+            "bear",
+            "bore",
+            "born"
+          ],
+          "tts_text": "bear, bore, born"
+        },
+        {
+          "id": "iv_beat",
+          "prompt": "beat",
+          "meaning_kr": "이기다, 두드리다",
+          "forms": [
+            "beat",
+            "beat",
+            "beaten"
+          ],
+          "cell_tts": [
+            "beat",
+            "beat",
+            "beaten"
+          ],
+          "tts_text": "beat, beat, beaten"
+        },
+        {
+          "id": "iv_begin",
+          "prompt": "begin",
+          "meaning_kr": "시작하다",
+          "forms": [
+            "begin",
+            "began",
+            "begun"
+          ],
+          "cell_tts": [
+            "begin",
+            "began",
+            "begun"
+          ],
+          "tts_text": "begin, began, begun"
+        },
+        {
+          "id": "iv_bite",
+          "prompt": "bite",
+          "meaning_kr": "물다",
+          "forms": [
+            "bite",
+            "bit",
+            "bitten"
+          ],
+          "cell_tts": [
+            "bite",
+            "bit",
+            "bitten"
+          ],
+          "tts_text": "bite, bit, bitten"
+        },
+        {
+          "id": "iv_blow",
+          "prompt": "blow",
+          "meaning_kr": "불다",
+          "forms": [
+            "blow",
+            "blew",
+            "blown"
+          ],
+          "cell_tts": [
+            "blow",
+            "blew",
+            "blown"
+          ],
+          "tts_text": "blow, blew, blown"
+        },
+        {
+          "id": "iv_break",
+          "prompt": "break",
+          "meaning_kr": "깨다, 부수다",
+          "forms": [
+            "break",
+            "broke",
+            "broken"
+          ],
+          "cell_tts": [
+            "break",
+            "broke",
+            "broken"
+          ],
+          "tts_text": "break, broke, broken"
+        },
+        {
+          "id": "iv_choose",
+          "prompt": "choose",
+          "meaning_kr": "고르다, 선택하다",
+          "forms": [
+            "choose",
+            "chose",
+            "chosen"
+          ],
+          "cell_tts": [
+            "choose",
+            "chose",
+            "chosen"
+          ],
+          "tts_text": "choose, chose, chosen"
+        },
+        {
+          "id": "iv_do",
+          "prompt": "do",
+          "meaning_kr": "하다",
+          "forms": [
+            "do",
+            "did",
+            "done"
+          ],
+          "cell_tts": [
+            "do",
+            "did",
+            "done"
+          ],
+          "tts_text": "do, did, done"
+        },
+        {
+          "id": "iv_draw",
+          "prompt": "draw",
+          "meaning_kr": "그리다, 끌다",
+          "forms": [
+            "draw",
+            "drew",
+            "drawn"
+          ],
+          "cell_tts": [
+            "draw",
+            "drew",
+            "drawn"
+          ],
+          "tts_text": "draw, drew, drawn"
+        },
+        {
+          "id": "iv_drink",
+          "prompt": "drink",
+          "meaning_kr": "마시다",
+          "forms": [
+            "drink",
+            "drank",
+            "drunk"
+          ],
+          "cell_tts": [
+            "drink",
+            "drank",
+            "drunk"
+          ],
+          "tts_text": "drink, drank, drunk"
+        },
+        {
+          "id": "iv_drive",
+          "prompt": "drive",
+          "meaning_kr": "운전하다",
+          "forms": [
+            "drive",
+            "drove",
+            "driven"
+          ],
+          "cell_tts": [
+            "drive",
+            "drove",
+            "driven"
+          ],
+          "tts_text": "drive, drove, driven"
+        },
+        {
+          "id": "iv_eat",
+          "prompt": "eat",
+          "meaning_kr": "먹다",
+          "forms": [
+            "eat",
+            "ate",
+            "eaten"
+          ],
+          "cell_tts": [
+            "eat",
+            "ate",
+            "eaten"
+          ],
+          "tts_text": "eat, ate, eaten"
+        },
+        {
+          "id": "iv_fall",
+          "prompt": "fall",
+          "meaning_kr": "떨어지다, 넘어지다",
+          "forms": [
+            "fall",
+            "fell",
+            "fallen"
+          ],
+          "cell_tts": [
+            "fall",
+            "fell",
+            "fallen"
+          ],
+          "tts_text": "fall, fell, fallen"
+        },
+        {
+          "id": "iv_fly",
+          "prompt": "fly",
+          "meaning_kr": "날다, 날리다",
+          "forms": [
+            "fly",
+            "flew",
+            "flown"
+          ],
+          "cell_tts": [
+            "fly",
+            "flew",
+            "flown"
+          ],
+          "tts_text": "fly, flew, flown"
+        },
+        {
+          "id": "iv_forget",
+          "prompt": "forget",
+          "meaning_kr": "잊다",
+          "forms": [
+            "forget",
+            "forgot",
+            "forgotten"
+          ],
+          "cell_tts": [
+            "forget",
+            "forgot",
+            "forgotten"
+          ],
+          "tts_text": "forget, forgot, forgotten"
+        },
+        {
+          "id": "iv_forgive",
+          "prompt": "forgive",
+          "meaning_kr": "용서하다",
+          "forms": [
+            "forgive",
+            "forgave",
+            "forgiven"
+          ],
+          "cell_tts": [
+            "forgive",
+            "forgave",
+            "forgiven"
+          ],
+          "tts_text": "forgive, forgave, forgiven"
+        },
+        {
+          "id": "iv_freeze",
+          "prompt": "freeze",
+          "meaning_kr": "얼다, 얼리다",
+          "forms": [
+            "freeze",
+            "froze",
+            "frozen"
+          ],
+          "cell_tts": [
+            "freeze",
+            "froze",
+            "frozen"
+          ],
+          "tts_text": "freeze, froze, frozen"
+        },
+        {
+          "id": "iv_give",
+          "prompt": "give",
+          "meaning_kr": "주다",
+          "forms": [
+            "give",
+            "gave",
+            "given"
+          ],
+          "cell_tts": [
+            "give",
+            "gave",
+            "given"
+          ],
+          "tts_text": "give, gave, given"
+        },
+        {
+          "id": "iv_go",
+          "prompt": "go",
+          "meaning_kr": "가다",
+          "forms": [
+            "go",
+            "went",
+            "gone"
+          ],
+          "cell_tts": [
+            "go",
+            "went",
+            "gone"
+          ],
+          "tts_text": "go, went, gone"
+        },
+        {
+          "id": "iv_grow",
+          "prompt": "grow",
+          "meaning_kr": "자라다, 기르다",
+          "forms": [
+            "grow",
+            "grew",
+            "grown"
+          ],
+          "cell_tts": [
+            "grow",
+            "grew",
+            "grown"
+          ],
+          "tts_text": "grow, grew, grown"
+        },
+        {
+          "id": "iv_hide",
+          "prompt": "hide",
+          "meaning_kr": "숨기다, 숨다",
+          "forms": [
+            "hide",
+            "hid",
+            "hidden"
+          ],
+          "cell_tts": [
+            "hide",
+            "hid",
+            "hidden"
+          ],
+          "tts_text": "hide, hid, hidden"
+        }
+      ]
+    },
+    {
+      "id": "iv_abc_2",
+      "category_id": "irregular_verbs",
+      "kind": "forms",
+      "title_kr": "불규칙 동사 · A-B-C형 ②",
+      "short_label_kr": "A-B-C형 ②",
+      "columns": [
+        "원형",
+        "과거",
+        "과거분사"
+      ],
+      "prompt_col_index": 0,
+      "items": [
+        {
+          "id": "iv_know",
+          "prompt": "know",
+          "meaning_kr": "알다",
+          "forms": [
+            "know",
+            "knew",
+            "known"
+          ],
+          "cell_tts": [
+            "know",
+            "knew",
+            "known"
+          ],
+          "tts_text": "know, knew, known"
+        },
+        {
+          "id": "iv_lie",
+          "prompt": "lie",
+          "meaning_kr": "눕다, 놓여 있다",
+          "forms": [
+            "lie",
+            "lay",
+            "lain"
+          ],
+          "cell_tts": [
+            "lie",
+            "lay",
+            "lain"
+          ],
+          "tts_text": "lie, lay, lain"
+        },
+        {
+          "id": "iv_mistake",
+          "prompt": "mistake",
+          "meaning_kr": "실수하다, 오해하다",
+          "forms": [
+            "mistake",
+            "mistook",
+            "mistaken"
+          ],
+          "cell_tts": [
+            "mistake",
+            "mistook",
+            "mistaken"
+          ],
+          "tts_text": "mistake, mistook, mistaken"
+        },
+        {
+          "id": "iv_ride",
+          "prompt": "ride",
+          "meaning_kr": "타다",
+          "forms": [
+            "ride",
+            "rode",
+            "ridden"
+          ],
+          "cell_tts": [
+            "ride",
+            "rode",
+            "ridden"
+          ],
+          "tts_text": "ride, rode, ridden"
+        },
+        {
+          "id": "iv_ring",
+          "prompt": "ring",
+          "meaning_kr": "(벨·종이) 울리다",
+          "forms": [
+            "ring",
+            "rang",
+            "rung"
+          ],
+          "cell_tts": [
+            "ring",
+            "rang",
+            "rung"
+          ],
+          "tts_text": "ring, rang, rung"
+        },
+        {
+          "id": "iv_rise",
+          "prompt": "rise",
+          "meaning_kr": "오르다, 떠오르다",
+          "forms": [
+            "rise",
+            "rose",
+            "risen"
+          ],
+          "cell_tts": [
+            "rise",
+            "rose",
+            "risen"
+          ],
+          "tts_text": "rise, rose, risen"
+        },
+        {
+          "id": "iv_see",
+          "prompt": "see",
+          "meaning_kr": "보다",
+          "forms": [
+            "see",
+            "saw",
+            "seen"
+          ],
+          "cell_tts": [
+            "see",
+            "saw",
+            "seen"
+          ],
+          "tts_text": "see, saw, seen"
+        },
+        {
+          "id": "iv_shake",
+          "prompt": "shake",
+          "meaning_kr": "흔들다",
+          "forms": [
+            "shake",
+            "shook",
+            "shaken"
+          ],
+          "cell_tts": [
+            "shake",
+            "shook",
+            "shaken"
+          ],
+          "tts_text": "shake, shook, shaken"
+        },
+        {
+          "id": "iv_show",
+          "prompt": "show",
+          "meaning_kr": "보여주다",
+          "forms": [
+            "show",
+            "showed",
+            "shown"
+          ],
+          "cell_tts": [
+            "show",
+            "showed",
+            "shown"
+          ],
+          "tts_text": "show, showed, shown"
+        },
+        {
+          "id": "iv_sing",
+          "prompt": "sing",
+          "meaning_kr": "노래하다",
+          "forms": [
+            "sing",
+            "sang",
+            "sung"
+          ],
+          "cell_tts": [
+            "sing",
+            "sang",
+            "sung"
+          ],
+          "tts_text": "sing, sang, sung"
+        },
+        {
+          "id": "iv_sink",
+          "prompt": "sink",
+          "meaning_kr": "가라앉다",
+          "forms": [
+            "sink",
+            "sank",
+            "sunk"
+          ],
+          "cell_tts": [
+            "sink",
+            "sank",
+            "sunk"
+          ],
+          "tts_text": "sink, sank, sunk"
+        },
+        {
+          "id": "iv_speak",
+          "prompt": "speak",
+          "meaning_kr": "말하다",
+          "forms": [
+            "speak",
+            "spoke",
+            "spoken"
+          ],
+          "cell_tts": [
+            "speak",
+            "spoke",
+            "spoken"
+          ],
+          "tts_text": "speak, spoke, spoken"
+        },
+        {
+          "id": "iv_steal",
+          "prompt": "steal",
+          "meaning_kr": "훔치다",
+          "forms": [
+            "steal",
+            "stole",
+            "stolen"
+          ],
+          "cell_tts": [
+            "steal",
+            "stole",
+            "stolen"
+          ],
+          "tts_text": "steal, stole, stolen"
+        },
+        {
+          "id": "iv_swim",
+          "prompt": "swim",
+          "meaning_kr": "수영하다",
+          "forms": [
+            "swim",
+            "swam",
+            "swum"
+          ],
+          "cell_tts": [
+            "swim",
+            "swam",
+            "swum"
+          ],
+          "tts_text": "swim, swam, swum"
+        },
+        {
+          "id": "iv_take",
+          "prompt": "take",
+          "meaning_kr": "가져가다, 타다, 찍다",
+          "forms": [
+            "take",
+            "took",
+            "taken"
+          ],
+          "cell_tts": [
+            "take",
+            "took",
+            "taken"
+          ],
+          "tts_text": "take, took, taken"
+        },
+        {
+          "id": "iv_tear",
+          "prompt": "tear",
+          "meaning_kr": "찢다",
+          "forms": [
+            "tear",
+            "tore",
+            "torn"
+          ],
+          "cell_tts": [
+            "tear",
+            "tore",
+            "torn"
+          ],
+          "tts_text": "tear, tore, torn"
+        },
+        {
+          "id": "iv_throw",
+          "prompt": "throw",
+          "meaning_kr": "던지다",
+          "forms": [
+            "throw",
+            "threw",
+            "thrown"
+          ],
+          "cell_tts": [
+            "throw",
+            "threw",
+            "thrown"
+          ],
+          "tts_text": "throw, threw, thrown"
+        },
+        {
+          "id": "iv_wake",
+          "prompt": "wake",
+          "meaning_kr": "깨다, 깨우다",
+          "forms": [
+            "wake",
+            "woke",
+            "woken"
+          ],
+          "cell_tts": [
+            "wake",
+            "woke",
+            "woken"
+          ],
+          "tts_text": "wake, woke, woken"
+        },
+        {
+          "id": "iv_wear",
+          "prompt": "wear",
+          "meaning_kr": "입다, 쓰다",
+          "forms": [
+            "wear",
+            "wore",
+            "worn"
+          ],
+          "cell_tts": [
+            "wear",
+            "wore",
+            "worn"
+          ],
+          "tts_text": "wear, wore, worn"
+        },
+        {
+          "id": "iv_write",
+          "prompt": "write",
+          "meaning_kr": "쓰다",
+          "forms": [
+            "write",
+            "wrote",
+            "written"
+          ],
+          "cell_tts": [
+            "write",
+            "wrote",
+            "written"
+          ],
+          "tts_text": "write, wrote, written"
+        }
+      ]
+    },
+    {
+      "id": "pron_all",
+      "category_id": "pronouns",
+      "kind": "forms",
+      "title_kr": "인칭대명사 5단 격변화표",
+      "short_label_kr": "인칭대명사 전체 (8종)",
+      "columns": [
+        "주격 (~은/는)",
+        "소유격 (~의)",
+        "목적격 (~을/를)",
+        "소유대명사 (~의 것)",
+        "재귀대명사 (~자신)"
+      ],
+      "prompt_col_index": 0,
+      "items": [
+        {
+          "id": "pron_i",
+          "prompt": "I",
+          "meaning_kr": "1인칭 단수 · 나",
+          "forms": [
+            "I",
+            "my",
+            "me",
+            "mine",
+            "myself"
+          ],
+          "cell_tts": [
+            "I",
+            "my",
+            "me",
+            "mine",
+            "myself"
+          ],
+          "tts_text": "I, my, me, mine, myself"
+        },
+        {
+          "id": "pron_you_sg",
+          "prompt": "you (단수)",
+          "meaning_kr": "2인칭 단수 · 너",
+          "forms": [
+            "you",
+            "your",
+            "you",
+            "yours",
+            "yourself"
+          ],
+          "cell_tts": [
+            "you",
+            "your",
+            "you",
+            "yours",
+            "yourself"
+          ],
+          "tts_text": "you, your, you, yours, yourself"
+        },
+        {
+          "id": "pron_he",
+          "prompt": "he",
+          "meaning_kr": "3인칭 단수 · 그",
+          "forms": [
+            "he",
+            "his",
+            "him",
+            "his",
+            "himself"
+          ],
+          "cell_tts": [
+            "he",
+            "his",
+            "him",
+            "his",
+            "himself"
+          ],
+          "tts_text": "he, his, him, his, himself"
+        },
+        {
+          "id": "pron_she",
+          "prompt": "she",
+          "meaning_kr": "3인칭 단수 · 그녀",
+          "forms": [
+            "she",
+            "her",
+            "her",
+            "hers",
+            "herself"
+          ],
+          "cell_tts": [
+            "she",
+            "her",
+            "her",
+            "hers",
+            "herself"
+          ],
+          "tts_text": "she, her, her, hers, herself"
+        },
+        {
+          "id": "pron_it",
+          "prompt": "it",
+          "meaning_kr": "3인칭 단수 · 그것",
+          "forms": [
+            "it",
+            "its",
+            "it",
+            "-",
+            "itself"
+          ],
+          "cell_tts": [
+            "it",
+            "its",
+            "it",
+            "",
+            "itself"
+          ],
+          "tts_text": "it, its, it, itself"
+        },
+        {
+          "id": "pron_we",
+          "prompt": "we",
+          "meaning_kr": "1인칭 복수 · 우리",
+          "forms": [
+            "we",
+            "our",
+            "us",
+            "ours",
+            "ourselves"
+          ],
+          "cell_tts": [
+            "we",
+            "our",
+            "us",
+            "ours",
+            "ourselves"
+          ],
+          "tts_text": "we, our, us, ours, ourselves"
+        },
+        {
+          "id": "pron_you_pl",
+          "prompt": "you (복수)",
+          "meaning_kr": "2인칭 복수 · 너희들",
+          "forms": [
+            "you",
+            "your",
+            "you",
+            "yours",
+            "yourselves"
+          ],
+          "cell_tts": [
+            "you",
+            "your",
+            "you",
+            "yours",
+            "yourselves"
+          ],
+          "tts_text": "you, your, you, yours, yourselves"
+        },
+        {
+          "id": "pron_they",
+          "prompt": "they",
+          "meaning_kr": "3인칭 복수 · 그들, 그것들",
+          "forms": [
+            "they",
+            "their",
+            "them",
+            "theirs",
+            "themselves"
+          ],
+          "cell_tts": [
+            "they",
+            "their",
+            "them",
+            "theirs",
+            "themselves"
+          ],
+          "tts_text": "they, their, them, theirs, themselves"
+        }
+      ]
+    },
+    {
+      "id": "comp_regular",
+      "category_id": "comparatives",
+      "kind": "forms",
+      "title_kr": "비교급 · 최상급 (규칙 변화 핵심)",
+      "short_label_kr": "규칙 변화 핵심",
+      "columns": [
+        "원급",
+        "비교급",
+        "최상급"
+      ],
+      "prompt_col_index": 0,
+      "items": [
+        {
+          "id": "cr_tall",
+          "prompt": "tall",
+          "meaning_kr": "키가 큰",
+          "forms": [
+            "tall",
+            "taller",
+            "tallest"
+          ],
+          "cell_tts": [
+            "tall",
+            "taller",
+            "tallest"
+          ],
+          "tts_text": "tall, taller, tallest"
+        },
+        {
+          "id": "cr_small",
+          "prompt": "small",
+          "meaning_kr": "작은",
+          "forms": [
+            "small",
+            "smaller",
+            "smallest"
+          ],
+          "cell_tts": [
+            "small",
+            "smaller",
+            "smallest"
+          ],
+          "tts_text": "small, smaller, smallest"
+        },
+        {
+          "id": "cr_fast",
+          "prompt": "fast",
+          "meaning_kr": "빠른",
+          "forms": [
+            "fast",
+            "faster",
+            "fastest"
+          ],
+          "cell_tts": [
+            "fast",
+            "faster",
+            "fastest"
+          ],
+          "tts_text": "fast, faster, fastest"
+        },
+        {
+          "id": "cr_long",
+          "prompt": "long",
+          "meaning_kr": "긴",
+          "forms": [
+            "long",
+            "longer",
+            "longest"
+          ],
+          "cell_tts": [
+            "long",
+            "longer",
+            "longest"
+          ],
+          "tts_text": "long, longer, longest"
+        },
+        {
+          "id": "cr_strong",
+          "prompt": "strong",
+          "meaning_kr": "강한, 튼튼한",
+          "forms": [
+            "strong",
+            "stronger",
+            "strongest"
+          ],
+          "cell_tts": [
+            "strong",
+            "stronger",
+            "strongest"
+          ],
+          "tts_text": "strong, stronger, strongest"
+        },
+        {
+          "id": "cr_young",
+          "prompt": "young",
+          "meaning_kr": "젊은, 어린",
+          "forms": [
+            "young",
+            "younger",
+            "youngest"
+          ],
+          "cell_tts": [
+            "young",
+            "younger",
+            "youngest"
+          ],
+          "tts_text": "young, younger, youngest"
+        },
+        {
+          "id": "cr_cold",
+          "prompt": "cold",
+          "meaning_kr": "추운, 차가운",
+          "forms": [
+            "cold",
+            "colder",
+            "coldest"
+          ],
+          "cell_tts": [
+            "cold",
+            "colder",
+            "coldest"
+          ],
+          "tts_text": "cold, colder, coldest"
+        },
+        {
+          "id": "cr_high",
+          "prompt": "high",
+          "meaning_kr": "높은",
+          "forms": [
+            "high",
+            "higher",
+            "highest"
+          ],
+          "cell_tts": [
+            "high",
+            "higher",
+            "highest"
+          ],
+          "tts_text": "high, higher, highest"
+        },
+        {
+          "id": "cr_large",
+          "prompt": "large",
+          "meaning_kr": "큰, 넓은",
+          "forms": [
+            "large",
+            "larger",
+            "largest"
+          ],
+          "cell_tts": [
+            "large",
+            "larger",
+            "largest"
+          ],
+          "tts_text": "large, larger, largest"
+        },
+        {
+          "id": "cr_nice",
+          "prompt": "nice",
+          "meaning_kr": "좋은, 친절한",
+          "forms": [
+            "nice",
+            "nicer",
+            "nicest"
+          ],
+          "cell_tts": [
+            "nice",
+            "nicer",
+            "nicest"
+          ],
+          "tts_text": "nice, nicer, nicest"
+        },
+        {
+          "id": "cr_cute",
+          "prompt": "cute",
+          "meaning_kr": "귀여운",
+          "forms": [
+            "cute",
+            "cuter",
+            "cutest"
+          ],
+          "cell_tts": [
+            "cute",
+            "cuter",
+            "cutest"
+          ],
+          "tts_text": "cute, cuter, cutest"
+        },
+        {
+          "id": "cr_wise",
+          "prompt": "wise",
+          "meaning_kr": "현명한",
+          "forms": [
+            "wise",
+            "wiser",
+            "wisest"
+          ],
+          "cell_tts": [
+            "wise",
+            "wiser",
+            "wisest"
+          ],
+          "tts_text": "wise, wiser, wisest"
+        },
+        {
+          "id": "cr_big",
+          "prompt": "big",
+          "meaning_kr": "큰",
+          "forms": [
+            "big",
+            "bigger",
+            "biggest"
+          ],
+          "cell_tts": [
+            "big",
+            "bigger",
+            "biggest"
+          ],
+          "tts_text": "big, bigger, biggest"
+        },
+        {
+          "id": "cr_hot",
+          "prompt": "hot",
+          "meaning_kr": "더운, 뜨거운",
+          "forms": [
+            "hot",
+            "hotter",
+            "hottest"
+          ],
+          "cell_tts": [
+            "hot",
+            "hotter",
+            "hottest"
+          ],
+          "tts_text": "hot, hotter, hottest"
+        },
+        {
+          "id": "cr_thin",
+          "prompt": "thin",
+          "meaning_kr": "얇은, 마른",
+          "forms": [
+            "thin",
+            "thinner",
+            "thinnest"
+          ],
+          "cell_tts": [
+            "thin",
+            "thinner",
+            "thinnest"
+          ],
+          "tts_text": "thin, thinner, thinnest"
+        },
+        {
+          "id": "cr_sad",
+          "prompt": "sad",
+          "meaning_kr": "슬픈",
+          "forms": [
+            "sad",
+            "sadder",
+            "saddest"
+          ],
+          "cell_tts": [
+            "sad",
+            "sadder",
+            "saddest"
+          ],
+          "tts_text": "sad, sadder, saddest"
+        },
+        {
+          "id": "cr_happy",
+          "prompt": "happy",
+          "meaning_kr": "행복한",
+          "forms": [
+            "happy",
+            "happier",
+            "happiest"
+          ],
+          "cell_tts": [
+            "happy",
+            "happier",
+            "happiest"
+          ],
+          "tts_text": "happy, happier, happiest"
+        },
+        {
+          "id": "cr_easy",
+          "prompt": "easy",
+          "meaning_kr": "쉬운",
+          "forms": [
+            "easy",
+            "easier",
+            "easiest"
+          ],
+          "cell_tts": [
+            "easy",
+            "easier",
+            "easiest"
+          ],
+          "tts_text": "easy, easier, easiest"
+        },
+        {
+          "id": "cr_heavy",
+          "prompt": "heavy",
+          "meaning_kr": "무거운",
+          "forms": [
+            "heavy",
+            "heavier",
+            "heaviest"
+          ],
+          "cell_tts": [
+            "heavy",
+            "heavier",
+            "heaviest"
+          ],
+          "tts_text": "heavy, heavier, heaviest"
+        },
+        {
+          "id": "cr_pretty",
+          "prompt": "pretty",
+          "meaning_kr": "예쁜",
+          "forms": [
+            "pretty",
+            "prettier",
+            "prettiest"
+          ],
+          "cell_tts": [
+            "pretty",
+            "prettier",
+            "prettiest"
+          ],
+          "tts_text": "pretty, prettier, prettiest"
+        },
+        {
+          "id": "cr_beautiful",
+          "prompt": "beautiful",
+          "meaning_kr": "아름다운",
+          "forms": [
+            "beautiful",
+            "more beautiful",
+            "most beautiful"
+          ],
+          "cell_tts": [
+            "beautiful",
+            "more beautiful",
+            "most beautiful"
+          ],
+          "tts_text": "beautiful, more beautiful, most beautiful"
+        },
+        {
+          "id": "cr_important",
+          "prompt": "important",
+          "meaning_kr": "중요한",
+          "forms": [
+            "important",
+            "more important",
+            "most important"
+          ],
+          "cell_tts": [
+            "important",
+            "more important",
+            "most important"
+          ],
+          "tts_text": "important, more important, most important"
+        },
+        {
+          "id": "cr_famous",
+          "prompt": "famous",
+          "meaning_kr": "유명한",
+          "forms": [
+            "famous",
+            "more famous",
+            "most famous"
+          ],
+          "cell_tts": [
+            "famous",
+            "more famous",
+            "most famous"
+          ],
+          "tts_text": "famous, more famous, most famous"
+        },
+        {
+          "id": "cr_difficult",
+          "prompt": "difficult",
+          "meaning_kr": "어려운",
+          "forms": [
+            "difficult",
+            "more difficult",
+            "most difficult"
+          ],
+          "cell_tts": [
+            "difficult",
+            "more difficult",
+            "most difficult"
+          ],
+          "tts_text": "difficult, more difficult, most difficult"
+        }
+      ]
+    },
+    {
+      "id": "comp_irregular",
+      "category_id": "comparatives",
+      "kind": "forms",
+      "title_kr": "비교급 · 최상급 (불규칙 변화 필수)",
+      "short_label_kr": "불규칙 변화 필수",
+      "columns": [
+        "원급",
+        "비교급",
+        "최상급"
+      ],
+      "prompt_col_index": 0,
+      "items": [
+        {
+          "id": "ci_good",
+          "prompt": "good",
+          "meaning_kr": "좋은",
+          "forms": [
+            "good",
+            "better",
+            "best"
+          ],
+          "cell_tts": [
+            "good",
+            "better",
+            "best"
+          ],
+          "tts_text": "good, better, best"
+        },
+        {
+          "id": "ci_well",
+          "prompt": "well",
+          "meaning_kr": "잘, 건강한",
+          "forms": [
+            "well",
+            "better",
+            "best"
+          ],
+          "cell_tts": [
+            "well",
+            "better",
+            "best"
+          ],
+          "tts_text": "well, better, best"
+        },
+        {
+          "id": "ci_bad",
+          "prompt": "bad",
+          "meaning_kr": "나쁜",
+          "forms": [
+            "bad",
+            "worse",
+            "worst"
+          ],
+          "cell_tts": [
+            "bad",
+            "worse",
+            "worst"
+          ],
+          "tts_text": "bad, worse, worst"
+        },
+        {
+          "id": "ci_ill",
+          "prompt": "ill",
+          "meaning_kr": "아픈, 나쁜",
+          "forms": [
+            "ill",
+            "worse",
+            "worst"
+          ],
+          "cell_tts": [
+            "ill",
+            "worse",
+            "worst"
+          ],
+          "tts_text": "ill, worse, worst"
+        },
+        {
+          "id": "ci_many",
+          "prompt": "many",
+          "meaning_kr": "많은 (셀 수 있는 명사)",
+          "forms": [
+            "many",
+            "more",
+            "most"
+          ],
+          "cell_tts": [
+            "many",
+            "more",
+            "most"
+          ],
+          "tts_text": "many, more, most"
+        },
+        {
+          "id": "ci_much",
+          "prompt": "much",
+          "meaning_kr": "많은 (셀 수 없는 명사)",
+          "forms": [
+            "much",
+            "more",
+            "most"
+          ],
+          "cell_tts": [
+            "much",
+            "more",
+            "most"
+          ],
+          "tts_text": "much, more, most"
+        },
+        {
+          "id": "ci_little",
+          "prompt": "little",
+          "meaning_kr": "적은, 거의 없는",
+          "forms": [
+            "little",
+            "less",
+            "least"
+          ],
+          "cell_tts": [
+            "little",
+            "less",
+            "least"
+          ],
+          "tts_text": "little, less, least"
+        },
+        {
+          "id": "ci_far_dist",
+          "prompt": "far (거리)",
+          "meaning_kr": "먼 (거리)",
+          "forms": [
+            "far",
+            "farther",
+            "farthest"
+          ],
+          "cell_tts": [
+            "far",
+            "farther",
+            "farthest"
+          ],
+          "tts_text": "far, farther, farthest"
+        },
+        {
+          "id": "ci_far_deg",
+          "prompt": "far (정도)",
+          "meaning_kr": "더 나아간, 심화된 (정도)",
+          "forms": [
+            "far",
+            "further",
+            "furthest"
+          ],
+          "cell_tts": [
+            "far",
+            "further",
+            "furthest"
+          ],
+          "tts_text": "far, further, furthest"
+        },
+        {
+          "id": "ci_old_age",
+          "prompt": "old (나이·사물)",
+          "meaning_kr": "나이 든, 오래된",
+          "forms": [
+            "old",
+            "older",
+            "oldest"
+          ],
+          "cell_tts": [
+            "old",
+            "older",
+            "oldest"
+          ],
+          "tts_text": "old, older, oldest"
+        },
+        {
+          "id": "ci_old_fam",
+          "prompt": "old (가족)",
+          "meaning_kr": "손위의 (가족 서열)",
+          "forms": [
+            "old",
+            "elder",
+            "eldest"
+          ],
+          "cell_tts": [
+            "old",
+            "elder",
+            "eldest"
+          ],
+          "tts_text": "old, elder, eldest"
+        },
+        {
+          "id": "ci_late_time",
+          "prompt": "late (시간)",
+          "meaning_kr": "늦은, 최근의 (시간)",
+          "forms": [
+            "late",
+            "later",
+            "latest"
+          ],
+          "cell_tts": [
+            "late",
+            "later",
+            "latest"
+          ],
+          "tts_text": "late, later, latest"
+        },
+        {
+          "id": "ci_late_order",
+          "prompt": "late (순서)",
+          "meaning_kr": "후자의, 마지막의 (순서)",
+          "forms": [
+            "late",
+            "latter",
+            "last"
+          ],
+          "cell_tts": [
+            "late",
+            "latter",
+            "last"
+          ],
+          "tts_text": "late, latter, last"
+        }
+      ]
+    },
+    {
+      "id": "cal_days",
+      "category_id": "calendar_numbers",
+      "kind": "word_list",
+      "title_kr": "요일 (7일)",
+      "short_label_kr": "요일 (7)",
+      "items": [
+        {
+          "id": "day_sun",
+          "word": "Sunday",
+          "display_word": "Sunday",
+          "meaning_kr": "일요일",
+          "tts_text": "Sunday"
+        },
+        {
+          "id": "day_mon",
+          "word": "Monday",
+          "display_word": "Monday",
+          "meaning_kr": "월요일",
+          "tts_text": "Monday"
+        },
+        {
+          "id": "day_tue",
+          "word": "Tuesday",
+          "display_word": "Tuesday",
+          "meaning_kr": "화요일",
+          "tts_text": "Tuesday"
+        },
+        {
+          "id": "day_wed",
+          "word": "Wednesday",
+          "display_word": "Wednesday",
+          "meaning_kr": "수요일",
+          "tts_text": "Wednesday"
+        },
+        {
+          "id": "day_thu",
+          "word": "Thursday",
+          "display_word": "Thursday",
+          "meaning_kr": "목요일",
+          "tts_text": "Thursday"
+        },
+        {
+          "id": "day_fri",
+          "word": "Friday",
+          "display_word": "Friday",
+          "meaning_kr": "금요일",
+          "tts_text": "Friday"
+        },
+        {
+          "id": "day_sat",
+          "word": "Saturday",
+          "display_word": "Saturday",
+          "meaning_kr": "토요일",
+          "tts_text": "Saturday"
+        }
+      ]
+    },
+    {
+      "id": "cal_months",
+      "category_id": "calendar_numbers",
+      "kind": "word_list",
+      "title_kr": "달 · 월 (1~12월)",
+      "short_label_kr": "달 · 1~12월",
+      "items": [
+        {
+          "id": "mon_01",
+          "word": "January",
+          "display_word": "January",
+          "meaning_kr": "1월",
+          "tts_text": "January"
+        },
+        {
+          "id": "mon_02",
+          "word": "February",
+          "display_word": "February",
+          "meaning_kr": "2월",
+          "tts_text": "February"
+        },
+        {
+          "id": "mon_03",
+          "word": "March",
+          "display_word": "March",
+          "meaning_kr": "3월",
+          "tts_text": "March"
+        },
+        {
+          "id": "mon_04",
+          "word": "April",
+          "display_word": "April",
+          "meaning_kr": "4월",
+          "tts_text": "April"
+        },
+        {
+          "id": "mon_05",
+          "word": "May",
+          "display_word": "May",
+          "meaning_kr": "5월",
+          "tts_text": "May"
+        },
+        {
+          "id": "mon_06",
+          "word": "June",
+          "display_word": "June",
+          "meaning_kr": "6월",
+          "tts_text": "June"
+        },
+        {
+          "id": "mon_07",
+          "word": "July",
+          "display_word": "July",
+          "meaning_kr": "7월",
+          "tts_text": "July"
+        },
+        {
+          "id": "mon_08",
+          "word": "August",
+          "display_word": "August",
+          "meaning_kr": "8월",
+          "tts_text": "August"
+        },
+        {
+          "id": "mon_09",
+          "word": "September",
+          "display_word": "September",
+          "meaning_kr": "9월",
+          "tts_text": "September"
+        },
+        {
+          "id": "mon_10",
+          "word": "October",
+          "display_word": "October",
+          "meaning_kr": "10월",
+          "tts_text": "October"
+        },
+        {
+          "id": "mon_11",
+          "word": "November",
+          "display_word": "November",
+          "meaning_kr": "11월",
+          "tts_text": "November"
+        },
+        {
+          "id": "mon_12",
+          "word": "December",
+          "display_word": "December",
+          "meaning_kr": "12월",
+          "tts_text": "December"
+        }
+      ]
+    },
+    {
+      "id": "cal_cardinals",
+      "category_id": "calendar_numbers",
+      "kind": "word_list",
+      "title_kr": "숫자 · 기수 (0~100, 1000)",
+      "short_label_kr": "숫자 · 기수",
+      "items": [
+        {
+          "id": "num_0",
+          "word": "zero",
+          "display_word": "zero",
+          "meaning_kr": "0 (영)",
+          "tts_text": "zero"
+        },
+        {
+          "id": "num_1",
+          "word": "one",
+          "display_word": "one",
+          "meaning_kr": "1 (하나, 일)",
+          "tts_text": "one"
+        },
+        {
+          "id": "num_2",
+          "word": "two",
+          "display_word": "two",
+          "meaning_kr": "2 (둘, 이)",
+          "tts_text": "two"
+        },
+        {
+          "id": "num_3",
+          "word": "three",
+          "display_word": "three",
+          "meaning_kr": "3 (셋, 삼)",
+          "tts_text": "three"
+        },
+        {
+          "id": "num_4",
+          "word": "four",
+          "display_word": "four",
+          "meaning_kr": "4 (넷, 사)",
+          "tts_text": "four"
+        },
+        {
+          "id": "num_5",
+          "word": "five",
+          "display_word": "five",
+          "meaning_kr": "5 (다섯, 오)",
+          "tts_text": "five"
+        },
+        {
+          "id": "num_6",
+          "word": "six",
+          "display_word": "six",
+          "meaning_kr": "6 (여섯, 육)",
+          "tts_text": "six"
+        },
+        {
+          "id": "num_7",
+          "word": "seven",
+          "display_word": "seven",
+          "meaning_kr": "7 (일곱, 칠)",
+          "tts_text": "seven"
+        },
+        {
+          "id": "num_8",
+          "word": "eight",
+          "display_word": "eight",
+          "meaning_kr": "8 (여덟, 팔)",
+          "tts_text": "eight"
+        },
+        {
+          "id": "num_9",
+          "word": "nine",
+          "display_word": "nine",
+          "meaning_kr": "9 (아홉, 구)",
+          "tts_text": "nine"
+        },
+        {
+          "id": "num_10",
+          "word": "ten",
+          "display_word": "ten",
+          "meaning_kr": "10 (열, 십)",
+          "tts_text": "ten"
+        },
+        {
+          "id": "num_11",
+          "word": "eleven",
+          "display_word": "eleven",
+          "meaning_kr": "11 (열하나, 십일)",
+          "tts_text": "eleven"
+        },
+        {
+          "id": "num_12",
+          "word": "twelve",
+          "display_word": "twelve",
+          "meaning_kr": "12 (열둘, 십이)",
+          "tts_text": "twelve"
+        },
+        {
+          "id": "num_13",
+          "word": "thirteen",
+          "display_word": "thirteen",
+          "meaning_kr": "13 (열셋, 십삼)",
+          "tts_text": "thirteen"
+        },
+        {
+          "id": "num_14",
+          "word": "fourteen",
+          "display_word": "fourteen",
+          "meaning_kr": "14 (열넷, 십사)",
+          "tts_text": "fourteen"
+        },
+        {
+          "id": "num_15",
+          "word": "fifteen",
+          "display_word": "fifteen",
+          "meaning_kr": "15 (열다섯, 십오)",
+          "tts_text": "fifteen"
+        },
+        {
+          "id": "num_16",
+          "word": "sixteen",
+          "display_word": "sixteen",
+          "meaning_kr": "16 (열여섯, 십육)",
+          "tts_text": "sixteen"
+        },
+        {
+          "id": "num_17",
+          "word": "seventeen",
+          "display_word": "seventeen",
+          "meaning_kr": "17 (열일곱, 십칠)",
+          "tts_text": "seventeen"
+        },
+        {
+          "id": "num_18",
+          "word": "eighteen",
+          "display_word": "eighteen",
+          "meaning_kr": "18 (열여덟, 십팔)",
+          "tts_text": "eighteen"
+        },
+        {
+          "id": "num_19",
+          "word": "nineteen",
+          "display_word": "nineteen",
+          "meaning_kr": "19 (열아홉, 십구)",
+          "tts_text": "nineteen"
+        },
+        {
+          "id": "num_20",
+          "word": "twenty",
+          "display_word": "twenty",
+          "meaning_kr": "20 (스물, 이십)",
+          "tts_text": "twenty"
+        },
+        {
+          "id": "num_30",
+          "word": "thirty",
+          "display_word": "thirty",
+          "meaning_kr": "30 (서른, 삼십)",
+          "tts_text": "thirty"
+        },
+        {
+          "id": "num_40",
+          "word": "forty",
+          "display_word": "forty",
+          "meaning_kr": "40 (마흔, 사십)",
+          "tts_text": "forty"
+        },
+        {
+          "id": "num_50",
+          "word": "fifty",
+          "display_word": "fifty",
+          "meaning_kr": "50 (쉰, 오십)",
+          "tts_text": "fifty"
+        },
+        {
+          "id": "num_60",
+          "word": "sixty",
+          "display_word": "sixty",
+          "meaning_kr": "60 (예순, 육십)",
+          "tts_text": "sixty"
+        },
+        {
+          "id": "num_70",
+          "word": "seventy",
+          "display_word": "seventy",
+          "meaning_kr": "70 (일흔, 칠십)",
+          "tts_text": "seventy"
+        },
+        {
+          "id": "num_80",
+          "word": "eighty",
+          "display_word": "eighty",
+          "meaning_kr": "80 (여든, 팔십)",
+          "tts_text": "eighty"
+        },
+        {
+          "id": "num_90",
+          "word": "ninety",
+          "display_word": "ninety",
+          "meaning_kr": "90 (아흔, 구십)",
+          "tts_text": "ninety"
+        },
+        {
+          "id": "num_100",
+          "word": "hundred",
+          "display_word": "hundred",
+          "meaning_kr": "100 (백)",
+          "tts_text": "hundred"
+        },
+        {
+          "id": "num_1000",
+          "word": "thousand",
+          "display_word": "thousand",
+          "meaning_kr": "1,000 (천)",
+          "tts_text": "thousand"
+        },
+        {
+          "id": "num_1000000",
+          "word": "million",
+          "display_word": "million",
+          "meaning_kr": "1,000,000 (백만)",
+          "tts_text": "million"
+        }
+      ]
+    },
+    {
+      "id": "cal_ordinals",
+      "category_id": "calendar_numbers",
+      "kind": "word_list",
+      "title_kr": "숫자 · 서수 (1st~100th)",
+      "short_label_kr": "숫자 · 서수",
+      "items": [
+        {
+          "id": "ord_1",
+          "word": "first",
+          "display_word": "first",
+          "meaning_kr": "1st (첫 번째)",
+          "tts_text": "first"
+        },
+        {
+          "id": "ord_2",
+          "word": "second",
+          "display_word": "second",
+          "meaning_kr": "2nd (두 번째)",
+          "tts_text": "second"
+        },
+        {
+          "id": "ord_3",
+          "word": "third",
+          "display_word": "third",
+          "meaning_kr": "3rd (세 번째)",
+          "tts_text": "third"
+        },
+        {
+          "id": "ord_4",
+          "word": "fourth",
+          "display_word": "fourth",
+          "meaning_kr": "4th (네 번째)",
+          "tts_text": "fourth"
+        },
+        {
+          "id": "ord_5",
+          "word": "fifth",
+          "display_word": "fifth",
+          "meaning_kr": "5th (다섯 번째)",
+          "tts_text": "fifth"
+        },
+        {
+          "id": "ord_6",
+          "word": "sixth",
+          "display_word": "sixth",
+          "meaning_kr": "6th (여섯 번째)",
+          "tts_text": "sixth"
+        },
+        {
+          "id": "ord_7",
+          "word": "seventh",
+          "display_word": "seventh",
+          "meaning_kr": "7th (일곱 번째)",
+          "tts_text": "seventh"
+        },
+        {
+          "id": "ord_8",
+          "word": "eighth",
+          "display_word": "eighth",
+          "meaning_kr": "8th (여덟 번째)",
+          "tts_text": "eighth"
+        },
+        {
+          "id": "ord_9",
+          "word": "ninth",
+          "display_word": "ninth",
+          "meaning_kr": "9th (아홉 번째)",
+          "tts_text": "ninth"
+        },
+        {
+          "id": "ord_10",
+          "word": "tenth",
+          "display_word": "tenth",
+          "meaning_kr": "10th (열 번째)",
+          "tts_text": "tenth"
+        },
+        {
+          "id": "ord_11",
+          "word": "eleventh",
+          "display_word": "eleventh",
+          "meaning_kr": "11th (열한 번째)",
+          "tts_text": "eleventh"
+        },
+        {
+          "id": "ord_12",
+          "word": "twelfth",
+          "display_word": "twelfth",
+          "meaning_kr": "12th (열두 번째)",
+          "tts_text": "twelfth"
+        },
+        {
+          "id": "ord_13",
+          "word": "thirteenth",
+          "display_word": "thirteenth",
+          "meaning_kr": "13th (열세 번째)",
+          "tts_text": "thirteenth"
+        },
+        {
+          "id": "ord_14",
+          "word": "fourteenth",
+          "display_word": "fourteenth",
+          "meaning_kr": "14th (열네 번째)",
+          "tts_text": "fourteenth"
+        },
+        {
+          "id": "ord_15",
+          "word": "fifteenth",
+          "display_word": "fifteenth",
+          "meaning_kr": "15th (열다섯 번째)",
+          "tts_text": "fifteenth"
+        },
+        {
+          "id": "ord_16",
+          "word": "sixteenth",
+          "display_word": "sixteenth",
+          "meaning_kr": "16th (열여섯 번째)",
+          "tts_text": "sixteenth"
+        },
+        {
+          "id": "ord_17",
+          "word": "seventeenth",
+          "display_word": "seventeenth",
+          "meaning_kr": "17th (열일곱 번째)",
+          "tts_text": "seventeenth"
+        },
+        {
+          "id": "ord_18",
+          "word": "eighteenth",
+          "display_word": "eighteenth",
+          "meaning_kr": "18th (열여덟 번째)",
+          "tts_text": "eighteenth"
+        },
+        {
+          "id": "ord_19",
+          "word": "nineteenth",
+          "display_word": "nineteenth",
+          "meaning_kr": "19th (열아홉 번째)",
+          "tts_text": "nineteenth"
+        },
+        {
+          "id": "ord_20",
+          "word": "twentieth",
+          "display_word": "twentieth",
+          "meaning_kr": "20th (스무 번째)",
+          "tts_text": "twentieth"
+        },
+        {
+          "id": "ord_21",
+          "word": "twenty-first",
+          "display_word": "twenty-first",
+          "meaning_kr": "21st (스물한 번째)",
+          "tts_text": "twenty-first"
+        },
+        {
+          "id": "ord_22",
+          "word": "twenty-second",
+          "display_word": "twenty-second",
+          "meaning_kr": "22nd (스물두 번째)",
+          "tts_text": "twenty-second"
+        },
+        {
+          "id": "ord_23",
+          "word": "twenty-third",
+          "display_word": "twenty-third",
+          "meaning_kr": "23rd (스물세 번째)",
+          "tts_text": "twenty-third"
+        },
+        {
+          "id": "ord_30",
+          "word": "thirtieth",
+          "display_word": "thirtieth",
+          "meaning_kr": "30th (서른 번째)",
+          "tts_text": "thirtieth"
+        },
+        {
+          "id": "ord_31",
+          "word": "thirty-first",
+          "display_word": "thirty-first",
+          "meaning_kr": "31st (서른한 번째)",
+          "tts_text": "thirty-first"
+        },
+        {
+          "id": "ord_40",
+          "word": "fortieth",
+          "display_word": "fortieth",
+          "meaning_kr": "40th (마흔 번째)",
+          "tts_text": "fortieth"
+        },
+        {
+          "id": "ord_50",
+          "word": "fiftieth",
+          "display_word": "fiftieth",
+          "meaning_kr": "50th (쉰 번째)",
+          "tts_text": "fiftieth"
+        },
+        {
+          "id": "ord_100",
+          "word": "hundredth",
+          "display_word": "hundredth",
+          "meaning_kr": "100th (백 번째)",
+          "tts_text": "hundredth"
+        }
+      ]
+    }
+  ]
+}

@@ -40,6 +40,7 @@ const {
   getStudentVocabState,
   getPublicVocabCatalog,
   getVocabUnitContent,
+  getSpecialVocabDeck,
   buildVocabQuiz,
   submitVocabAttempt,
   updateStudentVocabSettings,
@@ -531,6 +532,21 @@ const server = http.createServer(async (req, res) => {
         );
       } catch (err) {
         return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/vocab/special-deck" && req.method === "GET") {
+      try {
+        const deckId = String(urlObj.searchParams.get("deckId") || "").trim();
+        const payload = getSpecialVocabDeck(deckId);
+        return sendJson(
+          res,
+          200,
+          { ok: true, ...payload },
+          { "Cache-Control": "public, max-age=300" }
+        );
+      } catch (err) {
+        return sendJson(res, 404, { ok: false, error: err.message });
       }
     }
 

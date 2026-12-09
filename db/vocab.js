@@ -17,9 +17,39 @@ const {
 } = require("./pronunciationRules");
 
 const MASTER_JSON_PATH = path.resolve(__dirname, "..", "data", "vocab_master.json");
+const MID_ADVANCED_JSON_PATH = path.resolve(__dirname, "..", "data", "vocab_mid_advanced.json");
+const ESSENTIAL_FORMS_JSON_PATH = path.resolve(__dirname, "..", "data", "vocab_essential_forms.json");
 
 let cachedPublicCatalog = null;
 const cachedStage1UnitMap = new Map();
+let cachedMidAdvancedData = null;
+let cachedEssentialFormsData = null;
+
+function loadMidAdvancedData() {
+  if (cachedMidAdvancedData) return cachedMidAdvancedData;
+  if (!fs.existsSync(MID_ADVANCED_JSON_PATH)) {
+    return { units: [], wordsByUnit: {} };
+  }
+  const parsed = JSON.parse(fs.readFileSync(MID_ADVANCED_JSON_PATH, "utf8"));
+  cachedMidAdvancedData = {
+    units: Array.isArray(parsed.units) ? parsed.units : [],
+    wordsByUnit: parsed.wordsByUnit && typeof parsed.wordsByUnit === "object" ? parsed.wordsByUnit : {}
+  };
+  return cachedMidAdvancedData;
+}
+
+function loadEssentialFormsData() {
+  if (cachedEssentialFormsData) return cachedEssentialFormsData;
+  if (!fs.existsSync(ESSENTIAL_FORMS_JSON_PATH)) {
+    return { categories: [], decks: [] };
+  }
+  const parsed = JSON.parse(fs.readFileSync(ESSENTIAL_FORMS_JSON_PATH, "utf8"));
+  cachedEssentialFormsData = {
+    categories: Array.isArray(parsed.categories) ? parsed.categories : [],
+    decks: Array.isArray(parsed.decks) ? parsed.decks : []
+  };
+  return cachedEssentialFormsData;
+}
 
 function toKstDate(ts) {
   if (!ts) return "";
@@ -652,17 +682,64 @@ async function getPublicVocabCatalog() {
       .all();
   }
 
+  const midData = loadMidAdvancedData();
+  const essential = loadEssentialFormsData();
+
   cachedPublicCatalog = {
     stage1ByTier: {
       elem_800: rows.filter((u) => u.tier === "elem_800"),
       mid_high: rows.filter((u) => u.tier === "mid_high"),
-      all: rows.filter((u) => u.tier === "all")
-    }
+      all: rows.filter((u) => u.tier === "all"),
+      mid_advanced: midData.units
+    },
+    specialCategories: essential.categories,
+    specialDecks: essential.decks.map(({ items, ...meta }) => ({
+      ...meta,
+      item_count: Array.isArray(items) ? items.length : 0
+    }))
   };
   return cachedPublicCatalog;
 }
 
+function getSpecialVocabDeck(deckId) {
+  const cleanId = String(deckId || "").trim();
+  const essential = loadEssentialFormsData();
+  const deck = essential.decks.find((d) => d.id === cleanId);
+  if (!deck) {
+    throw new Error("요청한 필수 변화표 단원을 찾을 수 없습니다.");
+  }
+  const category = essential.categories.find((c) => c.id === deck.category_id) || null;
+  return {
+    deck: {
+      ...deck,
+      item_count: Array.isArray(deck.items) ? deck.items.length : 0
+    },
+    category
+  };
+}
+
 async function getVocabUnitContent({ tier = "all", stage = 1, unitKey = "A" }) {
+  if (String(tier || "").trim() === "mid_advanced") {
+    const midData = loadMidAdvancedData();
+    const rawKey = String(unitKey || "DAY 01").trim().toUpperCase();
+    const numMatch = rawKey.match(/(\d+)/);
+    const normalizedKey = numMatch
+      ? `DAY ${String(Math.min(40, Math.max(1, Number(numMatch[1])))).padStart(2, "0")}`
+      : "DAY 01";
+    const unit =
+      midData.units.find((u) => u.unit_key === normalizedKey || u.id === rawKey.toLowerCase()) ||
+      midData.units[0] ||
+      null;
+    const words = unit ? midData.wordsByUnit[unit.unit_key] || [] : [];
+    return {
+      stage: 1,
+      tier: "mid_advanced",
+      unit,
+      words,
+      affixItems: []
+    };
+  }
+
   const cleanTier = normalizeVocabTier(tier);
   const numStage = Number(stage) || 1;
   const cleanKey = String(unitKey || "").trim();
@@ -1518,6 +1595,7 @@ module.exports = {
   getStudentVocabState,
   getPublicVocabCatalog,
   getVocabUnitContent,
+  getSpecialVocabDeck,
   buildVocabQuiz,
   submitVocabAttempt,
   updateStudentVocabSettings,

@@ -305,8 +305,49 @@ export interface PhonicsCurriculumTier {
 }
 
 export type VocabTier = "all" | "elem_800" | "mid_high";
+export type ExtendedVocabTier = VocabTier | "mid_advanced";
 export type VocabInputMode = "tiles" | "typing";
 export type VocabS1QuizMode = "meaning" | "picture_to_word" | "mixed";
+
+export interface SpecialVocabCategory {
+  id: string;
+  title_kr: string;
+  short_kr: string;
+  desc_kr: string;
+  deck_ids: string[];
+}
+
+export interface SpecialVocabFormItem {
+  id: string;
+  prompt: string;
+  meaning_kr: string;
+  forms: string[];
+  cell_tts?: string[];
+  tts_text: string;
+}
+
+export interface SpecialVocabWordItem {
+  id: string;
+  word: string;
+  display_word: string;
+  meaning_kr: string;
+  tts_text: string;
+}
+
+export interface SpecialVocabDeckMeta {
+  id: string;
+  category_id: string;
+  kind: "forms" | "word_list";
+  title_kr: string;
+  short_label_kr: string;
+  columns?: string[];
+  prompt_col_index?: number;
+  item_count: number;
+}
+
+export interface SpecialVocabDeck extends SpecialVocabDeckMeta {
+  items: Array<SpecialVocabFormItem | SpecialVocabWordItem>;
+}
 
 export interface VocabUnit {
   id: string;
@@ -333,6 +374,7 @@ export interface VocabWord {
   word: string;
   display_word: string;
   meaning_kr: string;
+  tts_text?: string;
   initial_letter: string;
   is_elem_800: boolean;
   is_mid_high: boolean;

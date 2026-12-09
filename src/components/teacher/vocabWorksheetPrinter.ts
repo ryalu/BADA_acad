@@ -1,3 +1,8 @@
+import type {
+  SpecialVocabDeck,
+  SpecialVocabFormItem,
+  SpecialVocabWordItem
+} from "../../types";
 import type { WorksheetNameMode } from "./worksheetPrinter";
 import {
   CALIBRATION_SCRIPT_SNIPPET,
@@ -11,6 +16,7 @@ import {
   buildScrambledLetters,
   buildWordSearchGrid,
   chunkArray,
+  createSeededRng,
   seededShuffle,
   type PrintableVocabItem,
   type WordSearchResult
@@ -30,6 +36,22 @@ export type VocabTestType = "meaning" | "spelling" | "mixed";
 export type VocabOrderMode = "sequential" | "shuffled";
 export type VocabTestLineStyle = "ruled4" | "single";
 export type VocabTestColumns = 1 | 2;
+export type SpecialFormBlankMode = "keep_first" | "random_blanks" | "all_blanks";
+
+export interface PrintSpecialFormsOptions {
+  deck: SpecialVocabDeck;
+  categoryTitleKr: string;
+  orderMode: VocabOrderMode;
+  shuffleSeed: number;
+  blankMode: SpecialFormBlankMode;
+  wordTestType?: VocabTestType;
+  testColumns?: VocabTestColumns;
+  includeAnswerKey: boolean;
+  studentName?: string;
+  nameMode?: WorksheetNameMode;
+  assetOrigin?: string;
+  preOpenedWindow?: Window | null;
+}
 
 export interface PrintVocabWorksheetOptions {
   documentMode: "activity" | "test";
@@ -103,8 +125,16 @@ function renderPhonicsStyledWord(item: PrintableVocabItem): string {
   return escHtml(w);
 }
 
+interface SheetHeaderMetaOptions {
+  unitTitleKr: string;
+  setLabelKr?: string;
+  studentName?: string;
+  nameMode?: WorksheetNameMode;
+  itemCount: number;
+}
+
 function renderNameAndScoreMeta(
-  opts: PrintVocabWorksheetOptions,
+  opts: SheetHeaderMetaOptions,
   isTest: boolean,
   totalCount: number
 ): string {
@@ -146,7 +176,7 @@ function wrapSheetPage(
   draft: PageDraft,
   pageIdx: number,
   totalPages: number,
-  opts: PrintVocabWorksheetOptions,
+  opts: SheetHeaderMetaOptions,
   origin: string
 ): string {
   const popoUrl = resolveAssetUrl("/assets/popo-3d.jpg", origin);
@@ -164,7 +194,7 @@ function wrapSheetPage(
         </div>
         <div class="header-right">
           <span class="mission-pill">${escHtml(draft.badgeText)}</span>
-          ${renderNameAndScoreMeta(opts, Boolean(draft.isTest), draft.testTotal || opts.items.length)}
+          ${renderNameAndScoreMeta(opts, Boolean(draft.isTest), draft.testTotal || opts.itemCount)}
         </div>
       </header>
 
@@ -984,13 +1014,229 @@ export function buildVocabWorksheetHtml(options: PrintVocabWorksheetOptions): st
   }
 
   const totalPages = Math.max(1, drafts.length);
+  const metaOpts: SheetHeaderMetaOptions = {
+    unitTitleKr: options.unitTitleKr,
+    setLabelKr: options.setLabelKr,
+    studentName: options.studentName,
+    nameMode: options.nameMode,
+    itemCount: options.items.length
+  };
   const pagesHtml = drafts
-    .map((d, idx) => wrapSheetPage(d, idx, totalPages, options, origin))
+    .map((d, idx) => wrapSheetPage(d, idx, totalPages, metaOpts, origin))
     .join("\n");
 
   const titlePrefix = [options.unitTitleKr, options.setLabelKr].filter(Boolean).join(" · ");
   const docTitle = `${titlePrefix} - BADA 영단어 ${options.documentMode === "test" ? "테스트지" : "활동지"}`;
 
+  return wrapFullPrintDocument(docTitle, pagesHtml, totalPages);
+}
+
+function isSpecialFormItem(
+  it: SpecialVocabFormItem | SpecialVocabWordItem
+): it is SpecialVocabFormItem {
+  return Array.isArray((it as SpecialVocabFormItem).forms);
+}
+
+export function buildSpecialFormsTestHtml(options: PrintSpecialFormsOptions): string {
+  const { deck, categoryTitleKr, orderMode, shuffleSeed, blankMode, includeAnswerKey } = options;
+
+  if (deck.kind === "word_list") {
+    const wordItems: PrintableVocabItem[] = (deck.items as SpecialVocabWordItem[]).map((it) => ({
+      id: it.id,
+      word: it.word,
+      displayWord: it.display_word || it.word,
+      meaningKr: it.meaning_kr,
+      imageUrl: null
+    }));
+    return buildVocabWorksheetHtml({
+      documentMode: "test",
+      unitTitleKr: `${categoryTitleKr} · ${deck.short_label_kr}`,
+      stage: 1,
+      items: wordItems,
+      allUnitPool: wordItems,
+      showPictures: false,
+      testType: options.wordTestType || "spelling",
+      orderMode,
+      shuffleSeed,
+      testColumns: options.testColumns || 2,
+      includeAnswerKey,
+      studentName: options.studentName,
+      nameMode: options.nameMode,
+      assetOrigin: options.assetOrigin,
+      preOpenedWindow: options.preOpenedWindow
+    });
+  }
+
+  const origin =
+    options.assetOrigin ??
+    (typeof window !== "undefined" && window.location ? window.location.origin : "");
+
+  const rawItems = (deck.items || []).filter(isSpecialFormItem);
+  const ordered =
+    orderMode === "shuffled" ? seededShuffle(rawItems, shuffleSeed * 97 + 13) : [...rawItems];
+
+  const columns = deck.columns && deck.columns.length > 0 ? deck.columns : ["원형", "과거", "과거분사"];
+  const isFiveCol = columns.length >= 5;
+  const perPage = isFiveCol ? 10 : 24;
+  const orderTag = orderMode === "shuffled" ? `셔플 #${shuffleSeed}` : "순서대로";
+  const blankTag =
+    blankMode === "all_blanks"
+      ? "전체 쓰기"
+      : blankMode === "random_blanks"
+        ? "랜덤 빈칸"
+        : "원형 제시";
+
+  const pages = chunkArray(ordered, perPage);
+  const drafts: PageDraft[] = [];
+
+  pages.forEach((slice, pIdx) => {
+    const startNum = pIdx * perPage;
+    const isDense = !isFiveCol && slice.length > 18;
+    const rowsHtml = slice
+      .map((row, rIdx) => {
+        const globalIdx = startNum + rIdx;
+        const num = globalIdx + 1;
+        let clueCol = -1;
+        if (blankMode === "keep_first") {
+          clueCol = typeof deck.prompt_col_index === "number" ? deck.prompt_col_index : 0;
+        } else if (blankMode === "random_blanks") {
+          const validCols = row.forms
+            .map((val, idx) => (val && val !== "-" ? idx : -1))
+            .filter((idx) => idx >= 0);
+          if (validCols.length > 0) {
+            const rng = createSeededRng(shuffleSeed * 131 + globalIdx * 17 + 7);
+            clueCol = validCols[Math.floor(rng() * validCols.length)];
+          }
+        }
+
+        const cellsHtml = columns
+          .map((_, cIdx) => {
+            const val = row.forms[cIdx] || "-";
+            if (val === "-") {
+              return `<td class="forms-na">—</td>`;
+            }
+            if (cIdx === clueCol) {
+              return `<td class="forms-clue">${escHtml(val)}</td>`;
+            }
+            return `<td class="forms-blank"></td>`;
+          })
+          .join("");
+
+        return `
+          <tr>
+            <td class="forms-no">${num}</td>
+            <td class="forms-kr">${escHtml(row.meaning_kr)}</td>
+            ${cellsHtml}
+          </tr>
+        `;
+      })
+      .join("");
+
+    const colHeadersHtml = columns
+      .map((c) => `<th class="forms-col-th">${escHtml(c)}</th>`)
+      .join("");
+
+    drafts.push({
+      badgeText: `${blankTag} · ${orderTag}`,
+      subtitleKr:
+        blankMode === "all_blanks"
+          ? "제시된 뜻을 보고 모든 변화형을 빈칸에 알맞게 적으세요."
+          : "뜻과 제시어를 확인하고 빈칸에 알맞은 변화형을 적으세요.",
+      bodyHtml: `
+        <table class="forms-table ${isFiveCol ? "forms-table-5col" : ""} ${isDense ? "forms-table-dense" : ""}">
+          <thead>
+            <tr>
+              <th class="forms-no">No</th>
+              <th class="forms-kr-th">${isFiveCol ? "구분 · 뜻" : "한글 뜻"}</th>
+              ${colHeadersHtml}
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      `,
+      isTest: true,
+      testTotal: ordered.length
+    });
+  });
+
+  if (includeAnswerKey && ordered.length > 0) {
+    pages.forEach((slice, pIdx) => {
+      const startNum = pIdx * perPage;
+      const isDense = !isFiveCol && slice.length > 18;
+      const rowsHtml = slice
+        .map((row, rIdx) => {
+          const num = startNum + rIdx + 1;
+          const cellsHtml = columns
+            .map((_, cIdx) => {
+              const val = row.forms[cIdx] || "-";
+              if (val === "-") return `<td class="forms-na">—</td>`;
+              return `<td class="forms-ans-cell">${escHtml(val)}</td>`;
+            })
+            .join("");
+          return `
+            <tr>
+              <td class="forms-no">${num}</td>
+              <td class="forms-kr">${escHtml(row.meaning_kr)}</td>
+              ${cellsHtml}
+            </tr>
+          `;
+        })
+        .join("");
+      const colHeadersHtml = columns
+        .map((c) => `<th class="forms-col-th">${escHtml(c)}</th>`)
+        .join("");
+      drafts.push({
+        badgeText: "선생님 채점 정답지",
+        subtitleKr: `${deck.title_kr} (${orderTag}) 채점 정답지`,
+        bodyHtml: `
+          <table class="forms-table ${isFiveCol ? "forms-table-5col" : ""} ${isDense ? "forms-table-dense" : ""}">
+            <thead>
+              <tr>
+                <th class="forms-no">No</th>
+                <th class="forms-kr-th">${isFiveCol ? "구분 · 뜻" : "한글 뜻"}</th>
+                ${colHeadersHtml}
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        `
+      });
+    });
+  }
+
+  const totalPages = Math.max(1, drafts.length);
+  const metaOpts: SheetHeaderMetaOptions = {
+    unitTitleKr: `${categoryTitleKr} · ${deck.short_label_kr}`,
+    studentName: options.studentName,
+    nameMode: options.nameMode,
+    itemCount: ordered.length
+  };
+  const pagesHtml = drafts
+    .map((d, idx) => wrapSheetPage(d, idx, totalPages, metaOpts, origin))
+    .join("\n");
+
+  return wrapFullPrintDocument(
+    `${categoryTitleKr} (${deck.short_label_kr}) - BADA 변화표 테스트지`,
+    pagesHtml,
+    totalPages
+  );
+}
+
+export function printSpecialFormsTestHtml(options: PrintSpecialFormsOptions): void {
+  const html = buildSpecialFormsTestHtml(options);
+  const win =
+    options.preOpenedWindow || window.open("", "_blank", "width=1060,height=920");
+  if (!win) return;
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+}
+
+function wrapFullPrintDocument(
+  docTitle: string,
+  pagesHtml: string,
+  totalPages: number
+): string {
   return `<!doctype html>
 <html lang="ko">
 <head>
@@ -1339,6 +1585,46 @@ export function buildVocabWorksheetHtml(options: PrintVocabWorksheetOptions): st
   .tt-kr { font-size: 13.5px; font-weight: 700; color: #0f172a; line-height: 1.2; word-break: keep-all; }
   .test-table-compact .tt-en { font-size: 13.5px; }
   .test-table-compact .tt-kr { font-size: 11.5px; }
+
+  /* Grammar Forms Test Table */
+  .forms-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .forms-table th {
+    background: #f0f9ff; color: #0369a1; border: 1.3px solid #94a3b8;
+    font-size: 12px; font-weight: 800; padding: 6px 5px; text-align: center;
+  }
+  .forms-table td {
+    border: 1px solid #94a3b8; padding: 4px 7px; vertical-align: middle; height: 36px; background: #ffffff;
+  }
+  .forms-table tbody tr:nth-child(even) td { background: #fafcff; }
+  .forms-table-dense td { height: 29px; padding: 2px 6px; }
+  .forms-table-5col th { font-size: 11px; padding: 6px 4px; }
+  .forms-table-5col td { height: 58px; padding: 5px 6px; }
+  .forms-table .forms-no {
+    width: 34px; text-align: center; font-family: "Fredoka", sans-serif;
+    font-size: 12px; font-weight: 700; color: #475569;
+  }
+  .forms-table .forms-kr-th,
+  .forms-table .forms-kr { width: 23%; }
+  .forms-table-5col .forms-kr-th,
+  .forms-table-5col .forms-kr { width: 19%; }
+  .forms-table .forms-kr {
+    font-size: 12px; font-weight: 700; color: #1e293b; word-break: keep-all; line-height: 1.2;
+  }
+  .forms-table-dense .forms-kr { font-size: 11.5px; }
+  .forms-table .forms-clue {
+    font-family: "Andika", sans-serif; font-size: 14.5px; font-weight: 700;
+    color: #0f172a; text-align: center; word-break: break-word;
+  }
+  .forms-table-dense .forms-clue { font-size: 13.5px; }
+  .forms-table .forms-blank { background: #ffffff; }
+  .forms-table .forms-na {
+    text-align: center; color: #94a3b8; font-weight: 700; background: #f8fafc !important;
+  }
+  .forms-table .forms-ans-cell {
+    font-family: "Andika", sans-serif; font-size: 13.5px; font-weight: 700;
+    color: #0369a1; text-align: center; word-break: break-word;
+  }
+  .forms-table-dense .forms-ans-cell { font-size: 12.5px; }
 
   /* Teacher Answer Key */
   .ans-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 16px; align-content: flex-start; }

@@ -256,6 +256,7 @@ module.exports = {
   getStudentVocabState: vocabMod.getStudentVocabState,
   getPublicVocabCatalog: vocabMod.getPublicVocabCatalog,
   getVocabUnitContent: vocabMod.getVocabUnitContent,
+  getSpecialVocabDeck: vocabMod.getSpecialVocabDeck,
   buildVocabQuiz: vocabMod.buildVocabQuiz,
   submitVocabAttempt: vocabMod.submitVocabAttempt,
   updateStudentVocabSettings: vocabMod.updateStudentVocabSettings,
