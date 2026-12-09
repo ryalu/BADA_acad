@@ -1235,6 +1235,28 @@ async function planBookPagesWithLLM({
   }
 }
 
+function flattenArtSpecToString(val) {
+  if (val == null) return "";
+  if (typeof val === "string") {
+    const clean = val.trim();
+    return /^\[object\s+object\]$/i.test(clean) ? "" : clean;
+  }
+  if (Array.isArray(val)) {
+    return val.map(flattenArtSpecToString).filter(Boolean).join("; ");
+  }
+  if (typeof val === "object") {
+    return Object.entries(val)
+      .map(([k, v]) => {
+        const flat = flattenArtSpecToString(v);
+        return flat ? `${k}: ${flat}` : "";
+      })
+      .filter(Boolean)
+      .join(". ");
+  }
+  const s = String(val).trim();
+  return /^\[object\s+object\]$/i.test(s) ? "" : s;
+}
+
 async function generateSingleImageB64(prompt, size = "1536x1024", openaiKey = "") {
   const tryModels = [process.env.OPENAI_IMAGE_MODEL || "gpt-image-1-mini", "gpt-image-1.5"];
   const quality = size === "1024x1536" ? "medium" : process.env.OPENAI_IMAGE_QUALITY || "low";
@@ -1256,14 +1278,18 @@ async function generateSingleImageB64(prompt, size = "1536x1024", openaiKey = ""
           output_compression: size === "1024x1536" ? 78 : 75
         })
       });
-      if (!imgRes.ok) continue;
+      if (!imgRes.ok) {
+        const errTxt = await imgRes.text().catch(() => "");
+        console.warn(`⚠️ [BADA IMG] ${model} HTTP ${imgRes.status}:`, errTxt.slice(0, 220));
+        continue;
+      }
       const imgData = await imgRes.json();
       const b64 = imgData?.data?.[0]?.b64_json || "";
       if (b64) {
         return `data:image/jpeg;base64,${b64}`;
       }
-    } catch (_) {
-      // try fallback model
+    } catch (err) {
+      console.warn(`⚠️ [BADA IMG] ${model} 호출 예외:`, err?.message || err);
     }
   }
   return "";
@@ -1306,11 +1332,11 @@ async function planIllustrationScenesChunk({
       `${characterInstruction} ` +
       "Step 3 (`cover_scene`): Design a vertical front-cover composition featuring this story's actual main cast/subject in their exact locked outfits and setting in the middle 55%, keeping clean calm backdrop space in the top 22% for overlaid title text and uncluttered ground in the bottom 18% — STRICTLY ZERO text, letters, words, numbers, logos, or borders in the artwork. " +
       "Step 4 (`pages`): For each listed `page_index`, write `scene_action` faithfully depicting that page's concrete actions, emotions, objects, and any `[Scene direction]`, explicitly re-stating visible characters' exact locked outfits/appearance from `character_sheet`, with STRICTLY ZERO written text, letters, or numbers inside the artwork. " +
-      "Return ONLY JSON: { \"book_mood\": \"...\", \"chosen_style_category\": \"...\", \"art_style_bible\": \"...\", \"character_sheet\": \"...\", \"cover_scene\": \"...\", \"pages\": [ { \"page_index\": 0, \"scene_caption_kr\": \"짧은 한국어 장면 설명 (~해요 체)\", \"key_objects\": [\"object1\", \"object2\"], \"scene_action\": \"...\" } ] }."
+      "Return ONLY JSON (all string fields such as art_style_bible, character_sheet, cover_scene, and scene_action MUST be plain flat text strings, NEVER nested JSON objects): { \"book_mood\": \"...\", \"chosen_style_category\": \"...\", \"art_style_bible\": \"...\", \"character_sheet\": \"...\", \"cover_scene\": \"...\", \"pages\": [ { \"page_index\": 0, \"scene_caption_kr\": \"짧은 한국어 장면 설명 (~해요 체)\", \"key_objects\": [\"object1\", \"object2\"], \"scene_action\": \"...\" } ] }."
     : "You are continuing the scene plan for later pages of the SAME illustrated book using the locked art style bible and character sheet. " +
       `${MANDATORY_SOURCE_FIDELITY_RULE} ` +
       "Keep visual style, palette, recurring characters, outfits, and cameos 100% identical to the locked bibles. " +
-      "For each listed `page_index`, write `scene_action` (zero text/letters/numbers in artwork), `scene_caption_kr` (~해요 체), and `key_objects`. " +
+      "For each listed `page_index`, write `scene_action` (plain string, zero text/letters/numbers in artwork), `scene_caption_kr` (~해요 체), and `key_objects`. " +
       "Return ONLY JSON: { \"pages\": [ { \"page_index\": 0, \"scene_caption_kr\": \"...\", \"key_objects\": [\"...\"], \"scene_action\": \"...\" } ] }.";
 
   const resp = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -1368,9 +1394,9 @@ async function generatePageIllustrationsWithLLM({
   try {
     const presetKey = String(artDirection?.style_preset || "auto").trim();
     const presetDesc = ART_STYLE_PRESETS[presetKey] || "";
-    const characterNote = String(artDirection?.character_note || "").trim();
-    const lockedStyleBible = String(artDirection?.art_style_bible || "").trim();
-    const lockedCharacterSheet = String(artDirection?.character_sheet || "").trim();
+    const characterNote = flattenArtSpecToString(artDirection?.character_note);
+    const lockedStyleBible = flattenArtSpecToString(artDirection?.art_style_bible);
+    const lockedCharacterSheet = flattenArtSpecToString(artDirection?.character_sheet);
 
     const chunkSize = 8;
     const firstSlice = pages.slice(0, chunkSize);
@@ -1390,23 +1416,21 @@ async function generatePageIllustrationsWithLLM({
 
     const styleBible = (
       lockedStyleBible ||
-      String(
-        firstParsed.art_style_bible ||
-          presetDesc ||
-          "Consistent high-craft book illustration with a cohesive rendering medium, expressive lighting, vivid character acting, and unified color palette across cover and every page, ZERO text or letters anywhere."
-      )
+      flattenArtSpecToString(firstParsed.art_style_bible) ||
+      presetDesc ||
+      "Consistent high-craft book illustration with a cohesive rendering medium, expressive lighting, vivid character acting, and unified color palette across cover and every page, ZERO text or letters anywhere."
     ).trim();
 
-    const generatedCharSheet = String(firstParsed.character_sheet || "").trim();
+    const generatedCharSheet = flattenArtSpecToString(firstParsed.character_sheet);
     const characterSheet =
       lockedCharacterSheet && generatedCharSheet && generatedCharSheet !== lockedCharacterSheet
         ? `${lockedCharacterSheet} (Part characters: ${generatedCharSheet})`.slice(0, 1950)
         : (lockedCharacterSheet || generatedCharSheet || characterNote).trim();
 
     const sharedPrefix = `${styleBible}${characterSheet ? ` Locked Characters, Clothing & Original Visual Fidelity (identical appearance across cover, spreads, and series parts): ${characterSheet}.` : ""}`;
-    const coverScene = String(
-      firstParsed.cover_scene ||
-        `Iconic book cover scene for "${title}" starring the exact characters, attire, and setting from the story, open backdrop in top 22% and calm ground in bottom 18%.`
+    const coverScene = (
+      flattenArtSpecToString(firstParsed.cover_scene) ||
+      `Iconic book cover scene for "${title}" starring the exact characters, attire, and setting from the story, open backdrop in top 22% and calm ground in bottom 18%.`
     ).trim();
 
     const llmPages = [...(Array.isArray(firstParsed.pages) ? firstParsed.pages : [])];
@@ -1441,7 +1465,11 @@ async function generatePageIllustrationsWithLLM({
     const pageJobs = pages.map((p) => {
       const match =
         llmPages.find((lp) => Number(lp.page_index) === p.page_index) || llmPages[p.page_index];
-      const sceneAction = String(match?.scene_action || match?.image_prompt || p.text).trim();
+      const sceneAction = (
+        flattenArtSpecToString(match?.scene_action) ||
+        flattenArtSpecToString(match?.image_prompt) ||
+        p.text
+      ).trim();
       const visualPrompt = `${sharedPrefix} Wide horizontal 3:2 book illustration for page ${p.page_index + 1}: ${sceneAction}. Match the exact rendering style, palette, lighting, and character/attire/prop designs of the front cover. STRICTLY ZERO text, letters, words, numbers, captions, or speech bubbles anywhere in the image.`;
       return {
         kind: "page",
@@ -1563,9 +1591,9 @@ async function regenerateSinglePageIllustrationWithLLM({
   const pageObj = isCover ? null : pages.find((p) => Number(p.page_index) === targetIdx) || pages[targetIdx];
   const presetKey = String(artDirection?.style_preset || "auto").trim();
   const presetDesc = ART_STYLE_PRESETS[presetKey] || "";
-  const characterNote = String(artDirection?.character_note || "").trim();
-  const savedStyleBible = String(artDirection?.art_style_bible || presetDesc || "").trim();
-  const savedCharacterSheet = String(artDirection?.character_sheet || characterNote || "").trim();
+  const characterNote = flattenArtSpecToString(artDirection?.character_note);
+  const savedStyleBible = flattenArtSpecToString(artDirection?.art_style_bible) || presetDesc;
+  const savedCharacterSheet = flattenArtSpecToString(artDirection?.character_sheet) || characterNote;
 
   const resp = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
@@ -1608,9 +1636,18 @@ async function regenerateSinglePageIllustrationWithLLM({
   }
   const data = await resp.json();
   const parsed = JSON.parse(data?.choices?.[0]?.message?.content || "{}");
-  const nextStyleBible = String(parsed.art_style_bible || savedStyleBible || "Cohesive children's book illustration, ZERO text.").trim();
-  const nextCharacterSheet = String(parsed.character_sheet || savedCharacterSheet || "").trim();
-  const sceneAction = String(parsed.scene_action || customPromptHint || pageObj?.text || title).trim();
+  const nextStyleBible = (
+    flattenArtSpecToString(parsed.art_style_bible) ||
+    savedStyleBible ||
+    "Cohesive children's book illustration, ZERO text."
+  ).trim();
+  const nextCharacterSheet = (flattenArtSpecToString(parsed.character_sheet) || savedCharacterSheet || "").trim();
+  const sceneAction = (
+    flattenArtSpecToString(parsed.scene_action) ||
+    customPromptHint ||
+    pageObj?.text ||
+    title
+  ).trim();
 
   const fullPrompt = `${nextStyleBible}${nextCharacterSheet ? ` Locked Characters, Clothing & Original Visual Fidelity: ${nextCharacterSheet}.` : ""} ${
     isCover

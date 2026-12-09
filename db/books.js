@@ -357,6 +357,13 @@ function normalizePagesBlueprint(rawPages) {
     .filter(Boolean);
 }
 
+function cleanArtString(val, maxLen = 2000) {
+  if (val == null) return "";
+  const s = String(val).trim();
+  if (!s || /^\[object\s+object\]$/i.test(s)) return "";
+  return s.slice(0, maxLen);
+}
+
 function normalizeArtDirection(rawAd, existingAd = {}) {
   const base = existingAd && typeof existingAd === "object" ? { ...existingAd } : {};
   if (!rawAd || typeof rawAd !== "object") {
@@ -367,20 +374,20 @@ function normalizeArtDirection(rawAd, existingAd = {}) {
     : base.style_preset || "auto";
   const nextCharNote =
     rawAd.character_note !== undefined
-      ? String(rawAd.character_note || "").trim().slice(0, 1500)
-      : String(base.character_note || "").trim();
+      ? cleanArtString(rawAd.character_note, 1500)
+      : cleanArtString(base.character_note, 1500);
   const nextInheritId =
     rawAd.inherit_from_book_id !== undefined
-      ? String(rawAd.inherit_from_book_id || "").trim().slice(0, 120)
-      : String(base.inherit_from_book_id || "").trim();
+      ? cleanArtString(rawAd.inherit_from_book_id, 120)
+      : cleanArtString(base.inherit_from_book_id, 120);
 
   // Clear cached style bible / character sheet when teacher explicitly edits style preset, character note, or parent series link
   const presetChanged = rawAd.style_preset !== undefined && nextPreset !== (base.style_preset || "auto");
   const noteChanged =
-    rawAd.character_note !== undefined && nextCharNote !== String(base.character_note || "").trim();
+    rawAd.character_note !== undefined && nextCharNote !== cleanArtString(base.character_note, 1500);
   const inheritChanged =
     rawAd.inherit_from_book_id !== undefined &&
-    nextInheritId !== String(base.inherit_from_book_id || "").trim();
+    nextInheritId !== cleanArtString(base.inherit_from_book_id, 120);
 
   const out = {
     style_preset: nextPreset
@@ -390,18 +397,18 @@ function normalizeArtDirection(rawAd, existingAd = {}) {
 
   const bible =
     rawAd.art_style_bible !== undefined
-      ? String(rawAd.art_style_bible || "").trim().slice(0, 2000)
+      ? cleanArtString(rawAd.art_style_bible, 2000)
       : presetChanged || inheritChanged
         ? ""
-        : String(base.art_style_bible || "").trim();
+        : cleanArtString(base.art_style_bible, 2000);
   if (bible) out.art_style_bible = bible;
 
   const sheet =
     rawAd.character_sheet !== undefined
-      ? String(rawAd.character_sheet || "").trim().slice(0, 2000)
+      ? cleanArtString(rawAd.character_sheet, 2000)
       : presetChanged || noteChanged || inheritChanged
         ? ""
-        : String(base.character_sheet || "").trim();
+        : cleanArtString(base.character_sheet, 2000);
   if (sheet) out.character_sheet = sheet;
 
   if (rawAd.has_prepared_art !== undefined) {
@@ -414,7 +421,14 @@ function normalizeArtDirection(rawAd, existingAd = {}) {
 
 async function resolveInheritedArtDirection(artDirection, selfBookId = "") {
   const ad = artDirection && typeof artDirection === "object" ? { ...artDirection } : {};
-  const parentId = String(ad.inherit_from_book_id || "").trim();
+  const cleanedSelfBible = cleanArtString(ad.art_style_bible, 2000);
+  const cleanedSelfSheet = cleanArtString(ad.character_sheet, 2000);
+  if (cleanedSelfBible) ad.art_style_bible = cleanedSelfBible;
+  else delete ad.art_style_bible;
+  if (cleanedSelfSheet) ad.character_sheet = cleanedSelfSheet;
+  else delete ad.character_sheet;
+
+  const parentId = cleanArtString(ad.inherit_from_book_id, 120);
   if (!parentId || parentId === selfBookId) return ad;
 
   const pgPool = getPgPool();
@@ -428,6 +442,8 @@ async function resolveInheritedArtDirection(artDirection, selfBookId = "") {
   if (!parentRow) return ad;
 
   const parentAd = parseJsonField(parentRow.art_direction_json, {});
+  const parentBible = cleanArtString(parentAd.art_style_bible, 2000);
+  const parentSheet = cleanArtString(parentAd.character_sheet, 2000);
   const next = {
     ...ad,
     style_preset:
@@ -436,13 +452,13 @@ async function resolveInheritedArtDirection(artDirection, selfBookId = "") {
         : parentAd.style_preset || "auto"
   };
   if (ad.character_note || parentAd.character_note) {
-    next.character_note = ad.character_note || parentAd.character_note;
+    next.character_note = cleanArtString(ad.character_note || parentAd.character_note, 1500);
   }
-  if (parentAd.art_style_bible) {
-    next.art_style_bible = parentAd.art_style_bible;
+  if (parentBible) {
+    next.art_style_bible = parentBible;
   }
-  if (parentAd.character_sheet) {
-    next.character_sheet = parentAd.character_sheet;
+  if (parentSheet) {
+    next.character_sheet = parentSheet;
   }
   return next;
 }
