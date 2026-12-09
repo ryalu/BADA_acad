@@ -320,7 +320,13 @@ const server = http.createServer(async (req, res) => {
         if (!bookId) throw new Error("bookId is required.");
         const onlyIllustrations = body.fullReanalyze ? false : true;
         if (body.async) {
-          ensureBookIllustrations(bookId, { force: true, onlyIllustrations }).catch(() => {});
+          ensureBookIllustrations(bookId, { force: true, onlyIllustrations })
+            .then(() => {
+              if (body.fullReanalyze) {
+                return getOrCreateBookWorksheets(bookId, true).catch(() => {});
+              }
+            })
+            .catch(() => {});
           return sendJson(res, 200, { ok: true, status: "started", bookId });
         }
         const result = await ensureBookIllustrations(bookId, { force: true, onlyIllustrations });
@@ -398,7 +404,7 @@ const server = http.createServer(async (req, res) => {
         const created = await createBook(body);
         const updatedBootstrap = await getAllBootstrapData();
         if (!body.skipAutoIllustrations) {
-          ensureBookIllustrations(created.book.id).catch(() => {});
+          ensureBookIllustrations(created.book.id, { onlyIllustrations: true }).catch(() => {});
         }
         getOrCreateBookWorksheets(created.book.id, false).catch(() => {});
         return sendJson(res, 200, {

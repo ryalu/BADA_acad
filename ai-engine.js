@@ -836,11 +836,84 @@ function generateTeacherQuestions({ studentName, bookTitle, weakPoints, strongPo
   ];
 }
 
+async function callExternalTextAnalysisBatch({
+  batchSentences,
+  offset = 0,
+  level = "Level 2",
+  includeMeta = true,
+  useOpenAI,
+  useGemini,
+  openaiKey,
+  geminiKey
+}) {
+  const systemPrompt =
+    "You are an elementary English storybook curriculum analyzer for Korean students (BADA English). " +
+    `Return ONLY valid JSON with keys: vocab, chunks, sentence_translations${includeMeta ? ", core_expressions, speaking_questions" : ""}. ` +
+    "1) vocab: array of {word (lowercase), surface (exact token in story), meaning_kr (natural Korean gloss for this story's context), phonetic (IPA like /ˈwɔː.tər/), pos (Korean POS like 명사/동사/형용사/부사/전치사/관사/대명사), popo_tip (very short 10-20 char Korean tip)}. CRITICAL: Include EVERY SINGLE unique word that appears in these sentences — do NOT skip short words, articles, pronouns, prepositions, plurals, or verb forms. " +
+    `2) chunks: array of {sentence_index (exact integer in ${offset}..${offset + batchSentences.length - 1}), text (exact English phrase substring), meaning_kr (warm fairy-tale Korean phrase meaning)}. Split EVERY sentence into natural 2-5 word reading chunks covering the whole sentence in order. ` +
+    `${
+      includeMeta
+        ? "3) core_expressions: 3-4 items of {rank, expression, meaning_kr, pattern_note}. " +
+          "4) sentence_translations: array of {index, en, kr} for EVERY sentence in order. CRITICAL TONE: Translate `kr` in a warm, gentle Korean children's picture-book storytelling voice (그림책 동화 구연체: ~해요, ~예요, ~보아요, ~답니다, ~했어요!). NEVER use stiff declarative '~다.' or harsh imperative '~해라/~봐라'. " +
+          "5) speaking_questions: 3-4 items of {en (question encouraging the student to USE the expressions learned, not just plot trivia), kr (Korean subtitle/guide), target (expected English sample answer), expression}."
+        : "3) sentence_translations: array of {index, en, kr} for EVERY sentence in order. CRITICAL TONE: Translate `kr` in a warm, gentle Korean children's picture-book storytelling voice (그림책 동화 구연체: ~해요, ~예요, ~보아요, ~답니다, ~했어요!). NEVER use stiff declarative '~다.' or harsh imperative '~해라/~봐라'."
+    }`;
+
+  const numberedSentences = batchSentences.map((s, i) => `${offset + i}: ${s}`).join("\n");
+  const userPrompt = `Level: ${level}\nStory excerpt:\n${batchSentences.join(" ")}\n\nPre-segmented sentences (${offset}-indexed — align sentence_translations[].index and chunks[].sentence_index strictly to ${offset}..${offset + batchSentences.length - 1}):\n${numberedSentences}`;
+
+  let rawJsonText = "";
+  if (useOpenAI) {
+    const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
+    const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${openaiKey}`
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.25,
+        max_tokens: 12000,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt }
+        ]
+      })
+    });
+    if (!resp.ok) throw new Error(`OpenAI HTTP ${resp.status}`);
+    const data = await resp.json();
+    rawJsonText = data?.choices?.[0]?.message?.content || "";
+  } else if (useGemini) {
+    const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+    const resp = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
+        generationConfig: {
+          temperature: 0.3,
+          responseMimeType: "application/json"
+        }
+      })
+    });
+    if (!resp.ok) throw new Error(`Gemini HTTP ${resp.status}`);
+    const data = await resp.json();
+    rawJsonText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  }
+
+  if (!rawJsonText) throw new Error("Empty external LLM JSON response");
+  return JSON.parse(rawJsonText);
+}
+
 /**
  * External LLM API Integration (OpenAI / Gemini) for Storybook Analysis
  * - Reads LLM_PROVIDER ('auto' | 'openai' | 'gemini' | 'local')
  * - Reads OPENAI_API_KEY (+ OPENAI_MODEL) or GEMINI_API_KEY (+ GEMINI_MODEL)
- * - Falls back seamlessly to built-in deterministic analyzer when no API key is configured.
+ * - Automatically batches long books (>20 sentences or >1,400 chars) into 18-sentence slices so JSON never truncates.
+ * - Falls back gracefully per failed slice instead of discarding the entire book.
  */
 async function analyzeTextWithExternalLLM(rawText, level = "Level 2") {
   const providerPref = String(process.env.LLM_PROVIDER || "auto").toLowerCase();
@@ -853,72 +926,115 @@ async function analyzeTextWithExternalLLM(rawText, level = "Level 2") {
 
   if (!useOpenAI && !useGemini) return null;
 
-  const systemPrompt =
-    "You are an elementary English storybook curriculum analyzer for Korean students (BADA English). " +
-    "Return ONLY valid JSON with keys: vocab, chunks, core_expressions, sentence_translations, speaking_questions. " +
-    "1) vocab: array of {word (lowercase), surface (exact token in story), meaning_kr (natural Korean gloss for this story's context), phonetic (IPA like /ˈwɔː.tər/), pos (Korean POS like 명사/동사/형용사/부사/전치사/관사/대명사), popo_tip (very short 10-20 char Korean tip)}. CRITICAL: Include EVERY SINGLE unique word that appears in the story — do NOT skip short words, articles, pronouns, prepositions, plurals, or verb forms (e.g., a, the, in, my, on, is, goes, friends, flowers). " +
-    "2) chunks: array of {sentence_index (0-based), text (exact English phrase substring), meaning_kr (warm fairy-tale Korean phrase meaning)}. Split EVERY sentence into natural 2-5 word reading chunks covering the whole sentence in order. " +
-    "3) core_expressions: 3-4 items of {rank, expression, meaning_kr, pattern_note}. " +
-    "4) sentence_translations: array of {index, en, kr} for EVERY sentence in order. CRITICAL TONE: Translate `kr` in a warm, gentle Korean children's picture-book storytelling voice (그림책 동화 구연체: ~해요, ~예요, ~보아요, ~답니다, ~했어요!). NEVER use stiff declarative '~다.' or harsh imperative '~해라/~봐라'. " +
-    "5) speaking_questions: 3-4 items of {en (question encouraging the student to USE the expressions learned, not just plot trivia), kr (Korean subtitle/guide), target (expected English sample answer), expression}.";
-
   const sentences = splitTextIntoSentences(rawText);
-  const numberedSentences = sentences.map((s, i) => `${i}: ${s}`).join("\n");
-  const userPrompt = `Level: ${level}\nStory text:\n${rawText.trim()}\n\nPre-segmented sentences (0-indexed — align sentence_translations and chunks strictly to these indices):\n${numberedSentences}`;
+  if (sentences.length === 0) return null;
 
-  try {
-    let rawJsonText = "";
-    if (useOpenAI) {
-      const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
-      const resp = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${openaiKey}`
-        },
-        body: JSON.stringify({
-          model,
-          temperature: 0.25,
-          max_tokens: 12000,
-          response_format: { type: "json_object" },
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt }
-          ]
-        })
+  const batchSize = 18;
+  const shouldBatch = sentences.length > 20 || String(rawText || "").length > 1400;
+  const effectiveBatchSize = shouldBatch ? batchSize : sentences.length;
+
+  const mergedVocab = [];
+  const seenVocab = new Set();
+  const mergedChunks = [];
+  const translationMap = new Map();
+  let coreExpressions = [];
+  let speakingQuestions = [];
+  let succeededBatches = 0;
+
+  for (let offset = 0; offset < sentences.length; offset += effectiveBatchSize) {
+    const slice = sentences.slice(offset, offset + effectiveBatchSize);
+    const includeMeta = offset === 0;
+    try {
+      const parsed = await callExternalTextAnalysisBatch({
+        batchSentences: slice,
+        offset,
+        level,
+        includeMeta,
+        useOpenAI,
+        useGemini,
+        openaiKey,
+        geminiKey
       });
-      if (!resp.ok) throw new Error(`OpenAI HTTP ${resp.status}`);
-      const data = await resp.json();
-      rawJsonText = data?.choices?.[0]?.message?.content || "";
-    } else if (useGemini) {
-      const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
-      const resp = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
-          generationConfig: {
-            temperature: 0.3,
-            responseMimeType: "application/json"
+
+      succeededBatches += 1;
+
+      if (Array.isArray(parsed.vocab)) {
+        for (const v of parsed.vocab) {
+          const normKey = String(v?.word || v?.surface || "").toLowerCase().replace(/[^a-z']/g, "");
+          if (normKey && !seenVocab.has(normKey)) {
+            seenVocab.add(normKey);
+            mergedVocab.push(v);
           }
-        })
-      });
-      if (!resp.ok) throw new Error(`Gemini HTTP ${resp.status}`);
-      const data = await resp.json();
-      rawJsonText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-    }
+        }
+      }
 
-    if (!rawJsonText) return null;
-    const parsed = JSON.parse(rawJsonText);
-    return {
-      provider: useOpenAI ? "openai" : "gemini",
-      parsed
-    };
-  } catch (err) {
-    console.warn("⚠️ [BADA LLM] 외부 LLM 호출 실패 ➔ 내장 분석기로 자동 전환:", err.message);
+      const rawSt = Array.isArray(parsed.sentence_translations) ? parsed.sentence_translations : [];
+      const rawCh = Array.isArray(parsed.chunks) ? parsed.chunks : [];
+      const indicesLookGlobal =
+        offset === 0 ||
+        rawSt.some((st) => Number(st?.index) >= offset) ||
+        rawCh.some((c) => Number(c?.sentence_index) >= offset);
+
+      rawSt.forEach((st, localPos) => {
+        const rawIdx = Number.isInteger(Number(st?.index)) ? Number(st.index) : offset + localPos;
+        const globalIdx = !indicesLookGlobal && rawIdx < slice.length ? offset + rawIdx : rawIdx;
+        if (globalIdx >= 0 && globalIdx < sentences.length && !translationMap.has(globalIdx)) {
+          translationMap.set(globalIdx, {
+            index: globalIdx,
+            en: sentences[globalIdx],
+            kr: String(st?.kr || "").trim()
+          });
+        }
+      });
+
+      rawCh.forEach((c) => {
+        const rawIdx = Number(c?.sentence_index);
+        if (!Number.isInteger(rawIdx) || rawIdx < 0) return;
+        const globalIdx = !indicesLookGlobal && rawIdx < slice.length ? offset + rawIdx : rawIdx;
+        if (globalIdx >= 0 && globalIdx < sentences.length && c?.text) {
+          mergedChunks.push({ ...c, sentence_index: globalIdx });
+        }
+      });
+
+      if (includeMeta) {
+        if (Array.isArray(parsed.core_expressions) && parsed.core_expressions.length) {
+          coreExpressions = parsed.core_expressions;
+        }
+        if (Array.isArray(parsed.speaking_questions) && parsed.speaking_questions.length) {
+          speakingQuestions = parsed.speaking_questions;
+        }
+      }
+    } catch (err) {
+      console.warn(
+        `⚠️ [BADA LLM] 외부 LLM 배치(${offset}..${offset + slice.length - 1}) 실패:`,
+        err.message
+      );
+    }
+  }
+
+  if (succeededBatches === 0) {
     return null;
   }
+
+  const orderedTranslations = sentences.map((en, idx) => {
+    const hit = translationMap.get(idx);
+    return {
+      index: idx,
+      en,
+      kr: hit?.kr || ""
+    };
+  });
+
+  return {
+    provider: useOpenAI ? "openai" : "gemini",
+    parsed: {
+      vocab: mergedVocab,
+      chunks: mergedChunks,
+      sentence_translations: orderedTranslations,
+      core_expressions: coreExpressions,
+      speaking_questions: speakingQuestions
+    }
+  };
 }
 
 const ART_STYLE_PRESETS = {
@@ -1153,6 +1269,82 @@ async function generateSingleImageB64(prompt, size = "1536x1024", openaiKey = ""
   return "";
 }
 
+async function planIllustrationScenesChunk({
+  title,
+  level,
+  fullText,
+  pageSlice,
+  presetKey,
+  presetDesc,
+  characterNote,
+  lockedStyleBible,
+  lockedCharacterSheet,
+  includeMeta,
+  openaiKey
+}) {
+  const pagesPrompt = pageSlice
+    .map(
+      (p) =>
+        `Page ${p.page_index}: "${p.text}"${p.scene_note ? ` [Scene direction: ${p.scene_note}]` : ""}`
+    )
+    .join("\n");
+
+  const styleStepInstruction = lockedStyleBible
+    ? `Step 1 (MANDATORY LOCKED SERIES ART STYLE BIBLE): DO NOT alter visual medium, rendering finish, lighting, palette, or linework — MUST look painted by the exact same illustrator as Part 1: "${lockedStyleBible}". Keep \`art_style_bible\` aligned strictly to this locked bible.`
+    : presetDesc
+      ? `Step 1 (Locked Visual Medium): Use this required visual style strictly across cover and every page: "${presetDesc}". Expand lighting, color mood, and finish inside \`art_style_bible\` while staying 100% faithful to that required medium.`
+      : "Step 1 (Analyze THIS book & choose a tailored visual style): Read the book's title, reading level, genre, emotional energy, setting, and pacing. Pick the ONE rendering style that truly fits THIS story's atmosphere — do NOT default to classic soft wash for every book. Freely select across a wide visual spectrum: stylized 3D CGI animation, crisp modern 2D cel-shaded cartoon, bold tactile gouache/graphic illustration, stop-motion claymation diorama, dynamic adventure comic art, atmospheric cinematic digital painting, OR gentle classic colored-pencil/wash ONLY when the story itself feels quiet or dreamy. Lock medium, palette, lighting, and rendering finish inside `art_style_bible`.";
+
+  const characterInstruction = lockedCharacterSheet
+    ? `Step 2 (MANDATORY LOCKED SERIES CHARACTER & CAMEO SHEET): Keep all recurring characters, outfits, and cameos (such as baby whale Popo if present in Character Note) 100% identical to Part 1: "${lockedCharacterSheet}". Also specify any newly appearing characters in this part in the exact same style so every spread stays consistent.`
+    : "Step 2 (Story-grounded `character_sheet` — strict fidelity & in-book consistency): Derive EVERY protagonist, supporting character, and recurring hero prop strictly from THIS book's title, original text, and Character Note. Document EXACT outfits (garment types, colors, patterns, hats, scarves, ribbons, shoes), physical traits (hair style/color, fur/plumage, age, build, distinguishing props), and setting details. If humans or everyday objects appear, keep their locked clothing, hair, props, and proportions identical from cover through final page.";
+
+  const systemContent = includeMeta
+    ? "You are a versatile book art director designing ONE visually unified illustrated book where the FRONT COVER and EVERY INSIDE SPREAD look created by the exact same artist/studio with 100% consistent characters, attire, palette, lighting, and atmosphere. " +
+      `${MANDATORY_SOURCE_FIDELITY_RULE} ` +
+      `${styleStepInstruction} ` +
+      `${characterInstruction} ` +
+      "Step 3 (`cover_scene`): Design a vertical front-cover composition featuring this story's actual main cast/subject in their exact locked outfits and setting in the middle 55%, keeping clean calm backdrop space in the top 22% for overlaid title text and uncluttered ground in the bottom 18% — STRICTLY ZERO text, letters, words, numbers, logos, or borders in the artwork. " +
+      "Step 4 (`pages`): For each listed `page_index`, write `scene_action` faithfully depicting that page's concrete actions, emotions, objects, and any `[Scene direction]`, explicitly re-stating visible characters' exact locked outfits/appearance from `character_sheet`, with STRICTLY ZERO written text, letters, or numbers inside the artwork. " +
+      "Return ONLY JSON: { \"book_mood\": \"...\", \"chosen_style_category\": \"...\", \"art_style_bible\": \"...\", \"character_sheet\": \"...\", \"cover_scene\": \"...\", \"pages\": [ { \"page_index\": 0, \"scene_caption_kr\": \"짧은 한국어 장면 설명 (~해요 체)\", \"key_objects\": [\"object1\", \"object2\"], \"scene_action\": \"...\" } ] }."
+    : "You are continuing the scene plan for later pages of the SAME illustrated book using the locked art style bible and character sheet. " +
+      `${MANDATORY_SOURCE_FIDELITY_RULE} ` +
+      "Keep visual style, palette, recurring characters, outfits, and cameos 100% identical to the locked bibles. " +
+      "For each listed `page_index`, write `scene_action` (zero text/letters/numbers in artwork), `scene_caption_kr` (~해요 체), and `key_objects`. " +
+      "Return ONLY JSON: { \"pages\": [ { \"page_index\": 0, \"scene_caption_kr\": \"...\", \"key_objects\": [\"...\"], \"scene_action\": \"...\" } ] }.";
+
+  const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${openaiKey}`
+    },
+    body: JSON.stringify({
+      model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+      temperature: 0.45,
+      max_tokens: 5500,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: systemContent },
+        {
+          role: "user",
+          content:
+            `Book Title: ${title}\nLevel: ${level}\n` +
+            `${presetDesc ? `Selected Style Preset (${presetKey}): ${presetDesc}\n` : ""}` +
+            `${lockedStyleBible ? `MANDATORY LOCKED SERIES ART STYLE BIBLE:\n${lockedStyleBible}\n` : ""}` +
+            `${lockedCharacterSheet ? `MANDATORY LOCKED SERIES CHARACTER & CAMEO SHEET:\n${lockedCharacterSheet}\n` : ""}` +
+            `${characterNote ? `MANDATORY ORIGINAL CHARACTER & APPEARANCE SPEC (MUST FOLLOW EXACTLY IN COVER AND EVERY PAGE):\n${characterNote}\n` : ""}` +
+            `Full Story:\n${String(fullText || "").slice(0, 5000)}\n\nTarget Pages to Plan:\n${pagesPrompt}`
+        }
+      ]
+    })
+  });
+
+  if (!resp.ok) throw new Error(`OpenAI Scene Prompt HTTP ${resp.status}`);
+  const data = await resp.json();
+  return JSON.parse(data?.choices?.[0]?.message?.content || "{}");
+}
+
 async function generatePageIllustrationsWithLLM({
   title = "",
   fullText = "",
@@ -1160,6 +1352,7 @@ async function generatePageIllustrationsWithLLM({
   pages: explicitPages = null,
   artDirection = {},
   onlyMissingPageIndices = null,
+  onImageGenerated = null,
   returnMeta = false
 }) {
   const pages = splitSentencesIntoPages(fullText, explicitPages);
@@ -1176,67 +1369,74 @@ async function generatePageIllustrationsWithLLM({
     const presetKey = String(artDirection?.style_preset || "auto").trim();
     const presetDesc = ART_STYLE_PRESETS[presetKey] || "";
     const characterNote = String(artDirection?.character_note || "").trim();
-    const pagesPrompt = pages
-      .map(
-        (p) =>
-          `Page ${p.page_index}: "${p.text}"${p.scene_note ? ` [Scene direction: ${p.scene_note}]` : ""}`
-      )
-      .join("\n");
+    const lockedStyleBible = String(artDirection?.art_style_bible || "").trim();
+    const lockedCharacterSheet = String(artDirection?.character_sheet || "").trim();
 
-    const styleStepInstruction = presetDesc
-      ? `Step 1 (Locked Visual Medium): Use this required visual style strictly across cover and every page: "${presetDesc}". Expand lighting, color mood, and finish inside \`art_style_bible\` while staying 100% faithful to that required medium.`
-      : "Step 1 (Analyze THIS book & choose a tailored visual style): Read the book's title, reading level, genre, emotional energy, setting, and pacing. Pick the ONE rendering style that truly fits THIS story's atmosphere — do NOT default to classic soft wash for every book. Freely select across a wide visual spectrum: stylized 3D CGI animation, crisp modern 2D cel-shaded cartoon, bold tactile gouache/graphic illustration, stop-motion claymation diorama, dynamic adventure comic art, atmospheric cinematic digital painting, OR gentle classic colored-pencil/wash ONLY when the story itself feels quiet or dreamy. Lock medium, palette, lighting, and rendering finish inside `art_style_bible`.";
-
-    const resp = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${openaiKey}`
-      },
-      body: JSON.stringify({
-        model: process.env.OPENAI_MODEL || "gpt-4o-mini",
-        temperature: 0.45,
-        max_tokens: 4500,
-        response_format: { type: "json_object" },
-        messages: [
-          {
-            role: "system",
-            content:
-              "You are a versatile book art director designing ONE visually unified illustrated book where the FRONT COVER and EVERY INSIDE SPREAD look created by the exact same artist/studio with 100% consistent characters, attire, palette, lighting, and atmosphere. " +
-              `${MANDATORY_SOURCE_FIDELITY_RULE} ` +
-              `${styleStepInstruction} ` +
-              "Step 2 (Story-grounded `character_sheet` — strict fidelity & in-book consistency): Derive EVERY protagonist, supporting character, and recurring hero prop strictly from THIS book's title, original text, and Character Note. Document EXACT outfits (garment types, colors, patterns, hats, scarves, ribbons, shoes), physical traits (hair style/color, fur/plumage, age, build, distinguishing props), and setting details. If humans or everyday objects appear, keep their locked clothing, hair, props, and proportions identical from cover through final page. " +
-              "Step 3 (`cover_scene`): Design a vertical front-cover composition featuring this story's actual main cast/subject in their exact locked outfits and setting in the middle 55%, keeping clean calm backdrop space in the top 22% for overlaid title text and uncluttered ground in the bottom 18% — STRICTLY ZERO text, letters, words, numbers, logos, or borders in the artwork. " +
-              "Step 4 (`pages`): For each page index (0..N-1), write `scene_action` faithfully depicting that page's concrete actions, emotions, objects, and any `[Scene direction]`, explicitly re-stating visible characters' exact locked outfits/appearance from `character_sheet`, with STRICTLY ZERO written text, letters, or numbers inside the artwork. " +
-              "Return ONLY JSON: { \"book_mood\": \"...\", \"chosen_style_category\": \"...\", \"art_style_bible\": \"...\", \"character_sheet\": \"...\", \"cover_scene\": \"...\", \"pages\": [ { \"page_index\": 0, \"scene_caption_kr\": \"짧은 한국어 장면 설명 (~해요 체)\", \"key_objects\": [\"object1\", \"object2\"], \"scene_action\": \"...\" } ] }."
-          },
-          {
-            role: "user",
-            content:
-              `Book Title: ${title}\nLevel: ${level}\n` +
-              `${presetDesc ? `Selected Style Preset (${presetKey}): ${presetDesc}\n` : ""}` +
-              `${characterNote ? `MANDATORY ORIGINAL CHARACTER & APPEARANCE SPEC (MUST FOLLOW EXACTLY IN COVER AND EVERY PAGE):\n${characterNote}\n` : ""}` +
-              `Full Story:\n${fullText}\n\nPages:\n${pagesPrompt}`
-          }
-        ]
-      })
+    const chunkSize = 8;
+    const firstSlice = pages.slice(0, chunkSize);
+    const firstParsed = await planIllustrationScenesChunk({
+      title,
+      level,
+      fullText,
+      pageSlice: firstSlice,
+      presetKey,
+      presetDesc,
+      characterNote,
+      lockedStyleBible,
+      lockedCharacterSheet,
+      includeMeta: true,
+      openaiKey
     });
 
-    if (!resp.ok) throw new Error(`OpenAI Scene Prompt HTTP ${resp.status}`);
-    const data = await resp.json();
-    const parsed = JSON.parse(data?.choices?.[0]?.message?.content || "{}");
-    const styleBible = String(
-      parsed.art_style_bible ||
-        presetDesc ||
-        "Consistent high-craft book illustration with a cohesive rendering medium, expressive lighting, vivid character acting, and unified color palette across cover and every page, ZERO text or letters anywhere."
+    const styleBible = (
+      lockedStyleBible ||
+      String(
+        firstParsed.art_style_bible ||
+          presetDesc ||
+          "Consistent high-craft book illustration with a cohesive rendering medium, expressive lighting, vivid character acting, and unified color palette across cover and every page, ZERO text or letters anywhere."
+      )
     ).trim();
-    const characterSheet = String(parsed.character_sheet || characterNote || "").trim();
-    const sharedPrefix = `${styleBible}${characterSheet ? ` Locked Characters, Clothing & Original Visual Fidelity (identical appearance on cover and every page): ${characterSheet}.` : ""}`;
+
+    const generatedCharSheet = String(firstParsed.character_sheet || "").trim();
+    const characterSheet =
+      lockedCharacterSheet && generatedCharSheet && generatedCharSheet !== lockedCharacterSheet
+        ? `${lockedCharacterSheet} (Part characters: ${generatedCharSheet})`.slice(0, 1950)
+        : (lockedCharacterSheet || generatedCharSheet || characterNote).trim();
+
+    const sharedPrefix = `${styleBible}${characterSheet ? ` Locked Characters, Clothing & Original Visual Fidelity (identical appearance across cover, spreads, and series parts): ${characterSheet}.` : ""}`;
     const coverScene = String(
-      parsed.cover_scene ||
+      firstParsed.cover_scene ||
         `Iconic book cover scene for "${title}" starring the exact characters, attire, and setting from the story, open backdrop in top 22% and calm ground in bottom 18%.`
     ).trim();
-    const llmPages = Array.isArray(parsed.pages) ? parsed.pages : [];
+
+    const llmPages = [...(Array.isArray(firstParsed.pages) ? firstParsed.pages : [])];
+
+    for (let offset = chunkSize; offset < pages.length; offset += chunkSize) {
+      const nextSlice = pages.slice(offset, offset + chunkSize);
+      try {
+        const nextParsed = await planIllustrationScenesChunk({
+          title,
+          level,
+          fullText,
+          pageSlice: nextSlice,
+          presetKey,
+          presetDesc,
+          characterNote,
+          lockedStyleBible: styleBible,
+          lockedCharacterSheet: characterSheet,
+          includeMeta: false,
+          openaiKey
+        });
+        if (Array.isArray(nextParsed.pages)) {
+          llmPages.push(...nextParsed.pages);
+        }
+      } catch (chunkErr) {
+        console.warn(
+          `⚠️ [BADA IMG] 장면 프롬프트 배치(${offset}..${offset + nextSlice.length - 1}) 실패:`,
+          chunkErr.message
+        );
+      }
+    }
 
     const pageJobs = pages.map((p) => {
       const match =
@@ -1271,6 +1471,7 @@ async function generatePageIllustrationsWithLLM({
       allJobs = allJobs.filter((j) => targetSet.has(Number(j.page_index)));
     }
 
+    const chosenStyleCat = String(firstParsed.chosen_style_category || presetKey || "auto");
     const outputs = new Array(allJobs.length);
     const concurrency = 3;
     let cursor = 0;
@@ -1282,6 +1483,21 @@ async function generatePageIllustrationsWithLLM({
         const job = allJobs[myIdx];
         const imageUrl = await generateSingleImageB64(job.prompt, job.size, openaiKey);
         outputs[myIdx] = { job, imageUrl };
+        if (imageUrl && typeof onImageGenerated === "function") {
+          const entry = {
+            page_index: job.page_index,
+            ...(job.kind === "cover" ? { is_cover: true } : {}),
+            scene_caption_kr: job.scene_caption_kr,
+            key_objects: job.key_objects,
+            image_url: imageUrl,
+            source: "ai"
+          };
+          await onImageGenerated(entry, {
+            art_style_bible: styleBible,
+            character_sheet: characterSheet,
+            chosen_style_category: chosenStyleCat
+          }).catch(() => {});
+        }
       }
     }
 
@@ -1317,7 +1533,7 @@ async function generatePageIllustrationsWithLLM({
         illustrations: results,
         art_style_bible: styleBible,
         character_sheet: characterSheet,
-        chosen_style_category: String(parsed.chosen_style_category || presetKey || "auto")
+        chosen_style_category: chosenStyleCat
       };
     }
     return results;
@@ -1424,11 +1640,9 @@ async function regenerateSinglePageIllustrationWithLLM({
 async function analyzeTextWithLLMAsync(rawText, level = "Level 2", customKoreanText = "", title = "", options = {}) {
   const localFallback = analyzeTextWithLLM(rawText, level, customKoreanText);
   const ext = await analyzeTextWithExternalLLM(rawText, level);
-  if (!ext || !ext.parsed) {
-    return { ...localFallback, llm_provider: "local_deterministic" };
-  }
+  const p = ext?.parsed || {};
+  const provider = ext?.provider || "local_deterministic";
 
-  const p = ext.parsed;
   const customLines = String(customKoreanText || "")
     .split(/\r?\n+/)
     .map((l) => l.trim())
@@ -1458,6 +1672,19 @@ async function analyzeTextWithLLMAsync(rawText, level = "Level 2", customKoreanT
     }
   }
 
+  let finalChunks = Array.isArray(p.chunks) && p.chunks.length ? p.chunks : localFallback.chunks;
+  if (Array.isArray(p.chunks) && p.chunks.length && Array.isArray(localFallback.chunks)) {
+    const coveredSentenceIndices = new Set(
+      p.chunks.map((c) => Number(c?.sentence_index)).filter((n) => Number.isInteger(n))
+    );
+    const missingChunks = localFallback.chunks.filter(
+      (c) => !coveredSentenceIndices.has(Number(c?.sentence_index))
+    );
+    if (missingChunks.length > 0) {
+      finalChunks = [...p.chunks, ...missingChunks];
+    }
+  }
+
   let pageIllustrations = [];
   let artDirectionMeta = null;
   if (!options.skipIllustrations) {
@@ -1467,6 +1694,8 @@ async function analyzeTextWithLLMAsync(rawText, level = "Level 2", customKoreanT
       level,
       pages: options.pages || null,
       artDirection: options.artDirection || {},
+      onlyMissingPageIndices: options.onlyMissingPageIndices || null,
+      onImageGenerated: options.onImageGenerated || null,
       returnMeta: true
     });
     pageIllustrations = illusRes.illustrations || [];
@@ -1480,9 +1709,9 @@ async function analyzeTextWithLLMAsync(rawText, level = "Level 2", customKoreanT
   return {
     level,
     extracted_at: new Date().toISOString(),
-    llm_provider: ext.provider,
+    llm_provider: provider,
     vocab: mergedVocab.length ? mergedVocab : localFallback.vocab,
-    chunks: Array.isArray(p.chunks) && p.chunks.length ? p.chunks : localFallback.chunks,
+    chunks: finalChunks,
     core_expressions:
       Array.isArray(p.core_expressions) && p.core_expressions.length
         ? p.core_expressions

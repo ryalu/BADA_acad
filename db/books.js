@@ -369,21 +369,29 @@ function normalizeArtDirection(rawAd, existingAd = {}) {
     rawAd.character_note !== undefined
       ? String(rawAd.character_note || "").trim().slice(0, 1500)
       : String(base.character_note || "").trim();
+  const nextInheritId =
+    rawAd.inherit_from_book_id !== undefined
+      ? String(rawAd.inherit_from_book_id || "").trim().slice(0, 120)
+      : String(base.inherit_from_book_id || "").trim();
 
-  // Clear cached style bible / character sheet when teacher explicitly edits style preset or character note
+  // Clear cached style bible / character sheet when teacher explicitly edits style preset, character note, or parent series link
   const presetChanged = rawAd.style_preset !== undefined && nextPreset !== (base.style_preset || "auto");
   const noteChanged =
     rawAd.character_note !== undefined && nextCharNote !== String(base.character_note || "").trim();
+  const inheritChanged =
+    rawAd.inherit_from_book_id !== undefined &&
+    nextInheritId !== String(base.inherit_from_book_id || "").trim();
 
   const out = {
     style_preset: nextPreset
   };
   if (nextCharNote) out.character_note = nextCharNote;
+  if (nextInheritId) out.inherit_from_book_id = nextInheritId;
 
   const bible =
     rawAd.art_style_bible !== undefined
       ? String(rawAd.art_style_bible || "").trim().slice(0, 2000)
-      : presetChanged
+      : presetChanged || inheritChanged
         ? ""
         : String(base.art_style_bible || "").trim();
   if (bible) out.art_style_bible = bible;
@@ -391,7 +399,7 @@ function normalizeArtDirection(rawAd, existingAd = {}) {
   const sheet =
     rawAd.character_sheet !== undefined
       ? String(rawAd.character_sheet || "").trim().slice(0, 2000)
-      : presetChanged || noteChanged
+      : presetChanged || noteChanged || inheritChanged
         ? ""
         : String(base.character_sheet || "").trim();
   if (sheet) out.character_sheet = sheet;
@@ -404,6 +412,41 @@ function normalizeArtDirection(rawAd, existingAd = {}) {
   return out;
 }
 
+async function resolveInheritedArtDirection(artDirection, selfBookId = "") {
+  const ad = artDirection && typeof artDirection === "object" ? { ...artDirection } : {};
+  const parentId = String(ad.inherit_from_book_id || "").trim();
+  if (!parentId || parentId === selfBookId) return ad;
+
+  const pgPool = getPgPool();
+  let parentRow = null;
+  if (pgPool) {
+    const r = await pgPool.query("SELECT art_direction_json FROM books WHERE id = $1 LIMIT 1", [parentId]);
+    parentRow = r.rows[0] || null;
+  } else {
+    parentRow = getSqliteDb().prepare("SELECT art_direction_json FROM books WHERE id = ? LIMIT 1").get(parentId) || null;
+  }
+  if (!parentRow) return ad;
+
+  const parentAd = parseJsonField(parentRow.art_direction_json, {});
+  const next = {
+    ...ad,
+    style_preset:
+      ad.style_preset && ad.style_preset !== "auto"
+        ? ad.style_preset
+        : parentAd.style_preset || "auto"
+  };
+  if (ad.character_note || parentAd.character_note) {
+    next.character_note = ad.character_note || parentAd.character_note;
+  }
+  if (parentAd.art_style_bible) {
+    next.art_style_bible = parentAd.art_style_bible;
+  }
+  if (parentAd.character_sheet) {
+    next.character_sheet = parentAd.character_sheet;
+  }
+  return next;
+}
+
 async function createBook(payload) {
   const title = String(payload.title || "").trim().slice(0, 120);
   const subtitle_kr = String(payload.subtitle_kr || "신규 등록 영어 원서").trim().slice(0, 120);
@@ -411,7 +454,6 @@ async function createBook(payload) {
   const grade_recommended = String(payload.grade_recommended || "초등 전학년").trim().slice(0, 60);
   const learning_goal = normalizeLearningGoal(payload.learning_goal);
   const pages = normalizePagesBlueprint(payload.pages);
-  const art_direction = normalizeArtDirection(payload.art_direction);
   let full_text = String(payload.full_text || "").trim().slice(0, 8000);
   if (!full_text && pages.length > 0) {
     full_text = pages.map((p) => p.sentences.join(" ")).join("\n---\n").slice(0, 8000);
@@ -430,6 +472,7 @@ async function createBook(payload) {
   const tHash = hashText(full_text);
   const customSlug = String(payload.id || "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 110);
   const id = customSlug || `bada_${level.toLowerCase().replace(/[^a-z0-9]/g, "")}_${tHash.slice(0, 6)}`;
+  const art_direction = await resolveInheritedArtDirection(normalizeArtDirection(payload.art_direction), id);
   const pagesJsonStr = JSON.stringify(pages);
   const artDirJsonStr = JSON.stringify(art_direction);
 
@@ -513,10 +556,11 @@ async function updateBook(payload) {
       ? normalizePagesBlueprint(payload.pages)
       : existingPages;
   const existingAd = parseJsonField(existingRow?.art_direction_json, {});
-  const art_direction =
+  const normalizedAd =
     payload.art_direction !== undefined
       ? normalizeArtDirection(payload.art_direction, existingAd)
       : existingAd;
+  const art_direction = await resolveInheritedArtDirection(normalizedAd, id);
 
   if (!full_text && pages.length > 0) {
     full_text = pages.map((p) => p.sentences.join(" ")).join("\n---\n").slice(0, 8000);
@@ -781,7 +825,8 @@ async function runEnsureBookIllustrations(cleanId, options = {}) {
 
   const tHash = b.text_hash || hashText(b.full_text);
   const explicitPages = parseJsonField(b.pages_json, []);
-  const artDirection = parseJsonField(b.art_direction_json, {});
+  const rawArtDirection = parseJsonField(b.art_direction_json, {});
+  const artDirection = await resolveInheritedArtDirection(rawArtDirection, b.id);
   const expectedPages = splitSentencesIntoPages(b.full_text, explicitPages);
   const expectedPageCount = expectedPages.length;
 
@@ -828,7 +873,45 @@ async function runEnsureBookIllustrations(cleanId, options = {}) {
       ? [-1, ...expectedPages.map((p) => Number(p.page_index))].filter((idx) => !preparedIndices.has(idx))
       : null;
 
-  if (onlyIllustrations && existingRow) {
+  // Ensure baseline vocab_chunks row exists before streaming incremental illustrations
+  if (!existingRow) {
+    await getOrExtractVocabAndChunks(b.full_text, b.level, b.id, true, "", null).catch(() => {});
+  }
+
+  let liveIllus = [...existingIllus];
+  let persistQueue = Promise.resolve();
+  let savedMetaOnce = false;
+  const handleImageGenerated = (entry, meta) => {
+    persistQueue = persistQueue.then(async () => {
+      if (!entry || !entry.image_url) return;
+      const idx = Number(entry.page_index);
+      if (!overwritePrepared && preparedIndices.has(idx)) return;
+      liveIllus = sortIllustrationEntries([
+        ...liveIllus.filter((p) => Number(p?.page_index) !== idx),
+        entry
+      ]);
+      await persistVocabChunksIllustrations(tHash, b.id, liveIllus, "EXTERNAL_LLM_OPENAI");
+      if (!savedMetaOnce && (meta?.art_style_bible || meta?.character_sheet)) {
+        savedMetaOnce = true;
+        await persistBookArtDirection(b.id, {
+          ...artDirection,
+          ...(artDirection.art_style_bible
+            ? {}
+            : meta.art_style_bible
+              ? { art_style_bible: meta.art_style_bible }
+              : {}),
+          ...(artDirection.character_sheet
+            ? {}
+            : meta.character_sheet
+              ? { character_sheet: meta.character_sheet }
+              : {})
+        }).catch(() => {});
+      }
+    });
+    return persistQueue;
+  };
+
+  if (onlyIllustrations) {
     if (targetMissing && targetMissing.length === 0) {
       return { updated: 0, skipped: 1, reason: "all_prepared", engine: pgPool ? "postgresql" : "sqlite" };
     }
@@ -839,18 +922,24 @@ async function runEnsureBookIllustrations(cleanId, options = {}) {
       pages: expectedPages,
       artDirection,
       onlyMissingPageIndices: targetMissing,
+      onImageGenerated: handleImageGenerated,
       returnMeta: true
     });
+    await persistQueue;
     const nextIllus = mergeIllustrationsWithPrepared(existingIllus, genRes.illustrations, overwritePrepared);
     if (!Array.isArray(nextIllus) || !nextIllus.some((p) => !p.is_cover && p.image_url)) {
       throw new Error("삽화 이미지를 생성하지 못했습니다.");
     }
     await persistVocabChunksIllustrations(tHash, b.id, nextIllus, "EXTERNAL_LLM_OPENAI");
-    if (genRes.art_style_bible || genRes.character_sheet) {
+    if (!artDirection.art_style_bible || !artDirection.character_sheet) {
       await persistBookArtDirection(b.id, {
         ...artDirection,
-        ...(genRes.art_style_bible ? { art_style_bible: genRes.art_style_bible } : {}),
-        ...(genRes.character_sheet ? { character_sheet: genRes.character_sheet } : {})
+        ...(genRes.art_style_bible && !artDirection.art_style_bible
+          ? { art_style_bible: genRes.art_style_bible }
+          : {}),
+        ...(genRes.character_sheet && !artDirection.character_sheet
+          ? { character_sheet: genRes.character_sheet }
+          : {})
       }).catch(() => {});
     }
     return {
@@ -865,8 +954,11 @@ async function runEnsureBookIllustrations(cleanId, options = {}) {
   const extracted = await analyzeTextWithLLMAsync(b.full_text, b.level, "", b.title, {
     pages: expectedPages,
     artDirection,
-    skipIllustrations: Boolean(targetMissing && targetMissing.length === 0)
+    onlyMissingPageIndices: targetMissing,
+    skipIllustrations: Boolean(targetMissing && targetMissing.length === 0),
+    onImageGenerated: handleImageGenerated
   });
+  await persistQueue;
   const finalIllus = mergeIllustrationsWithPrepared(
     existingIllus,
     extracted.page_illustrations || [],
@@ -946,11 +1038,25 @@ async function runEnsureBookIllustrations(cleanId, options = {}) {
   if (extracted.art_direction_meta && (extracted.art_direction_meta.art_style_bible || extracted.art_direction_meta.character_sheet)) {
     await persistBookArtDirection(b.id, {
       ...artDirection,
-      ...(extracted.art_direction_meta.art_style_bible ? { art_style_bible: extracted.art_direction_meta.art_style_bible } : {}),
-      ...(extracted.art_direction_meta.character_sheet ? { character_sheet: extracted.art_direction_meta.character_sheet } : {})
+      ...(artDirection.art_style_bible
+        ? { art_style_bible: artDirection.art_style_bible }
+        : extracted.art_direction_meta.art_style_bible
+          ? { art_style_bible: extracted.art_direction_meta.art_style_bible }
+          : {}),
+      ...(artDirection.character_sheet
+        ? { character_sheet: artDirection.character_sheet }
+        : extracted.art_direction_meta.character_sheet
+          ? { character_sheet: extracted.art_direction_meta.character_sheet }
+          : {})
     }).catch(() => {});
   }
-  return { updated: 1, skipped: 0, engine: pgPool ? "postgresql" : "sqlite" };
+  return {
+    updated: 1,
+    skipped: 0,
+    engine: pgPool ? "postgresql" : "sqlite",
+    pageCount: finalIllus.filter((p) => !p.is_cover && p.image_url).length,
+    hasCover: finalIllus.some((p) => Boolean(p.is_cover) && Boolean(p.image_url))
+  };
 }
 
 async function ensureBookIllustrations(bookId, options = {}) {
@@ -1101,9 +1207,10 @@ async function regenerateSingleBookIllustration({
   const tHash = b.text_hash || hashText(b.full_text);
   const explicitPages = parseJsonField(b.pages_json, []);
   const savedAd = parseJsonField(b.art_direction_json, {});
-  const mergedAd = artDirectionOverride
+  const baseMergedAd = artDirectionOverride
     ? normalizeArtDirection(artDirectionOverride, savedAd)
     : savedAd;
+  const mergedAd = await resolveInheritedArtDirection(baseMergedAd, cleanId);
 
   const genRes = await regenerateSinglePageIllustrationWithLLM({
     title: b.title,
@@ -1163,12 +1270,31 @@ async function getIllustrationJobStatus(bookId) {
   const illus = await getBookIllustrations(cleanId);
   const storyPages = illus.filter((p) => p && !p.is_cover && Number(p.page_index) >= 0 && p.image_url);
   const hasCover = illus.some((p) => p && (p.is_cover || Number(p.page_index) === -1) && p.image_url);
+
+  let expectedPageCount = 0;
+  try {
+    const pgPool = getPgPool();
+    let b = null;
+    if (pgPool) {
+      const r = await pgPool.query("SELECT full_text, pages_json FROM books WHERE id = $1 LIMIT 1", [cleanId]);
+      b = r.rows[0] || null;
+    } else {
+      b = getSqliteDb().prepare("SELECT full_text, pages_json FROM books WHERE id = ? LIMIT 1").get(cleanId) || null;
+    }
+    if (b) {
+      expectedPageCount = splitSentencesIntoPages(b.full_text, parseJsonField(b.pages_json, [])).length;
+    }
+  } catch (_) {
+    // ignore metadata read hiccup
+  }
+
   return {
     bookId: cleanId,
     running: inFlightIllustrationJobs.has(cleanId),
     lastError: illustrationJobErrors.get(cleanId) || null,
     hasCover,
-    pageCount: storyPages.length
+    pageCount: storyPages.length,
+    expectedPageCount
   };
 }
 

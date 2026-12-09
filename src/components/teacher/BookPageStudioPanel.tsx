@@ -22,6 +22,7 @@ import { playSoftTone } from "../../utils/speech";
 
 interface BookPageStudioPanelProps {
   editingBookId: string | null;
+  refreshKey?: number;
   title: string;
   level: string;
   learningGoal: BookLearningGoal;
@@ -62,6 +63,7 @@ async function resizeImageFileToDataUrl(file: File, isCover: boolean): Promise<s
 
 export const BookPageStudioPanel: React.FC<BookPageStudioPanelProps> = ({
   editingBookId,
+  refreshKey = 0,
   title,
   level,
   learningGoal,
@@ -102,7 +104,7 @@ export const BookPageStudioPanel: React.FC<BookPageStudioPanelProps> = ({
     return () => {
       active = false;
     };
-  }, [editingBookId]);
+  }, [editingBookId, refreshKey]);
 
   const applyPagesAndSync = (nextPages: BookPageBlueprint[]) => {
     const normalized = nextPages.map((p, idx) => ({ ...p, page_index: idx }));

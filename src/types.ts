@@ -115,6 +115,7 @@ export interface BookPageBlueprint {
 export interface BookArtDirection {
   style_preset?: BookArtStylePreset;
   character_note?: string;
+  inherit_from_book_id?: string;
   art_style_bible?: string;
   character_sheet?: string;
   has_prepared_art?: boolean;

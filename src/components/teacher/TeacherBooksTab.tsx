@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type {
   Book,
   BookArtStylePreset,
@@ -8,6 +8,7 @@ import type {
 import { ALL_BADA_LEVELS, getBookSentences } from "../../utils/bookHelpers";
 import { playSoftTone } from "../../utils/speech";
 import { BookCover } from "../BookCover";
+import { invalidateBookIllustrationsCache } from "../reader/useBookIllustrations";
 import { BookPageStudioPanel } from "./BookPageStudioPanel";
 
 interface TeacherBooksTabProps {
@@ -42,6 +43,7 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
   const [bookGrade, setBookGrade] = useState("초등 1~3학년");
   const [learningGoal, setLearningGoal] = useState<BookLearningGoal>("story_comprehension");
   const [stylePreset, setStylePreset] = useState<BookArtStylePreset>("auto");
+  const [inheritFromBookId, setInheritFromBookId] = useState("");
   const [characterNote, setCharacterNote] = useState("");
   const [pagesDraft, setPagesDraft] = useState<BookPageBlueprint[]>([]);
   const [skipAutoIllustrations, setSkipAutoIllustrations] = useState(false);
@@ -50,6 +52,15 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
   const [bookResultMsg, setBookResultMsg] = useState("");
   const [bookSaving, setBookSaving] = useState(false);
   const [bookRegenerating, setBookRegenerating] = useState(false);
+  const [illusRefreshKey, setIllusRefreshKey] = useState(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const handleCreateBook = async () => {
     if (!bookEnText.trim() && pagesDraft.length === 0) {
@@ -73,6 +84,7 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
           pages: pagesDraft,
           art_direction: {
             style_preset: stylePreset,
+            inherit_from_book_id: inheritFromBookId || "",
             character_note: characterNote.trim()
           },
           skipAutoIllustrations,
@@ -88,6 +100,7 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
           setBookSubKr("");
           setLearningGoal("story_comprehension");
           setStylePreset("auto");
+          setInheritFromBookId("");
           setCharacterNote("");
           setPagesDraft([]);
           setSkipAutoIllustrations(false);
@@ -99,7 +112,7 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
             (data.book.vocab || []).length
           }개, 문장 해석 ${(data.book.sentence_translations || []).length}개, 스피킹 질문 ${
             (data.book.speaking_questions || []).length
-          }개가 저장되었습니다.`
+          }개가 저장되었습니다.${!editingBookId && !skipAutoIllustrations ? " (표지·삽화가 백그라운드에서 자동 생성됩니다)" : ""}`
         );
         playSoftTone(820, 0.18);
       } else {
@@ -114,28 +127,75 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
 
   const handleRegenerateBookAI = async () => {
     if (!editingBookId || bookRegenerating || bookSaving) return;
+    const targetBookId = editingBookId;
     setBookRegenerating(true);
-    setBookResultMsg("");
+    setBookResultMsg("AI 텍스트 분석 및 표지·삽화 생성을 백그라운드에서 시작했습니다...");
     try {
       const res = await fetch("/api/books/illustrations/regenerate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bookId: editingBookId, fullReanalyze: true })
+        body: JSON.stringify({ bookId: targetBookId, fullReanalyze: true, async: true })
       });
       const data = await res.json();
-      if (res.ok && data.ok) {
-        if (Array.isArray(data.books)) {
-          onDataUpdated({ books: data.books });
+      if (!res.ok || !data.ok) {
+        setBookResultMsg(data.error || "AI 분석·삽화 재생성 시작에 실패했습니다.");
+        setBookRegenerating(false);
+        return;
+      }
+
+      let lastCount = -1;
+      let lastCover = false;
+      for (let attempt = 0; attempt < 120; attempt += 1) {
+        await new Promise((r) => setTimeout(r, 3000));
+        if (!mountedRef.current) return;
+        try {
+          const stRes = await fetch(
+            `/api/books/illustrations/status?bookId=${encodeURIComponent(targetBookId)}`
+          );
+          if (!stRes.ok) continue;
+          const st = await stRes.json();
+          const curCount = Number(st.pageCount) || 0;
+          const curCover = Boolean(st.hasCover);
+          if (curCount !== lastCount || curCover !== lastCover) {
+            lastCount = curCount;
+            lastCover = curCover;
+            invalidateBookIllustrationsCache(targetBookId);
+            setIllusRefreshKey((k) => k + 1);
+          }
+
+          if (st.running) {
+            setBookResultMsg(
+              `AI 분석 · 삽화 생성 진행 중... (${curCount}/${st.expectedPageCount || "?"}쪽 완료${curCover ? " · 표지 완료" : ""})`
+            );
+            continue;
+          }
+
+          invalidateBookIllustrationsCache(targetBookId);
+          setIllusRefreshKey((k) => k + 1);
+          const bootRes = await fetch("/api/bootstrap");
+          if (bootRes.ok) {
+            const boot = await bootRes.json();
+            if (Array.isArray(boot?.books)) {
+              onDataUpdated({ books: boot.books });
+            }
+          }
+          if (st.lastError) {
+            setBookResultMsg(`AI 생성 중단: ${st.lastError}`);
+          } else {
+            setBookResultMsg(
+              `AI 분석 및 표지·삽화 생성 완료 (${curCount}쪽${curCover ? " + 표지" : ""})`
+            );
+            playSoftTone(820, 0.18);
+          }
+          break;
+        } catch {
+          // transient poll failure; retry next tick
         }
-        setBookResultMsg("AI 분석 및 표지·삽화 재생성 완료");
-        playSoftTone(820, 0.18);
-      } else {
-        setBookResultMsg(data.error || "AI 분석·삽화 재생성에 실패했습니다.");
       }
     } catch {
       setBookResultMsg("AI 분석·삽화 재생성 요청 중 오류가 발생했습니다.");
     } finally {
-      setBookRegenerating(false);
+      if (mountedRef.current) setBookRegenerating(false);
     }
   };
 
@@ -147,11 +207,13 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
     setBookGrade(b.grade_recommended || "초등 1~3학년");
     setLearningGoal(b.learning_goal || "story_comprehension");
     setStylePreset(b.art_direction?.style_preset || "auto");
+    setInheritFromBookId(b.art_direction?.inherit_from_book_id || "");
     setCharacterNote(b.art_direction?.character_note || "");
     setPagesDraft(Array.isArray(b.pages) ? b.pages : []);
     setSkipAutoIllustrations(Boolean(b.art_direction?.has_prepared_art));
     setBookEnText(b.full_text || "");
     setBookKrText((b.sentence_translations || []).map((st) => st.kr).join("\n"));
+    setIllusRefreshKey((k) => k + 1);
     setBookResultMsg(`《${b.title}》 교재를 수정 모드로 불러왔습니다.`);
     playSoftTone(600, 0.1);
   };
@@ -162,6 +224,7 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
     setBookSubKr("");
     setLearningGoal("story_comprehension");
     setStylePreset("auto");
+    setInheritFromBookId("");
     setCharacterNote("");
     setPagesDraft([]);
     setSkipAutoIllustrations(false);
@@ -275,6 +338,50 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
 
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">
+              시리즈 화풍 · 캐릭터 이어받기 (Part 2, 3... 연결)
+            </label>
+            <select
+              value={inheritFromBookId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setInheritFromBookId(nextId);
+                if (nextId) {
+                  const parentBook = books.find((b) => b.id === nextId);
+                  if (parentBook) {
+                    if (!characterNote.trim() && parentBook.art_direction?.character_note) {
+                      setCharacterNote(parentBook.art_direction.character_note);
+                    }
+                    if (
+                      stylePreset === "auto" &&
+                      parentBook.art_direction?.style_preset &&
+                      parentBook.art_direction.style_preset !== "auto"
+                    ) {
+                      setStylePreset(parentBook.art_direction.style_preset);
+                    }
+                  }
+                }
+              }}
+              className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-slate-500 text-sm font-semibold text-slate-800"
+            >
+              <option value="">사용 안 함 (이 책만의 새 화풍 생성)</option>
+              {books
+                .filter((b) => b.id !== editingBookId)
+                .map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.title} ({b.level})
+                    {b.art_direction?.art_style_bible ? " · 화풍 확정됨" : ""}
+                  </option>
+                ))}
+            </select>
+            {inheritFromBookId && (
+              <p className="text-[11px] text-sky-800 mt-1">
+                선택한 원서의 화풍(Art Style Bible)과 고정 캐릭터 시트를 그대로 이어받아 시리즈 그림체를 통일합니다.
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">
               원작 캐릭터 · 옷차림 · 생김새 필수 묘사 (AI 삽화 최우선 반영)
             </label>
             <textarea
@@ -299,6 +406,7 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
 
           <BookPageStudioPanel
             editingBookId={editingBookId}
+            refreshKey={illusRefreshKey}
             title={bookTitle}
             level={bookLevel}
             learningGoal={learningGoal}
