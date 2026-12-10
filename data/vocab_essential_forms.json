@@ -68,6 +68,11 @@
             "bet",
             "bet"
           ],
+          "form_meanings_kr": [
+            "내기하다",
+            "내기했다",
+            "내기한"
+          ],
           "cell_tts": [
             "bet",
             "bet",
@@ -83,6 +88,11 @@
             "burst",
             "burst",
             "burst"
+          ],
+          "form_meanings_kr": [
+            "터지다, 폭발하다",
+            "터졌다, 폭발했다",
+            "터진, 폭발한"
           ],
           "cell_tts": [
             "burst",
@@ -100,6 +110,11 @@
             "cost",
             "cost"
           ],
+          "form_meanings_kr": [
+            "비용이 들다",
+            "비용이 들었다",
+            "비용이 든"
+          ],
           "cell_tts": [
             "cost",
             "cost",
@@ -115,6 +130,11 @@
             "cut",
             "cut",
             "cut"
+          ],
+          "form_meanings_kr": [
+            "자르다, 베다",
+            "잘랐다, 베었다",
+            "잘린, 벤"
           ],
           "cell_tts": [
             "cut",
@@ -132,6 +152,11 @@
             "hit",
             "hit"
           ],
+          "form_meanings_kr": [
+            "치다, 때리다",
+            "쳤다, 때렸다",
+            "맞은, 친"
+          ],
           "cell_tts": [
             "hit",
             "hit",
@@ -147,6 +172,11 @@
             "hurt",
             "hurt",
             "hurt"
+          ],
+          "form_meanings_kr": [
+            "다치게 하다, 아프다",
+            "다치게 했다, 아팠다",
+            "다친, 상처 입은"
           ],
           "cell_tts": [
             "hurt",
@@ -164,6 +194,11 @@
             "let",
             "let"
           ],
+          "form_meanings_kr": [
+            "~하게 두다, 허락하다",
+            "~하게 두었다, 허락했다",
+            "허락된, ~하게 둔"
+          ],
           "cell_tts": [
             "let",
             "let",
@@ -179,6 +214,11 @@
             "put",
             "put",
             "put"
+          ],
+          "form_meanings_kr": [
+            "놓다, 두다",
+            "놓았다, 두었다",
+            "놓인, 둔"
           ],
           "cell_tts": [
             "put",
@@ -196,6 +236,11 @@
             "quit",
             "quit"
           ],
+          "form_meanings_kr": [
+            "그만두다",
+            "그만두었다",
+            "그만둔"
+          ],
           "cell_tts": [
             "quit",
             "quit",
@@ -211,6 +256,11 @@
             "read",
             "read",
             "read"
+          ],
+          "form_meanings_kr": [
+            "읽다",
+            "읽었다",
+            "읽은, 읽힌"
           ],
           "cell_tts": [
             "read",
@@ -228,6 +278,11 @@
             "set",
             "set"
           ],
+          "form_meanings_kr": [
+            "놓다, 설정하다",
+            "놓았다, 설정했다",
+            "놓인, 설정된"
+          ],
           "cell_tts": [
             "set",
             "set",
@@ -243,6 +298,11 @@
             "shut",
             "shut",
             "shut"
+          ],
+          "form_meanings_kr": [
+            "닫다",
+            "닫았다",
+            "닫힌, 닫은"
           ],
           "cell_tts": [
             "shut",
@@ -260,6 +320,11 @@
             "spread",
             "spread"
           ],
+          "form_meanings_kr": [
+            "퍼지다, 펴다",
+            "퍼졌다, 폈다",
+            "퍼진, 펼쳐진"
+          ],
           "cell_tts": [
             "spread",
             "spread",
@@ -275,6 +340,11 @@
             "become",
             "became",
             "become"
+          ],
+          "form_meanings_kr": [
+            "~이 되다",
+            "~이 되었다",
+            "~이 된"
           ],
           "cell_tts": [
             "become",
@@ -292,6 +362,11 @@
             "came",
             "come"
           ],
+          "form_meanings_kr": [
+            "오다",
+            "왔다",
+            "온, 와 있는"
+          ],
           "cell_tts": [
             "come",
             "came",
@@ -307,6 +382,11 @@
             "run",
             "ran",
             "run"
+          ],
+          "form_meanings_kr": [
+            "달리다, 운영하다",
+            "달렸다, 운영했다",
+            "달린, 운영된"
           ],
           "cell_tts": [
             "run",
@@ -339,6 +419,11 @@
             "brought",
             "brought"
           ],
+          "form_meanings_kr": [
+            "가져오다",
+            "가져왔다",
+            "가져온"
+          ],
           "cell_tts": [
             "bring",
             "brought",
@@ -354,6 +439,11 @@
             "build",
             "built",
             "built"
+          ],
+          "form_meanings_kr": [
+            "짓다, 세우다",
+            "지었다, 세웠다",
+            "지어진, 세워진"
           ],
           "cell_tts": [
             "build",
@@ -371,6 +461,11 @@
             "bought",
             "bought"
           ],
+          "form_meanings_kr": [
+            "사다",
+            "샀다",
+            "산, 구매한"
+          ],
           "cell_tts": [
             "buy",
             "bought",
@@ -386,6 +481,11 @@
             "catch",
             "caught",
             "caught"
+          ],
+          "form_meanings_kr": [
+            "잡다",
+            "잡았다",
+            "잡힌, 잡은"
           ],
           "cell_tts": [
             "catch",
@@ -403,6 +503,11 @@
             "dug",
             "dug"
           ],
+          "form_meanings_kr": [
+            "파다",
+            "팠다",
+            "파낸, 판"
+          ],
           "cell_tts": [
             "dig",
             "dug",
@@ -418,6 +523,11 @@
             "feed",
             "fed",
             "fed"
+          ],
+          "form_meanings_kr": [
+            "먹이를 주다",
+            "먹이를 주었다",
+            "먹이를 먹은·준"
           ],
           "cell_tts": [
             "feed",
@@ -435,6 +545,11 @@
             "felt",
             "felt"
           ],
+          "form_meanings_kr": [
+            "느끼다",
+            "느꼈다",
+            "느낀, 느껴진"
+          ],
           "cell_tts": [
             "feel",
             "felt",
@@ -450,6 +565,11 @@
             "fight",
             "fought",
             "fought"
+          ],
+          "form_meanings_kr": [
+            "싸우다",
+            "싸웠다",
+            "싸운"
           ],
           "cell_tts": [
             "fight",
@@ -467,6 +587,11 @@
             "found",
             "found"
           ],
+          "form_meanings_kr": [
+            "찾다, 발견하다",
+            "찾았다, 발견했다",
+            "발견된, 찾은"
+          ],
           "cell_tts": [
             "find",
             "found",
@@ -482,6 +607,11 @@
             "get",
             "got",
             "got (gotten)"
+          ],
+          "form_meanings_kr": [
+            "얻다, 받다",
+            "얻었다, 받았다",
+            "얻은, 받은"
           ],
           "cell_tts": [
             "get",
@@ -499,6 +629,11 @@
             "hung",
             "hung"
           ],
+          "form_meanings_kr": [
+            "걸다, 매달다",
+            "걸었다, 매달았다",
+            "걸린, 매달린"
+          ],
           "cell_tts": [
             "hang",
             "hung",
@@ -514,6 +649,11 @@
             "have",
             "had",
             "had"
+          ],
+          "form_meanings_kr": [
+            "가지다, 먹다",
+            "가졌다, 먹었다",
+            "가진, 먹은"
           ],
           "cell_tts": [
             "have",
@@ -531,6 +671,11 @@
             "heard",
             "heard"
           ],
+          "form_meanings_kr": [
+            "듣다",
+            "들었다",
+            "들은, 들린"
+          ],
           "cell_tts": [
             "hear",
             "heard",
@@ -546,6 +691,11 @@
             "hold",
             "held",
             "held"
+          ],
+          "form_meanings_kr": [
+            "잡다, 개최하다",
+            "잡았다, 개최했다",
+            "잡힌, 개최된"
           ],
           "cell_tts": [
             "hold",
@@ -563,6 +713,11 @@
             "kept",
             "kept"
           ],
+          "form_meanings_kr": [
+            "유지하다, 지키다",
+            "유지했다, 지켰다",
+            "유지된, 지켜진"
+          ],
           "cell_tts": [
             "keep",
             "kept",
@@ -578,6 +733,11 @@
             "lay",
             "laid",
             "laid"
+          ],
+          "form_meanings_kr": [
+            "놓다, 알을 낳다",
+            "놓았다, 낳았다",
+            "놓인, 낳은"
           ],
           "cell_tts": [
             "lay",
@@ -595,6 +755,11 @@
             "led",
             "led"
           ],
+          "form_meanings_kr": [
+            "이끌다, 인도하다",
+            "이끌었다, 인도했다",
+            "이끈, 인도된"
+          ],
           "cell_tts": [
             "lead",
             "led",
@@ -610,6 +775,11 @@
             "leave",
             "left",
             "left"
+          ],
+          "form_meanings_kr": [
+            "떠나다, 남기다",
+            "떠났다, 남겼다",
+            "떠난, 남겨진"
           ],
           "cell_tts": [
             "leave",
@@ -627,6 +797,11 @@
             "lent",
             "lent"
           ],
+          "form_meanings_kr": [
+            "빌려주다",
+            "빌려주었다",
+            "빌려준"
+          ],
           "cell_tts": [
             "lend",
             "lent",
@@ -642,6 +817,11 @@
             "light",
             "lit",
             "lit"
+          ],
+          "form_meanings_kr": [
+            "불을 붙이다, 비추다",
+            "불을 붙였다, 비췄다",
+            "불이 켜진, 밝힌"
           ],
           "cell_tts": [
             "light",
@@ -659,6 +839,11 @@
             "lost",
             "lost"
           ],
+          "form_meanings_kr": [
+            "잃다, 지다",
+            "잃었다, 졌다",
+            "잃어버린, 진"
+          ],
           "cell_tts": [
             "lose",
             "lost",
@@ -674,6 +859,11 @@
             "make",
             "made",
             "made"
+          ],
+          "form_meanings_kr": [
+            "만들다",
+            "만들었다",
+            "만들어진, 만든"
           ],
           "cell_tts": [
             "make",
@@ -691,6 +881,11 @@
             "meant",
             "meant"
           ],
+          "form_meanings_kr": [
+            "의미하다",
+            "의미했다",
+            "의미된, 의도된"
+          ],
           "cell_tts": [
             "mean",
             "meant",
@@ -706,6 +901,11 @@
             "meet",
             "met",
             "met"
+          ],
+          "form_meanings_kr": [
+            "만나다",
+            "만났다",
+            "만난"
           ],
           "cell_tts": [
             "meet",
@@ -738,6 +938,11 @@
             "burnt",
             "burnt"
           ],
+          "form_meanings_kr": [
+            "타다, 태우다",
+            "탔다, 태웠다",
+            "탄, 태워진"
+          ],
           "cell_tts": [
             "burn",
             "burnt",
@@ -753,6 +958,11 @@
             "pay",
             "paid",
             "paid"
+          ],
+          "form_meanings_kr": [
+            "지불하다",
+            "지불했다",
+            "지불된, 지불한"
           ],
           "cell_tts": [
             "pay",
@@ -770,6 +980,11 @@
             "said",
             "said"
           ],
+          "form_meanings_kr": [
+            "말하다",
+            "말했다",
+            "말해진, 말한"
+          ],
           "cell_tts": [
             "say",
             "said",
@@ -785,6 +1000,11 @@
             "sell",
             "sold",
             "sold"
+          ],
+          "form_meanings_kr": [
+            "팔다",
+            "팔았다",
+            "팔린, 판"
           ],
           "cell_tts": [
             "sell",
@@ -802,6 +1022,11 @@
             "sent",
             "sent"
           ],
+          "form_meanings_kr": [
+            "보내다",
+            "보냈다",
+            "보내진, 보낸"
+          ],
           "cell_tts": [
             "send",
             "sent",
@@ -817,6 +1042,11 @@
             "shine",
             "shone",
             "shone"
+          ],
+          "form_meanings_kr": [
+            "빛나다",
+            "빛났다",
+            "빛난"
           ],
           "cell_tts": [
             "shine",
@@ -834,6 +1064,11 @@
             "shot",
             "shot"
           ],
+          "form_meanings_kr": [
+            "쏘다",
+            "쏘았다",
+            "총에 맞은, 쏜"
+          ],
           "cell_tts": [
             "shoot",
             "shot",
@@ -849,6 +1084,11 @@
             "sit",
             "sat",
             "sat"
+          ],
+          "form_meanings_kr": [
+            "앉다",
+            "앉았다",
+            "앉은, 앉아 있는"
           ],
           "cell_tts": [
             "sit",
@@ -866,6 +1106,11 @@
             "slept",
             "slept"
           ],
+          "form_meanings_kr": [
+            "자다",
+            "잤다",
+            "잔, 잠든"
+          ],
           "cell_tts": [
             "sleep",
             "slept",
@@ -881,6 +1126,11 @@
             "slide",
             "slid",
             "slid"
+          ],
+          "form_meanings_kr": [
+            "미끄러지다",
+            "미끄러졌다",
+            "미끄러진"
           ],
           "cell_tts": [
             "slide",
@@ -898,6 +1148,11 @@
             "spent",
             "spent"
           ],
+          "form_meanings_kr": [
+            "쓰다, 시간을 보내다",
+            "썼다, 보냈다",
+            "쓰인, 보낸"
+          ],
           "cell_tts": [
             "spend",
             "spent",
@@ -913,6 +1168,11 @@
             "stand",
             "stood",
             "stood"
+          ],
+          "form_meanings_kr": [
+            "서다, 참다",
+            "섰다, 참았다",
+            "서 있는, 참은"
           ],
           "cell_tts": [
             "stand",
@@ -930,6 +1190,11 @@
             "stuck",
             "stuck"
           ],
+          "form_meanings_kr": [
+            "붙이다, 찌르다",
+            "붙였다, 찔렀다",
+            "붙어 있는, 갇힌"
+          ],
           "cell_tts": [
             "stick",
             "stuck",
@@ -945,6 +1210,11 @@
             "strike",
             "struck",
             "struck"
+          ],
+          "form_meanings_kr": [
+            "치다, 부딪치다",
+            "쳤다, 부딪쳤다",
+            "맞은, 충격받은"
           ],
           "cell_tts": [
             "strike",
@@ -962,6 +1232,11 @@
             "swept",
             "swept"
           ],
+          "form_meanings_kr": [
+            "쓸다",
+            "쓸었다",
+            "쓸린, 쓴"
+          ],
           "cell_tts": [
             "sweep",
             "swept",
@@ -977,6 +1252,11 @@
             "swing",
             "swung",
             "swung"
+          ],
+          "form_meanings_kr": [
+            "흔들다, 휘두르다",
+            "흔들었다, 휘둘렀다",
+            "흔들린, 휘두른"
           ],
           "cell_tts": [
             "swing",
@@ -994,6 +1274,11 @@
             "taught",
             "taught"
           ],
+          "form_meanings_kr": [
+            "가르치다",
+            "가르쳤다",
+            "가르친, 가르쳐진"
+          ],
           "cell_tts": [
             "teach",
             "taught",
@@ -1009,6 +1294,11 @@
             "tell",
             "told",
             "told"
+          ],
+          "form_meanings_kr": [
+            "말하다, 알려주다",
+            "말했다, 알려주었다",
+            "들은, 전해진"
           ],
           "cell_tts": [
             "tell",
@@ -1026,6 +1316,11 @@
             "thought",
             "thought"
           ],
+          "form_meanings_kr": [
+            "생각하다",
+            "생각했다",
+            "생각된, 생각한"
+          ],
           "cell_tts": [
             "think",
             "thought",
@@ -1042,6 +1337,11 @@
             "understood",
             "understood"
           ],
+          "form_meanings_kr": [
+            "이해하다",
+            "이해했다",
+            "이해된, 이해한"
+          ],
           "cell_tts": [
             "understand",
             "understood",
@@ -1057,6 +1357,11 @@
             "win",
             "won",
             "won"
+          ],
+          "form_meanings_kr": [
+            "이기다, 우승하다",
+            "이겼다, 우승했다",
+            "이긴, 우승한"
           ],
           "cell_tts": [
             "win",
@@ -1089,6 +1394,11 @@
             "was (were)",
             "been"
           ],
+          "form_meanings_kr": [
+            "~이다, 있다",
+            "~이었다, 있었다",
+            "~이었던, 있어 온"
+          ],
           "cell_tts": [
             "be",
             "was, were",
@@ -1104,6 +1414,11 @@
             "bear",
             "bore",
             "born"
+          ],
+          "form_meanings_kr": [
+            "견디다, 낳다",
+            "견뎠다, 낳았다",
+            "태어난, 견딘"
           ],
           "cell_tts": [
             "bear",
@@ -1121,6 +1436,11 @@
             "beat",
             "beaten"
           ],
+          "form_meanings_kr": [
+            "이기다, 두드리다",
+            "이겼다, 두드렸다",
+            "패배한, 맞은"
+          ],
           "cell_tts": [
             "beat",
             "beat",
@@ -1136,6 +1456,11 @@
             "begin",
             "began",
             "begun"
+          ],
+          "form_meanings_kr": [
+            "시작하다",
+            "시작했다",
+            "시작된, 시작한"
           ],
           "cell_tts": [
             "begin",
@@ -1153,6 +1478,11 @@
             "bit",
             "bitten"
           ],
+          "form_meanings_kr": [
+            "물다",
+            "물었다",
+            "물린, 문"
+          ],
           "cell_tts": [
             "bite",
             "bit",
@@ -1168,6 +1498,11 @@
             "blow",
             "blew",
             "blown"
+          ],
+          "form_meanings_kr": [
+            "불다",
+            "불었다",
+            "바람에 날린, 분"
           ],
           "cell_tts": [
             "blow",
@@ -1185,6 +1520,11 @@
             "broke",
             "broken"
           ],
+          "form_meanings_kr": [
+            "깨다, 부수다",
+            "깼다, 부쉈다",
+            "깨진, 부서진"
+          ],
           "cell_tts": [
             "break",
             "broke",
@@ -1200,6 +1540,11 @@
             "choose",
             "chose",
             "chosen"
+          ],
+          "form_meanings_kr": [
+            "고르다, 선택하다",
+            "골랐다, 선택했다",
+            "선택된, 고른"
           ],
           "cell_tts": [
             "choose",
@@ -1217,6 +1562,11 @@
             "did",
             "done"
           ],
+          "form_meanings_kr": [
+            "하다",
+            "했다",
+            "끝난, 행해진"
+          ],
           "cell_tts": [
             "do",
             "did",
@@ -1232,6 +1582,11 @@
             "draw",
             "drew",
             "drawn"
+          ],
+          "form_meanings_kr": [
+            "그리다, 끌다",
+            "그렸다, 끌었다",
+            "그려진, 끌린"
           ],
           "cell_tts": [
             "draw",
@@ -1249,6 +1604,11 @@
             "drank",
             "drunk"
           ],
+          "form_meanings_kr": [
+            "마시다",
+            "마셨다",
+            "마신, 술 취한"
+          ],
           "cell_tts": [
             "drink",
             "drank",
@@ -1264,6 +1624,11 @@
             "drive",
             "drove",
             "driven"
+          ],
+          "form_meanings_kr": [
+            "운전하다",
+            "운전했다",
+            "운전된, 몰린"
           ],
           "cell_tts": [
             "drive",
@@ -1281,6 +1646,11 @@
             "ate",
             "eaten"
           ],
+          "form_meanings_kr": [
+            "먹다",
+            "먹었다",
+            "먹은, 먹힌"
+          ],
           "cell_tts": [
             "eat",
             "ate",
@@ -1296,6 +1666,11 @@
             "fall",
             "fell",
             "fallen"
+          ],
+          "form_meanings_kr": [
+            "떨어지다, 넘어지다",
+            "떨어졌다, 넘어졌다",
+            "떨어진, 넘어진"
           ],
           "cell_tts": [
             "fall",
@@ -1313,6 +1688,11 @@
             "flew",
             "flown"
           ],
+          "form_meanings_kr": [
+            "날다, 날리다",
+            "날았다, 날렸다",
+            "날아간, 날린"
+          ],
           "cell_tts": [
             "fly",
             "flew",
@@ -1328,6 +1708,11 @@
             "forget",
             "forgot",
             "forgotten"
+          ],
+          "form_meanings_kr": [
+            "잊다",
+            "잊었다",
+            "잊힌, 잊어버린"
           ],
           "cell_tts": [
             "forget",
@@ -1345,6 +1730,11 @@
             "forgave",
             "forgiven"
           ],
+          "form_meanings_kr": [
+            "용서하다",
+            "용서했다",
+            "용서받은, 용서한"
+          ],
           "cell_tts": [
             "forgive",
             "forgave",
@@ -1360,6 +1750,11 @@
             "freeze",
             "froze",
             "frozen"
+          ],
+          "form_meanings_kr": [
+            "얼다, 얼리다",
+            "얼었다, 얼렸다",
+            "얼어붙은, 얼린"
           ],
           "cell_tts": [
             "freeze",
@@ -1377,6 +1772,11 @@
             "gave",
             "given"
           ],
+          "form_meanings_kr": [
+            "주다",
+            "주었다",
+            "주어진, 받은"
+          ],
           "cell_tts": [
             "give",
             "gave",
@@ -1392,6 +1792,11 @@
             "go",
             "went",
             "gone"
+          ],
+          "form_meanings_kr": [
+            "가다",
+            "갔다",
+            "가 버린, 떠난"
           ],
           "cell_tts": [
             "go",
@@ -1409,6 +1814,11 @@
             "grew",
             "grown"
           ],
+          "form_meanings_kr": [
+            "자라다, 기르다",
+            "자랐다, 길렀다",
+            "자란, 길러진"
+          ],
           "cell_tts": [
             "grow",
             "grew",
@@ -1424,6 +1834,11 @@
             "hide",
             "hid",
             "hidden"
+          ],
+          "form_meanings_kr": [
+            "숨기다, 숨다",
+            "숨겼다, 숨었다",
+            "숨겨진, 숨은"
           ],
           "cell_tts": [
             "hide",
@@ -1456,6 +1871,11 @@
             "knew",
             "known"
           ],
+          "form_meanings_kr": [
+            "알다",
+            "알았다",
+            "알려진, 아는"
+          ],
           "cell_tts": [
             "know",
             "knew",
@@ -1471,6 +1891,11 @@
             "lie",
             "lay",
             "lain"
+          ],
+          "form_meanings_kr": [
+            "눕다, 놓여 있다",
+            "누웠다, 놓여 있었다",
+            "누운, 놓여 있던"
           ],
           "cell_tts": [
             "lie",
@@ -1488,6 +1913,11 @@
             "mistook",
             "mistaken"
           ],
+          "form_meanings_kr": [
+            "실수하다, 오해하다",
+            "실수했다, 오해했다",
+            "오해한, 잘못된"
+          ],
           "cell_tts": [
             "mistake",
             "mistook",
@@ -1503,6 +1933,11 @@
             "ride",
             "rode",
             "ridden"
+          ],
+          "form_meanings_kr": [
+            "타다",
+            "탔다",
+            "탄, 타고 간"
           ],
           "cell_tts": [
             "ride",
@@ -1520,6 +1955,11 @@
             "rang",
             "rung"
           ],
+          "form_meanings_kr": [
+            "울리다",
+            "울렸다",
+            "울린"
+          ],
           "cell_tts": [
             "ring",
             "rang",
@@ -1535,6 +1975,11 @@
             "rise",
             "rose",
             "risen"
+          ],
+          "form_meanings_kr": [
+            "오르다, 떠오르다",
+            "올랐다, 떠올랐다",
+            "오른, 떠오른"
           ],
           "cell_tts": [
             "rise",
@@ -1552,6 +1997,11 @@
             "saw",
             "seen"
           ],
+          "form_meanings_kr": [
+            "보다",
+            "보았다",
+            "본, 목격된"
+          ],
           "cell_tts": [
             "see",
             "saw",
@@ -1567,6 +2017,11 @@
             "shake",
             "shook",
             "shaken"
+          ],
+          "form_meanings_kr": [
+            "흔들다",
+            "흔들었다",
+            "흔들린, 놀란"
           ],
           "cell_tts": [
             "shake",
@@ -1584,6 +2039,11 @@
             "showed",
             "shown"
           ],
+          "form_meanings_kr": [
+            "보여주다",
+            "보여주었다",
+            "보여진, 드러난"
+          ],
           "cell_tts": [
             "show",
             "showed",
@@ -1599,6 +2059,11 @@
             "sing",
             "sang",
             "sung"
+          ],
+          "form_meanings_kr": [
+            "노래하다",
+            "노래했다",
+            "불린, 노래한"
           ],
           "cell_tts": [
             "sing",
@@ -1616,6 +2081,11 @@
             "sank",
             "sunk"
           ],
+          "form_meanings_kr": [
+            "가라앉다",
+            "가라앉았다",
+            "가라앉은"
+          ],
           "cell_tts": [
             "sink",
             "sank",
@@ -1631,6 +2101,11 @@
             "speak",
             "spoke",
             "spoken"
+          ],
+          "form_meanings_kr": [
+            "말하다",
+            "말했다",
+            "말해진, 구어의"
           ],
           "cell_tts": [
             "speak",
@@ -1648,6 +2123,11 @@
             "stole",
             "stolen"
           ],
+          "form_meanings_kr": [
+            "훔치다",
+            "훔쳤다",
+            "도둑맞은, 훔친"
+          ],
           "cell_tts": [
             "steal",
             "stole",
@@ -1663,6 +2143,11 @@
             "swim",
             "swam",
             "swum"
+          ],
+          "form_meanings_kr": [
+            "수영하다",
+            "수영했다",
+            "수영한"
           ],
           "cell_tts": [
             "swim",
@@ -1680,6 +2165,11 @@
             "took",
             "taken"
           ],
+          "form_meanings_kr": [
+            "가져가다, 타다, 찍다",
+            "가져갔다, 탔다, 찍었다",
+            "가져간, 찍힌"
+          ],
           "cell_tts": [
             "take",
             "took",
@@ -1695,6 +2185,11 @@
             "tear",
             "tore",
             "torn"
+          ],
+          "form_meanings_kr": [
+            "찢다",
+            "찢었다",
+            "찢어진"
           ],
           "cell_tts": [
             "tear",
@@ -1712,6 +2207,11 @@
             "threw",
             "thrown"
           ],
+          "form_meanings_kr": [
+            "던지다",
+            "던졌다",
+            "던져진, 던진"
+          ],
           "cell_tts": [
             "throw",
             "threw",
@@ -1727,6 +2227,11 @@
             "wake",
             "woke",
             "woken"
+          ],
+          "form_meanings_kr": [
+            "깨다, 깨우다",
+            "깼다, 깨웠다",
+            "깨어난, 깨워진"
           ],
           "cell_tts": [
             "wake",
@@ -1744,6 +2249,11 @@
             "wore",
             "worn"
           ],
+          "form_meanings_kr": [
+            "입다, 쓰다",
+            "입었다, 썼다",
+            "입은, 닳은"
+          ],
           "cell_tts": [
             "wear",
             "wore",
@@ -1759,6 +2269,11 @@
             "write",
             "wrote",
             "written"
+          ],
+          "form_meanings_kr": [
+            "쓰다",
+            "썼다",
+            "쓰인, 적힌"
           ],
           "cell_tts": [
             "write",
@@ -1795,6 +2310,13 @@
             "mine",
             "myself"
           ],
+          "form_meanings_kr": [
+            "나는, 내가",
+            "나의",
+            "나를, 나에게",
+            "나의 것",
+            "나 자신"
+          ],
           "cell_tts": [
             "I",
             "my",
@@ -1814,6 +2336,13 @@
             "you",
             "yours",
             "yourself"
+          ],
+          "form_meanings_kr": [
+            "너는, 네가",
+            "너의",
+            "너를, 너에게",
+            "너의 것",
+            "너 자신"
           ],
           "cell_tts": [
             "you",
@@ -1835,6 +2364,13 @@
             "his",
             "himself"
           ],
+          "form_meanings_kr": [
+            "그는, 그가",
+            "그의",
+            "그를, 그에게",
+            "그의 것",
+            "그 자신"
+          ],
           "cell_tts": [
             "he",
             "his",
@@ -1854,6 +2390,13 @@
             "her",
             "hers",
             "herself"
+          ],
+          "form_meanings_kr": [
+            "그녀는, 그녀가",
+            "그녀의",
+            "그녀를, 그녀에게",
+            "그녀의 것",
+            "그녀 자신"
           ],
           "cell_tts": [
             "she",
@@ -1875,6 +2418,13 @@
             "-",
             "itself"
           ],
+          "form_meanings_kr": [
+            "그것은, 그것이",
+            "그것의",
+            "그것을, 그것에게",
+            "-",
+            "그것 자신"
+          ],
           "cell_tts": [
             "it",
             "its",
@@ -1894,6 +2444,13 @@
             "us",
             "ours",
             "ourselves"
+          ],
+          "form_meanings_kr": [
+            "우리는, 우리가",
+            "우리의",
+            "우리를, 우리에게",
+            "우리의 것",
+            "우리 자신들"
           ],
           "cell_tts": [
             "we",
@@ -1915,6 +2472,13 @@
             "yours",
             "yourselves"
           ],
+          "form_meanings_kr": [
+            "너희는, 너희가",
+            "너희의",
+            "너희를, 너희에게",
+            "너희의 것",
+            "너희 자신들"
+          ],
           "cell_tts": [
             "you",
             "your",
@@ -1934,6 +2498,13 @@
             "them",
             "theirs",
             "themselves"
+          ],
+          "form_meanings_kr": [
+            "그들은, 그것들은",
+            "그들의, 그것들의",
+            "그들을, 그것들을",
+            "그들의 것",
+            "그들 자신들"
           ],
           "cell_tts": [
             "they",
@@ -1968,6 +2539,11 @@
             "taller",
             "tallest"
           ],
+          "form_meanings_kr": [
+            "키가 큰",
+            "더 키가 큰",
+            "가장 키가 큰"
+          ],
           "cell_tts": [
             "tall",
             "taller",
@@ -1983,6 +2559,11 @@
             "small",
             "smaller",
             "smallest"
+          ],
+          "form_meanings_kr": [
+            "작은",
+            "더 작은",
+            "가장 작은"
           ],
           "cell_tts": [
             "small",
@@ -2000,6 +2581,11 @@
             "faster",
             "fastest"
           ],
+          "form_meanings_kr": [
+            "빠른",
+            "더 빠른",
+            "가장 빠른"
+          ],
           "cell_tts": [
             "fast",
             "faster",
@@ -2015,6 +2601,11 @@
             "long",
             "longer",
             "longest"
+          ],
+          "form_meanings_kr": [
+            "긴",
+            "더 긴",
+            "가장 긴"
           ],
           "cell_tts": [
             "long",
@@ -2032,6 +2623,11 @@
             "stronger",
             "strongest"
           ],
+          "form_meanings_kr": [
+            "강한, 튼튼한",
+            "더 강한, 더 튼튼한",
+            "가장 강한, 가장 튼튼한"
+          ],
           "cell_tts": [
             "strong",
             "stronger",
@@ -2047,6 +2643,11 @@
             "young",
             "younger",
             "youngest"
+          ],
+          "form_meanings_kr": [
+            "젊은, 어린",
+            "더 젊은, 더 어린",
+            "가장 젊은, 가장 어린"
           ],
           "cell_tts": [
             "young",
@@ -2064,6 +2665,11 @@
             "colder",
             "coldest"
           ],
+          "form_meanings_kr": [
+            "추운, 차가운",
+            "더 추운, 더 차가운",
+            "가장 추운, 가장 차가운"
+          ],
           "cell_tts": [
             "cold",
             "colder",
@@ -2079,6 +2685,11 @@
             "high",
             "higher",
             "highest"
+          ],
+          "form_meanings_kr": [
+            "높은",
+            "더 높은",
+            "가장 높은"
           ],
           "cell_tts": [
             "high",
@@ -2096,6 +2707,11 @@
             "larger",
             "largest"
           ],
+          "form_meanings_kr": [
+            "큰, 넓은",
+            "더 큰, 더 넓은",
+            "가장 큰, 가장 넓은"
+          ],
           "cell_tts": [
             "large",
             "larger",
@@ -2111,6 +2727,11 @@
             "nice",
             "nicer",
             "nicest"
+          ],
+          "form_meanings_kr": [
+            "좋은, 친절한",
+            "더 좋은, 더 친절한",
+            "가장 좋은, 가장 친절한"
           ],
           "cell_tts": [
             "nice",
@@ -2128,6 +2749,11 @@
             "cuter",
             "cutest"
           ],
+          "form_meanings_kr": [
+            "귀여운",
+            "더 귀여운",
+            "가장 귀여운"
+          ],
           "cell_tts": [
             "cute",
             "cuter",
@@ -2143,6 +2769,11 @@
             "wise",
             "wiser",
             "wisest"
+          ],
+          "form_meanings_kr": [
+            "현명한",
+            "더 현명한",
+            "가장 현명한"
           ],
           "cell_tts": [
             "wise",
@@ -2160,6 +2791,11 @@
             "bigger",
             "biggest"
           ],
+          "form_meanings_kr": [
+            "큰",
+            "더 큰",
+            "가장 큰"
+          ],
           "cell_tts": [
             "big",
             "bigger",
@@ -2175,6 +2811,11 @@
             "hot",
             "hotter",
             "hottest"
+          ],
+          "form_meanings_kr": [
+            "더운, 뜨거운",
+            "더 더운, 더 뜨거운",
+            "가장 더운, 가장 뜨거운"
           ],
           "cell_tts": [
             "hot",
@@ -2192,6 +2833,11 @@
             "thinner",
             "thinnest"
           ],
+          "form_meanings_kr": [
+            "얇은, 마른",
+            "더 얇은, 더 마른",
+            "가장 얇은, 가장 마른"
+          ],
           "cell_tts": [
             "thin",
             "thinner",
@@ -2207,6 +2853,11 @@
             "sad",
             "sadder",
             "saddest"
+          ],
+          "form_meanings_kr": [
+            "슬픈",
+            "더 슬픈",
+            "가장 슬픈"
           ],
           "cell_tts": [
             "sad",
@@ -2224,6 +2875,11 @@
             "happier",
             "happiest"
           ],
+          "form_meanings_kr": [
+            "행복한",
+            "더 행복한",
+            "가장 행복한"
+          ],
           "cell_tts": [
             "happy",
             "happier",
@@ -2239,6 +2895,11 @@
             "easy",
             "easier",
             "easiest"
+          ],
+          "form_meanings_kr": [
+            "쉬운",
+            "더 쉬운",
+            "가장 쉬운"
           ],
           "cell_tts": [
             "easy",
@@ -2256,6 +2917,11 @@
             "heavier",
             "heaviest"
           ],
+          "form_meanings_kr": [
+            "무거운",
+            "더 무거운",
+            "가장 무거운"
+          ],
           "cell_tts": [
             "heavy",
             "heavier",
@@ -2271,6 +2937,11 @@
             "pretty",
             "prettier",
             "prettiest"
+          ],
+          "form_meanings_kr": [
+            "예쁜",
+            "더 예쁜",
+            "가장 예쁜"
           ],
           "cell_tts": [
             "pretty",
@@ -2288,6 +2959,11 @@
             "more beautiful",
             "most beautiful"
           ],
+          "form_meanings_kr": [
+            "아름다운",
+            "더 아름다운",
+            "가장 아름다운"
+          ],
           "cell_tts": [
             "beautiful",
             "more beautiful",
@@ -2303,6 +2979,11 @@
             "important",
             "more important",
             "most important"
+          ],
+          "form_meanings_kr": [
+            "중요한",
+            "더 중요한",
+            "가장 중요한"
           ],
           "cell_tts": [
             "important",
@@ -2320,6 +3001,11 @@
             "more famous",
             "most famous"
           ],
+          "form_meanings_kr": [
+            "유명한",
+            "더 유명한",
+            "가장 유명한"
+          ],
           "cell_tts": [
             "famous",
             "more famous",
@@ -2335,6 +3021,11 @@
             "difficult",
             "more difficult",
             "most difficult"
+          ],
+          "form_meanings_kr": [
+            "어려운",
+            "더 어려운",
+            "가장 어려운"
           ],
           "cell_tts": [
             "difficult",
@@ -2367,6 +3058,11 @@
             "better",
             "best"
           ],
+          "form_meanings_kr": [
+            "좋은",
+            "더 좋은",
+            "가장 좋은"
+          ],
           "cell_tts": [
             "good",
             "better",
@@ -2382,6 +3078,11 @@
             "well",
             "better",
             "best"
+          ],
+          "form_meanings_kr": [
+            "잘, 건강한",
+            "더 잘, 더 건강한",
+            "가장 잘, 가장 건강한"
           ],
           "cell_tts": [
             "well",
@@ -2399,6 +3100,11 @@
             "worse",
             "worst"
           ],
+          "form_meanings_kr": [
+            "나쁜",
+            "더 나쁜",
+            "가장 나쁜"
+          ],
           "cell_tts": [
             "bad",
             "worse",
@@ -2414,6 +3120,11 @@
             "ill",
             "worse",
             "worst"
+          ],
+          "form_meanings_kr": [
+            "아픈, 나쁜",
+            "더 아픈, 더 나쁜",
+            "가장 아픈, 가장 나쁜"
           ],
           "cell_tts": [
             "ill",
@@ -2431,6 +3142,11 @@
             "more",
             "most"
           ],
+          "form_meanings_kr": [
+            "많은 (셀 수 있음)",
+            "더 많은",
+            "가장 많은"
+          ],
           "cell_tts": [
             "many",
             "more",
@@ -2446,6 +3162,11 @@
             "much",
             "more",
             "most"
+          ],
+          "form_meanings_kr": [
+            "많은 (셀 수 없음)",
+            "더 많은",
+            "가장 많은"
           ],
           "cell_tts": [
             "much",
@@ -2463,6 +3184,11 @@
             "less",
             "least"
           ],
+          "form_meanings_kr": [
+            "적은, 거의 없는",
+            "더 적은",
+            "가장 적은"
+          ],
           "cell_tts": [
             "little",
             "less",
@@ -2478,6 +3204,11 @@
             "far",
             "farther",
             "farthest"
+          ],
+          "form_meanings_kr": [
+            "먼 (거리)",
+            "더 먼 (거리)",
+            "가장 먼 (거리)"
           ],
           "cell_tts": [
             "far",
@@ -2495,6 +3226,11 @@
             "further",
             "furthest"
           ],
+          "form_meanings_kr": [
+            "먼, 깊은 (정도)",
+            "더 나아간, 더 깊은",
+            "가장 깊은, 최대한의"
+          ],
           "cell_tts": [
             "far",
             "further",
@@ -2510,6 +3246,11 @@
             "old",
             "older",
             "oldest"
+          ],
+          "form_meanings_kr": [
+            "나이 든, 오래된",
+            "더 나이 든, 더 오래된",
+            "가장 나이 든, 가장 오래된"
           ],
           "cell_tts": [
             "old",
@@ -2527,6 +3268,11 @@
             "elder",
             "eldest"
           ],
+          "form_meanings_kr": [
+            "손위의 (가족)",
+            "더 손위의 (형·언니)",
+            "가장 손위의 (맏이)"
+          ],
           "cell_tts": [
             "old",
             "elder",
@@ -2543,6 +3289,11 @@
             "later",
             "latest"
           ],
+          "form_meanings_kr": [
+            "늦은 (시간)",
+            "더 늦은, 나중의",
+            "가장 늦은, 최신의"
+          ],
           "cell_tts": [
             "late",
             "later",
@@ -2558,6 +3309,11 @@
             "late",
             "latter",
             "last"
+          ],
+          "form_meanings_kr": [
+            "늦은 (순서)",
+            "후자의 (둘 중 뒤)",
+            "마지막의, 지난"
           ],
           "cell_tts": [
             "late",

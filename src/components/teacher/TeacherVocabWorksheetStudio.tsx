@@ -1035,11 +1035,19 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
                           <td className="px-3 py-1.5 font-semibold text-slate-700">
                             {row.meaning_kr}
                           </td>
-                          {row.forms.map((f, fIdx) => (
-                            <td key={fIdx} className="px-3 py-1.5 font-extrabold text-slate-900">
-                              {f}
-                            </td>
-                          ))}
+                          {row.forms.map((f, fIdx) => {
+                            const cellMeaning = row.form_meanings_kr?.[fIdx];
+                            return (
+                              <td key={fIdx} className="px-3 py-1.5 align-top">
+                                <div className="font-extrabold text-slate-900">{f}</div>
+                                {cellMeaning && cellMeaning !== "-" && f !== "-" && (
+                                  <div className="text-[11px] font-medium text-sky-700 mt-0.5 leading-tight">
+                                    {cellMeaning}
+                                  </div>
+                                )}
+                              </td>
+                            );
+                          })}
                         </tr>
                       ) : (
                         <tr key={row.id}>

@@ -153,6 +153,7 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>("idle");
   const [recognizedText, setRecognizedText] = useState("");
   const [isAutoLoop, setIsAutoLoop] = useState(false);
+  const [isFullPlaying, setIsFullPlaying] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
   const [isBookFinished, setIsBookFinished] = useState(false);
   const [showCoverModal, setShowCoverModal] = useState(false);
@@ -168,6 +169,10 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
 
   const recognitionRef = useRef<any>(null);
   const autoLoopRef = useRef(false);
+  const fullPlayRef = useRef(false);
+  const fullPlayTimerRef = useRef<number | null>(null);
+  const pageIdxRef = useRef(pageIdx);
+  pageIdxRef.current = pageIdx;
   const advanceTimeoutRef = useRef<number | null>(null);
   const flipTimerRef = useRef<number | null>(null);
   const vadTimerRef = useRef<number | null>(null);
@@ -308,6 +313,12 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
   const stopVoiceSession = useCallback(() => {
     autoLoopRef.current = false;
     setIsAutoLoop(false);
+    fullPlayRef.current = false;
+    setIsFullPlaying(false);
+    if (fullPlayTimerRef.current !== null) {
+      window.clearTimeout(fullPlayTimerRef.current);
+      fullPlayTimerRef.current = null;
+    }
     if (vadTimerRef.current !== null) {
       window.clearInterval(vadTimerRef.current);
       vadTimerRef.current = null;
@@ -779,6 +790,15 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
       return;
     }
 
+    if (fullPlayRef.current) {
+      fullPlayRef.current = false;
+      setIsFullPlaying(false);
+      if (fullPlayTimerRef.current !== null) {
+        window.clearTimeout(fullPlayTimerRef.current);
+        fullPlayTimerRef.current = null;
+      }
+    }
+
     setRepeatSubmittedMsg(null);
     sessionTranscriptRef.current = [];
     void startAudioCapture();
@@ -965,6 +985,73 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
       speakEnglish(activeSent, weekNum === 4 ? 0.94 : 0.88, 1.04);
     }
   };
+
+  const handleToggleFullPlay = useCallback(() => {
+    if (fullPlayRef.current) {
+      stopVoiceSession();
+      return;
+    }
+
+    stopVoiceSession();
+    const queue: Array<{ spreadIdx: number; sentenceIndex: number; text: string }> = [];
+    spreads.forEach((sp, spIdx) => {
+      sp.sentences.forEach((s) => {
+        const clean = String(s.en || "").trim();
+        if (clean) {
+          queue.push({ spreadIdx: spIdx, sentenceIndex: s.sentenceIndex, text: clean });
+        }
+      });
+    });
+    if (queue.length === 0) return;
+
+    fullPlayRef.current = true;
+    setIsFullPlaying(true);
+
+    const playQueueAt = (qIdx: number) => {
+      if (!fullPlayRef.current) return;
+      if (qIdx >= queue.length) {
+        fullPlayRef.current = false;
+        setIsFullPlaying(false);
+        return;
+      }
+
+      const item = queue[qIdx];
+      const spoken = /[.!?]["'”’)\]]?$/.test(item.text) ? item.text : `${item.text}.`;
+
+      const startNarration = () => {
+        if (!fullPlayRef.current) return;
+        setSentenceIdx(item.sentenceIndex);
+        setWordIdx(0);
+        setChunkIdx(0);
+        speakEnglish(spoken, weekNum <= 2 ? 0.78 : 0.9, 1.04, () => {
+          if (!fullPlayRef.current) return;
+          const nextItem = queue[qIdx + 1];
+          const pauseMs = !nextItem
+            ? 150
+            : nextItem.spreadIdx !== item.spreadIdx
+              ? 420
+              : 240;
+          fullPlayTimerRef.current = window.setTimeout(() => {
+            playQueueAt(qIdx + 1);
+          }, pauseMs);
+        });
+      };
+
+      if (item.spreadIdx !== pageIdxRef.current) {
+        triggerBookFlip(item.spreadIdx > pageIdxRef.current ? "next" : "prev");
+        setPageIdx(item.spreadIdx);
+        pageIdxRef.current = item.spreadIdx;
+        setSentenceIdx(item.sentenceIndex);
+        setWordIdx(0);
+        setChunkIdx(0);
+        fullPlayTimerRef.current = window.setTimeout(startNarration, 380);
+      } else {
+        startNarration();
+      }
+    };
+
+    playQueueAt(0);
+  }, [spreads, weekNum, stopVoiceSession, triggerBookFlip]);
 
   const handleTurnPage = (dir: -1 | 1) => {
     stopVoiceSession();
@@ -1161,17 +1248,24 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  stopVoiceSession();
-                  const fullSpoken = sentences
-                    .map((s) => (/[.!?]["'”’)\]]?$/.test(s) ? s : `${s}.`))
-                    .join(" ");
-                  speakEnglish(fullSpoken || book.full_text, weekNum <= 2 ? 0.78 : 0.9, 1.04);
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700 text-[11px] font-bold transition"
+                onClick={handleToggleFullPlay}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
+                  isFullPlaying
+                    ? "bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300"
+                    : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
+                }`}
               >
-                <Volume2 className="w-3.5 h-3.5 text-sky-700" />
-                전체 듣기
+                {isFullPlaying ? (
+                  <>
+                    <Square className="w-3 h-3" />
+                    전체 듣기 멈춤
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="w-3.5 h-3.5 text-sky-700" />
+                    전체 듣기
+                  </>
+                )}
               </button>
             </div>
           </div>

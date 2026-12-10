@@ -1,8 +1,8 @@
-import React, { useMemo, useState } from "react";
-import { Volume2, X } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Square, Volume2, X } from "lucide-react";
 import type { Book, StudentUser } from "../types";
 import { splitBookIntoContextPages } from "../utils/bookHelpers";
-import { speakEnglish } from "../utils/speech";
+import { speakEnglish, stopAllSpeech } from "../utils/speech";
 import { BookCover } from "./BookCover";
 import { useBookIllustrations } from "./reader/useBookIllustrations";
 
@@ -26,12 +26,94 @@ export const TreasureBookshelf: React.FC<TreasureBookshelfProps> = ({
   }, [user, books]);
 
   const [readingBook, setReadingBook] = useState<Book | null>(null);
+  const [isFullPlaying, setIsFullPlaying] = useState(false);
+  const [activeSentenceIdx, setActiveSentenceIdx] = useState<number | null>(null);
+  const fullPlayRef = useRef(false);
+  const fullPlayTimerRef = useRef<number | null>(null);
+  const spreadRefs = useRef<Record<number, HTMLElement | null>>({});
   const readingIllustrations = useBookIllustrations(readingBook);
 
   const spreads = useMemo(() => {
     if (!readingBook) return [];
     return splitBookIntoContextPages(readingBook);
   }, [readingBook]);
+
+  const stopFullPlay = useCallback(() => {
+    fullPlayRef.current = false;
+    setIsFullPlaying(false);
+    setActiveSentenceIdx(null);
+    if (fullPlayTimerRef.current !== null) {
+      window.clearTimeout(fullPlayTimerRef.current);
+      fullPlayTimerRef.current = null;
+    }
+    stopAllSpeech();
+  }, []);
+
+  const closeReader = useCallback(() => {
+    stopFullPlay();
+    setReadingBook(null);
+  }, [stopFullPlay]);
+
+  useEffect(() => {
+    return () => {
+      stopFullPlay();
+    };
+  }, [stopFullPlay]);
+
+  const handleToggleFullPlay = useCallback(() => {
+    if (fullPlayRef.current) {
+      stopFullPlay();
+      return;
+    }
+
+    stopFullPlay();
+    const queue: Array<{ pageIndex: number; sentenceIndex: number; text: string }> = [];
+    spreads.forEach((sp) => {
+      sp.sentences.forEach((s) => {
+        const clean = String(s.en || "").trim();
+        if (clean) {
+          queue.push({ pageIndex: sp.pageIndex, sentenceIndex: s.sentenceIndex, text: clean });
+        }
+      });
+    });
+    if (queue.length === 0) return;
+
+    fullPlayRef.current = true;
+    setIsFullPlaying(true);
+
+    let lastPage = -1;
+    const playAt = (qIdx: number) => {
+      if (!fullPlayRef.current) return;
+      if (qIdx >= queue.length) {
+        fullPlayRef.current = false;
+        setIsFullPlaying(false);
+        setActiveSentenceIdx(null);
+        return;
+      }
+      const item = queue[qIdx];
+      const spoken = /[.!?]["'”’)\]]?$/.test(item.text) ? item.text : `${item.text}.`;
+      setActiveSentenceIdx(item.sentenceIndex);
+
+      if (item.pageIndex !== lastPage) {
+        lastPage = item.pageIndex;
+        spreadRefs.current[item.pageIndex]?.scrollIntoView({
+          behavior: "smooth",
+          block: "center"
+        });
+      }
+
+      speakEnglish(spoken, 0.88, 1.04, () => {
+        if (!fullPlayRef.current) return;
+        const nextItem = queue[qIdx + 1];
+        const pauseMs = !nextItem ? 150 : nextItem.pageIndex !== item.pageIndex ? 400 : 220;
+        fullPlayTimerRef.current = window.setTimeout(() => {
+          playAt(qIdx + 1);
+        }, pauseMs);
+      });
+    };
+
+    playAt(0);
+  }, [spreads, stopFullPlay]);
 
   return (
     <div className="space-y-8">
@@ -120,7 +202,7 @@ export const TreasureBookshelf: React.FC<TreasureBookshelfProps> = ({
       {readingBook && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-3 md:p-6"
-          onClick={() => setReadingBook(null)}
+          onClick={closeReader}
         >
           <div
             className="w-full max-w-4xl h-[90vh] rounded-3xl bg-[#fdfaf2] border border-[#e5dcc9] shadow-2xl flex flex-col overflow-hidden"
@@ -139,15 +221,28 @@ export const TreasureBookshelf: React.FC<TreasureBookshelfProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => speakEnglish(readingBook.full_text, 0.88, 1.04)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full btn-water-glass text-xs font-bold"
+                  onClick={handleToggleFullPlay}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer transition ${
+                    isFullPlaying
+                      ? "bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300"
+                      : "btn-water-glass"
+                  }`}
                 >
-                  <Volume2 className="w-3.5 h-3.5" />
-                  전체 듣기
+                  {isFullPlaying ? (
+                    <>
+                      <Square className="w-3 h-3" />
+                      전체 듣기 멈춤
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="w-3.5 h-3.5" />
+                      전체 듣기
+                    </>
+                  )}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setReadingBook(null)}
+                  onClick={closeReader}
                   className="p-2 rounded-full hover:bg-white text-slate-600 transition"
                   aria-label="닫기"
                 >
@@ -174,6 +269,9 @@ export const TreasureBookshelf: React.FC<TreasureBookshelfProps> = ({
                 return (
                   <article
                     key={spread.pageIndex}
+                    ref={(el) => {
+                      spreadRefs.current[spread.pageIndex] = el;
+                    }}
                     className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center pb-8 border-b border-[#ece4d3] last:border-b-0"
                   >
                     <div className="rounded-2xl overflow-hidden bg-[#f7f2e7] border border-[#e5dcc9] aspect-[4/3] flex items-center justify-center">
@@ -194,28 +292,41 @@ export const TreasureBookshelf: React.FC<TreasureBookshelfProps> = ({
                       <div className="text-[11px] font-bold text-stone-400">
                         PAGE {spread.pageIndex + 1}
                       </div>
-                      {spread.sentences.map((s) => (
-                        <div key={s.sentenceIndex} className="space-y-1">
-                          <div className="flex items-start justify-between gap-2">
-                            <p className="book-serif text-lg md:text-xl font-semibold text-slate-900 leading-relaxed">
-                              {s.en}
-                            </p>
-                            <button
-                              type="button"
-                              onClick={() => speakEnglish(s.en, 0.88, 1.04)}
-                              className="shrink-0 p-1.5 rounded-full hover:bg-[#f2ece1] text-sky-700 transition"
-                              title="문장 듣기"
-                            >
-                              <Volume2 className="w-4 h-4" />
-                            </button>
+                      {spread.sentences.map((s) => {
+                        const isActive = s.sentenceIndex === activeSentenceIdx;
+                        return (
+                          <div
+                            key={s.sentenceIndex}
+                            className={`space-y-1 transition ${
+                              isActive
+                                ? "bg-sky-50/90 border border-sky-200 rounded-xl p-2.5 -m-2.5"
+                                : ""
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="book-serif text-lg md:text-xl font-semibold text-slate-900 leading-relaxed">
+                                {s.en}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  stopFullPlay();
+                                  speakEnglish(s.en, 0.88, 1.04);
+                                }}
+                                className="shrink-0 p-1.5 rounded-full hover:bg-[#f2ece1] text-sky-700 transition"
+                                title="문장 듣기"
+                              >
+                                <Volume2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                            {s.kr && (
+                              <p className="text-xs md:text-sm text-slate-600 leading-relaxed">
+                                {s.kr}
+                              </p>
+                            )}
                           </div>
-                          {s.kr && (
-                            <p className="text-xs md:text-sm text-slate-600 leading-relaxed">
-                              {s.kr}
-                            </p>
-                          )}
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </article>
                 );

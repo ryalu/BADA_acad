@@ -323,6 +323,7 @@ export interface SpecialVocabFormItem {
   prompt: string;
   meaning_kr: string;
   forms: string[];
+  form_meanings_kr?: string[];
   cell_tts?: string[];
   tts_text: string;
 }

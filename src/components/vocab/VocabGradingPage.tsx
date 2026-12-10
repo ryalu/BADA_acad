@@ -723,6 +723,7 @@ export const VocabGradingPage: React.FC = () => {
                           >
                             {(formDeck.columns || []).map((colLabel, cIdx) => {
                               const formVal = activeFormItem.forms[cIdx] || "-";
+                              const formMeaning = activeFormItem.form_meanings_kr?.[cIdx];
                               const cellSpoken =
                                 activeFormItem.cell_tts?.[cIdx] ??
                                 (formVal === "-" ? "" : formVal);
@@ -752,6 +753,11 @@ export const VocabGradingPage: React.FC = () => {
                                   <div className="storybook-font text-sm sm:text-base md:text-lg font-black text-slate-900 mt-1 break-words leading-snug">
                                     {isMissingForm ? "—" : formVal}
                                   </div>
+                                  {!isMissingForm && formMeaning && formMeaning !== "-" && (
+                                    <div className="text-[11px] sm:text-xs font-bold text-sky-700 mt-1 break-keep leading-tight">
+                                      {formMeaning}
+                                    </div>
+                                  )}
                                 </button>
                               );
                             })}
@@ -846,8 +852,19 @@ export const VocabGradingPage: React.FC = () => {
                               </span>
                             </div>
                             {autoShowAnswer && (
-                              <div className="text-xs font-bold text-slate-700 truncate mt-1">
-                                {it.forms.join(" · ")}
+                              <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] font-bold text-slate-700 mt-1">
+                                {it.forms.map((f, fIdx) => {
+                                  if (!f || f === "-") return null;
+                                  const fKr = it.form_meanings_kr?.[fIdx];
+                                  return (
+                                    <span key={`${it.id}-${fIdx}`}>
+                                      {f}
+                                      {fKr && fKr !== "-" && (
+                                        <span className="text-sky-700 font-semibold">({fKr})</span>
+                                      )}
+                                    </span>
+                                  );
+                                })}
                               </div>
                             )}
                           </button>

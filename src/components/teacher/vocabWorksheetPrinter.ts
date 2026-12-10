@@ -1077,7 +1077,7 @@ export function buildSpecialFormsTestHtml(options: PrintSpecialFormsOptions): st
 
   const columns = deck.columns && deck.columns.length > 0 ? deck.columns : ["원형", "과거", "과거분사"];
   const isFiveCol = columns.length >= 5;
-  const perPage = isFiveCol ? 10 : 24;
+  const perPage = isFiveCol ? 10 : 20;
   const orderTag = orderMode === "shuffled" ? `셔플 #${shuffleSeed}` : "순서대로";
   const blankTag =
     blankMode === "all_blanks"
@@ -1091,7 +1091,7 @@ export function buildSpecialFormsTestHtml(options: PrintSpecialFormsOptions): st
 
   pages.forEach((slice, pIdx) => {
     const startNum = pIdx * perPage;
-    const isDense = !isFiveCol && slice.length > 18;
+    const isDense = !isFiveCol && slice.length > 16;
     const rowsHtml = slice
       .map((row, rIdx) => {
         const globalIdx = startNum + rIdx;
@@ -1116,7 +1116,10 @@ export function buildSpecialFormsTestHtml(options: PrintSpecialFormsOptions): st
               return `<td class="forms-na">—</td>`;
             }
             if (cIdx === clueCol) {
-              return `<td class="forms-clue">${escHtml(val)}</td>`;
+              const cellKr = row.form_meanings_kr?.[cIdx];
+              return `<td class="forms-clue"><div>${escHtml(val)}</div>${
+                cellKr && cellKr !== "-" ? `<div class="forms-sub-kr">${escHtml(cellKr)}</div>` : ""
+              }</td>`;
             }
             return `<td class="forms-blank"></td>`;
           })
@@ -1162,7 +1165,7 @@ export function buildSpecialFormsTestHtml(options: PrintSpecialFormsOptions): st
   if (includeAnswerKey && ordered.length > 0) {
     pages.forEach((slice, pIdx) => {
       const startNum = pIdx * perPage;
-      const isDense = !isFiveCol && slice.length > 18;
+      const isDense = !isFiveCol && slice.length > 16;
       const rowsHtml = slice
         .map((row, rIdx) => {
           const num = startNum + rIdx + 1;
@@ -1170,7 +1173,10 @@ export function buildSpecialFormsTestHtml(options: PrintSpecialFormsOptions): st
             .map((_, cIdx) => {
               const val = row.forms[cIdx] || "-";
               if (val === "-") return `<td class="forms-na">—</td>`;
-              return `<td class="forms-ans-cell">${escHtml(val)}</td>`;
+              const cellKr = row.form_meanings_kr?.[cIdx];
+              return `<td class="forms-ans-cell"><div>${escHtml(val)}</div>${
+                cellKr && cellKr !== "-" ? `<div class="forms-ans-kr">${escHtml(cellKr)}</div>` : ""
+              }</td>`;
             })
             .join("");
           return `
@@ -1593,10 +1599,10 @@ function wrapFullPrintDocument(
     font-size: 12px; font-weight: 800; padding: 6px 5px; text-align: center;
   }
   .forms-table td {
-    border: 1px solid #94a3b8; padding: 4px 7px; vertical-align: middle; height: 36px; background: #ffffff;
+    border: 1px solid #94a3b8; padding: 4px 7px; vertical-align: middle; height: 42px; background: #ffffff;
   }
   .forms-table tbody tr:nth-child(even) td { background: #fafcff; }
-  .forms-table-dense td { height: 29px; padding: 2px 6px; }
+  .forms-table-dense td { height: 36px; padding: 2px 6px; }
   .forms-table-5col th { font-size: 11px; padding: 6px 4px; }
   .forms-table-5col td { height: 58px; padding: 5px 6px; }
   .forms-table .forms-no {
@@ -1625,6 +1631,14 @@ function wrapFullPrintDocument(
     color: #0369a1; text-align: center; word-break: break-word;
   }
   .forms-table-dense .forms-ans-cell { font-size: 12.5px; }
+  .forms-sub-kr {
+    font-family: "Gowun Dodum", "Noto Sans KR", sans-serif;
+    font-size: 9.5px; font-weight: 700; color: #475569; line-height: 1.15; margin-top: 2px; word-break: keep-all;
+  }
+  .forms-ans-kr {
+    font-family: "Gowun Dodum", "Noto Sans KR", sans-serif;
+    font-size: 9.5px; font-weight: 700; color: #0284c7; line-height: 1.15; margin-top: 2px; word-break: keep-all;
+  }
 
   /* Teacher Answer Key */
   .ans-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 16px; align-content: flex-start; }
