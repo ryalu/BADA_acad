@@ -8,15 +8,25 @@ import {
 import { PhonicsShellStudio } from "./curriculum/PhonicsShellStudio";
 import { ClassCardStudio } from "./curriculum/ClassCardStudio";
 import { GrammarStudio } from "./grammar/GrammarStudio";
+import { PhonicsKindergartenStudio } from "./phonics/PhonicsKindergartenStudio";
+
+type CurriculumSubview =
+  | "hub"
+  | "phonics"
+  | "classcard"
+  | "upper"
+  | "kindergarten_phonics"
+  | "kindergarten_phonics_test";
 
 interface CurriculumPlaygroundProps {
   user: StudentUser;
   book?: Book;
   phonicsCurriculum?: PhonicsCurriculumTier[];
-  initialSubview?: "hub" | "phonics" | "classcard" | "upper";
+  initialSubview?: CurriculumSubview;
   onBackHome: () => void;
   onUserUpdated?: (user: StudentUser) => void;
   onCompleteAgeTrack?: () => Promise<void> | void;
+  onOpenBookReader?: () => void;
 }
 
 export const CurriculumPlayground: React.FC<CurriculumPlaygroundProps> = ({
@@ -26,7 +36,8 @@ export const CurriculumPlayground: React.FC<CurriculumPlaygroundProps> = ({
   initialSubview = "hub",
   onBackHome,
   onUserUpdated,
-  onCompleteAgeTrack
+  onCompleteAgeTrack,
+  onOpenBookReader
 }) => {
   const phonicsModule = useMemo(
     () => getPhonicsModuleForLevel(user.level, phonicsCurriculum),
@@ -60,14 +71,36 @@ export const CurriculumPlayground: React.FC<CurriculumPlaygroundProps> = ({
     return mode === "book_only" ? [...bookCards, ...filteredBase] : [...filteredBase, ...bookCards];
   }, [user.level, user.classcard_mode, book, phonicsCurriculum]);
 
-  const [subview, setSubview] = useState<"hub" | "phonics" | "classcard" | "upper">(initialSubview);
+  const [subview, setSubview] = useState<CurriculumSubview>(initialSubview);
 
   useEffect(() => {
     setSubview(initialSubview);
   }, [initialSubview]);
 
+  // Defensive Phonics -> Grammar curriculum gate: redirect phonics-track students back from grammar hub
+  useEffect(() => {
+    if (subview !== "hub" || !user?.id) return;
+    let cancelled = false;
+    fetch(`/api/phonics/state?userId=${encodeURIComponent(user.id)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.ok && data?.progress?.track_mode === "phonics") {
+          setSubview("kindergarten_phonics");
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [subview, user?.id]);
+
   const handleBackClick = () => {
-    if (subview === "hub" || subview === "upper") {
+    if (
+      subview === "hub" ||
+      subview === "upper" ||
+      subview === "kindergarten_phonics" ||
+      subview === "kindergarten_phonics_test"
+    ) {
       onBackHome();
     } else {
       setSubview("hub");
@@ -83,7 +116,12 @@ export const CurriculumPlayground: React.FC<CurriculumPlaygroundProps> = ({
           className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          {subview === "hub" || subview === "upper" ? "내 학습 맵으로" : "훈련소 메뉴로"}
+          {subview === "hub" ||
+          subview === "upper" ||
+          subview === "kindergarten_phonics" ||
+          subview === "kindergarten_phonics_test"
+            ? "내 학습 맵으로"
+            : "훈련소 메뉴로"}
         </button>
         <span className="text-xs font-bold text-slate-600">
           {user.name} · {user.grade_label} ({user.level}) 맞춤 훈련소
@@ -183,6 +221,17 @@ export const CurriculumPlayground: React.FC<CurriculumPlaygroundProps> = ({
           book={book}
           onUserUpdated={onUserUpdated}
           onCompleteToday={onCompleteAgeTrack}
+          onBackHome={onBackHome}
+        />
+      )}
+
+      {(subview === "kindergarten_phonics" || subview === "kindergarten_phonics_test") && (
+        <PhonicsKindergartenStudio
+          user={user}
+          initialMode={subview === "kindergarten_phonics_test" ? "test" : "daily"}
+          onUserUpdated={onUserUpdated}
+          onOpenBookReader={() => (onOpenBookReader ? onOpenBookReader() : onBackHome())}
+          onOpenGrammarTrack={() => setSubview("upper")}
           onBackHome={onBackHome}
         />
       )}

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
+  Award,
   BookOpen,
   Check,
   ChevronLeft,
@@ -15,6 +16,7 @@ import type { Book, StudentUser } from "../types";
 import { BookCover } from "./BookCover";
 import { useBookIllustrations } from "./reader/useBookIllustrations";
 import { WordMeaningPopup } from "./reader/WordMeaningPopup";
+import { isPhonicsDecodableBookId } from "../data/phonicsKindergarten";
 import {
   getBookSentences,
   getSentenceChunksForWeek2,
@@ -37,6 +39,7 @@ interface StorybookReaderProps {
   }) => void;
   onBackHome?: () => void;
   onGoToFlashcards: () => void;
+  onOpenPhonicsTest?: () => void;
 }
 
 type VoiceStatus = "idle" | "playing" | "listening" | "matched" | "retry" | "unsupported";
@@ -126,7 +129,8 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
   weekProgress = 0,
   onRecordRepeatComplete,
   onBackHome,
-  onGoToFlashcards
+  onGoToFlashcards,
+  onOpenPhonicsTest
 }) => {
   const sentences = useMemo(() => getBookSentences(book), [book]);
   const spreads = useMemo(() => splitBookIntoContextPages(book), [book]);
@@ -1448,6 +1452,16 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
                 단어 플래시카드
                 <ArrowRight className="w-4 h-4" />
               </button>
+              {onOpenPhonicsTest && isPhonicsDecodableBookId(book.id) && (
+                <button
+                  type="button"
+                  onClick={onOpenPhonicsTest}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs md:text-sm font-bold transition shadow-sm"
+                >
+                  <Award className="w-4 h-4" />
+                  스텝 통과 테스트 도전!
+                </button>
+              )}
             </>
           )}
         </div>

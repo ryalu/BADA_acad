@@ -716,3 +716,113 @@ export interface StudentGrammarState {
   bookGrammar: BookGrammarData;
 }
 
+export type PhonicsTrackMode = "phonics" | "grammar";
+
+export interface SightWordMasteryEntry {
+  box: number;
+  seen: number;
+  correct: number;
+  wrong: number;
+  streak: number;
+  last_date?: string | null;
+}
+
+export interface PhonemeMasteryEntry {
+  seen: number;
+  correct: number;
+  wrong: number;
+  mastery_pct: number;
+  last_date?: string | null;
+}
+
+export interface PhonicsStepPassRecord {
+  passed: boolean;
+  best_score: number;
+  passed_at?: string;
+  book_id?: string;
+}
+
+export interface PhonicsStepTestRecord {
+  step: number;
+  book_idx: number;
+  book_id: string;
+  score_pct: number;
+  passed: boolean;
+  outcome: "next_step" | "graduated_grammar" | "same_step_next_book" | "retry_review";
+  missed_phonemes: string[];
+  missed_sight_words: string[];
+  tested_at: string;
+}
+
+export interface StudentPhonicsProgress {
+  user_id: string;
+  track_mode: PhonicsTrackMode;
+  current_step: number;
+  current_book_idx: number;
+  completed_books: string[];
+  phoneme_mastery: Record<string, PhonemeMasteryEntry>;
+  sight_word_mastery: Record<string, SightWordMasteryEntry>;
+  daily_session_count: number;
+  daily_done_date?: string | null;
+  weak_phonemes: string[];
+  weak_sight_words: string[];
+  step_test_history: PhonicsStepTestRecord[];
+  step_passed: Record<string, PhonicsStepPassRecord>;
+  graduated_to_grammar: boolean;
+  total_stars: number;
+  updated_at?: string;
+}
+
+export interface DailySightWordItem {
+  word: string;
+  step: number;
+  isBookCore: boolean;
+  dolchGroup: string;
+  meaningKr: string;
+  shortMeaningKr: string;
+  exampleEn: string;
+  exampleKr: string;
+  imageUrl: string | null;
+  badgeText?: string;
+  box: number;
+  seen: number;
+  correct: number;
+  wrong: number;
+  streak: number;
+  last_date?: string | null;
+  queueRole: "weak" | "review" | "new" | "practice";
+}
+
+export interface StudentPhonicsState {
+  progress: StudentPhonicsProgress;
+  todayKst: string;
+  dailyDoneToday: boolean;
+  dailySightWordQueue: DailySightWordItem[];
+  pairedBookId: string;
+  pairedBookProgressPct: number;
+  pairedBookCompleted: boolean;
+  summary: {
+    masteredCount: number;
+    practicingCount: number;
+    unseenCount: number;
+    totalSightWords: number;
+    masteredPct: number;
+  };
+}
+
+export interface PhonicsStepTestResult {
+  outcome: "next_step" | "graduated_grammar" | "same_step_next_book" | "retry_review";
+  passed: boolean;
+  scorePct: number;
+  testedStep: number;
+  testedBookIdx: number;
+  nextStep: number;
+  nextBookIdx: number;
+  nextBookId: string | null;
+  missedPhonemes: string[];
+  missedSightWords: string[];
+  state: StudentPhonicsState;
+  user: StudentUser;
+}
+
+

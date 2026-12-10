@@ -11,6 +11,8 @@ const mediaMod = require("./db/media");
 const vocabMod = require("./db/vocab");
 const songsMod = require("./db/songs");
 const grammarMod = require("./db/grammar");
+const phonicsBooksMod = require("./db/phonicsBooks");
+const phonicsMod = require("./db/phonics");
 
 const {
   getPgPool,
@@ -275,5 +277,13 @@ module.exports = {
   completeGrammarWarmup: grammarMod.completeGrammarWarmup,
   completeGrammarUnit: grammarMod.completeGrammarUnit,
   completeGrammarStageBoss: grammarMod.completeGrammarStageBoss,
-  updateStudentGrammarSettings: grammarMod.updateStudentGrammarSettings
+  updateStudentGrammarSettings: grammarMod.updateStudentGrammarSettings,
+  seedPhonicsDecodableBooksIfNeeded: phonicsBooksMod.seedPhonicsDecodableBooksIfNeeded,
+  inferDefaultPhonicsTrack: phonicsMod.inferDefaultPhonicsTrack,
+  getOrInitStudentPhonicsProgress: phonicsMod.getOrInitStudentPhonicsProgress,
+  getStudentPhonicsState: phonicsMod.getStudentPhonicsState,
+  completePhonicsDailySession: phonicsMod.completePhonicsDailySession,
+  recordSightWordReview: phonicsMod.recordSightWordReview,
+  submitPhonicsStepTest: phonicsMod.submitPhonicsStepTest,
+  updateStudentPhonicsSettings: phonicsMod.updateStudentPhonicsSettings
 };

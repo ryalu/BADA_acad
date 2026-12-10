@@ -280,3 +280,25 @@ CREATE TABLE IF NOT EXISTS student_grammar_progress (
 ALTER TABLE student_grammar_progress ADD COLUMN IF NOT EXISTS weak_streaks_json JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE student_grammar_progress ADD COLUMN IF NOT EXISTS unit_mastery_json JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE student_grammar_progress ADD COLUMN IF NOT EXISTS stage_boss_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+-- ============================================================================
+-- KINDERGARTEN PRE-GRAMMAR PHONICS + DOLCH SIGHT WORDS TRACK
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS student_phonics_progress (
+  user_id VARCHAR(80) PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  track_mode VARCHAR(20) NOT NULL DEFAULT 'grammar',
+  current_step INTEGER NOT NULL DEFAULT 1,
+  current_book_idx INTEGER NOT NULL DEFAULT 1,
+  completed_books_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  phoneme_mastery_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  sight_word_mastery_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  daily_session_count INTEGER NOT NULL DEFAULT 0,
+  daily_done_date VARCHAR(20),
+  weak_phonemes_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  weak_sight_words_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  step_test_history_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  step_passed_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  graduated_to_grammar BOOLEAN NOT NULL DEFAULT FALSE,
+  total_stars INTEGER NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

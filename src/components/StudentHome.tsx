@@ -14,12 +14,14 @@ import type {
   Book,
   SeasonalSong,
   StudentGrammarState,
+  StudentPhonicsState,
   StudentSongProgress,
   StudentUser,
   StudentVocabState
 } from "../types";
 import { getStudentCurrentWeek } from "../utils/bookHelpers";
 import { GRAMMAR_STAGES } from "../data/grammarCurriculum";
+import { getPhonicsStep, isPhonicsDecodableBookId } from "../data/phonicsKindergarten";
 import { getSeasonVisualMeta, pickRecommendedSongForStudent } from "../utils/songHelpers";
 import { BookCover } from "./BookCover";
 import {
@@ -93,7 +95,7 @@ interface StudentHomeProps {
   seasonalSongs?: SeasonalSong[];
   onStartWeek: (weekNum: 1 | 2 | 3 | 4) => void;
   onOpenVocab: () => void;
-  onOpenAgeTrack: () => void;
+  onOpenAgeTrack: (mode?: "phonics" | "grammar") => void;
   onOpenSeasonalSong?: (songId?: string) => void;
 }
 
@@ -149,6 +151,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
   const [vocabState, setVocabState] = useState<StudentVocabState | null>(null);
   const [songProgressMap, setSongProgressMap] = useState<Record<string, StudentSongProgress>>({});
   const [grammarState, setGrammarState] = useState<StudentGrammarState | null>(null);
+  const [phonicsState, setPhonicsState] = useState<StudentPhonicsState | null>(null);
   const [showTreasureModal, setShowTreasureModal] = useState(false);
   const [animPearls, setAnimPearls] = useState(0);
 
@@ -207,9 +210,23 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
         // ignore
       }
     };
+    const loadPhonics = async () => {
+      try {
+        const res = await fetch(`/api/phonics/state?userId=${encodeURIComponent(user.id)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active && data.ok) {
+          const { ok: _ok, ...rest } = data;
+          setPhonicsState(rest as StudentPhonicsState);
+        }
+      } catch {
+        // ignore
+      }
+    };
     void loadVocab();
     void loadSongs();
     void loadGrammar();
+    void loadPhonics();
     return () => {
       active = false;
     };
@@ -236,6 +253,12 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
   const grammarStageNum = grammarState?.progress.current_stage || 1;
   const grammarStageMeta =
     GRAMMAR_STAGES.find((s) => s.stage === grammarStageNum) || GRAMMAR_STAGES[0];
+  const isPhonicsTrack = phonicsState?.progress.track_mode === "phonics";
+  const phonicsStepNum = phonicsState?.progress.current_step || 1;
+  const phonicsBookIdx = phonicsState?.progress.current_book_idx || 1;
+  const phonicsStepMeta = getPhonicsStep(phonicsStepNum);
+  const phonicsBookMatch = /^ph_s([1-4])_b([1-3])$/.exec(book.id || "");
+  const effectiveTodayAgeDone = todayAgeDone || Boolean(phonicsState?.dailyDoneToday);
 
   const currentVocabStage = vocabState?.progress.current_stage || 1;
   const s1Unit = vocabState?.units.stage1.find(
@@ -256,7 +279,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
   const daysElapsed = vocabState?.daysElapsed || 0;
   const monthProgressPct = Math.min(100, Math.round((daysElapsed / 30) * 100));
 
-  const completedMissionCount = [todayBookDone, todayVocabDone, todayAgeDone].filter(Boolean).length;
+  const completedMissionCount = [todayBookDone, todayVocabDone, effectiveTodayAgeDone].filter(Boolean).length;
 
   return (
     <div className="space-y-7">
@@ -332,7 +355,9 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
               <div className="min-w-0 space-y-2">
                 <div>
                   <div className="text-xs font-bold text-cyan-800">
-                    {activeWk}주차 · {WEEK_SHORT_TITLE[activeWk]}
+                    {phonicsBookMatch || isPhonicsDecodableBookId(book.id)
+                      ? `파닉스 Step ${phonicsBookMatch?.[1] || phonicsStepNum} · ${phonicsBookMatch?.[2] || phonicsBookIdx}권 · ${activeWk}주차`
+                      : `${activeWk}주차 · ${WEEK_SHORT_TITLE[activeWk]}`}
                   </div>
                   <h3 className="storybook-font text-base font-black text-slate-900 truncate">
                     {book.title}
@@ -490,57 +515,112 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
           )}
         </section>
 
-        {/* Card 3: Clean Direct-Play Grammar Stage Card */}
+        {/* Card 3: Kindergarten Phonics+Sight Words OR 10-Stage Grammar */}
         <section className="card-clear-glass rounded-3xl p-6 flex flex-col justify-between gap-5 overflow-hidden">
-          {todayAgeDone && <PopoCompleteStamp />}
+          {effectiveTodayAgeDone && <PopoCompleteStamp />}
 
-          <div className={`space-y-4 ${todayAgeDone ? "opacity-45 pointer-events-none select-none" : ""}`}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-800 text-xs font-extrabold">
-                <Layers className="w-3.5 h-3.5 text-emerald-700" />
-                03 · 문장·문법 탐험
-              </span>
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-700 text-xs font-bold">
-                {todayAgeDone ? "탐험 완료" : `Stage ${grammarStageNum}`}
-              </span>
-            </div>
-
-            <div className="rounded-2xl bg-white/40 border border-white/75 backdrop-blur-sm p-4 flex items-center gap-4">
-              <div className="w-16 h-16 rounded-2xl surface-water-glass border border-sky-300 flex flex-col items-center justify-center shrink-0">
-                <span className="text-[10px] font-black text-sky-700">STAGE</span>
-                <span className="storybook-font text-2xl font-black text-sky-900 leading-none">
-                  {grammarStageNum}
-                </span>
-              </div>
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="text-xs font-bold text-sky-800">
-                  {user.level} · Stage {grammarStageNum}
+          {isPhonicsTrack && phonicsState ? (
+            <>
+              <div className={`space-y-4 ${effectiveTodayAgeDone ? "opacity-45 pointer-events-none select-none" : ""}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-800 text-xs font-extrabold">
+                    <Sparkles className="w-3.5 h-3.5 text-sky-700" />
+                    03 · 파닉스 &amp; 사이트워드
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-700 text-xs font-bold">
+                    {effectiveTodayAgeDone ? "탐험 완료" : `Step ${phonicsStepNum} · ${phonicsBookIdx}권`}
+                  </span>
                 </div>
-                <div className="text-sm font-extrabold text-slate-900 truncate">
-                  {grammarStageMeta.titleKr}
+
+                <div className="rounded-2xl bg-white/40 border border-white/75 backdrop-blur-sm p-4 flex items-center gap-4">
+                  <div className="w-16 h-16 rounded-2xl surface-water-glass border border-sky-300 flex flex-col items-center justify-center shrink-0">
+                    <span className="text-[10px] font-black text-sky-700">STEP</span>
+                    <span className="storybook-font text-2xl font-black text-sky-900 leading-none">
+                      {phonicsStepNum}
+                    </span>
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="text-xs font-bold text-sky-800">
+                      사이트워드 {phonicsState.summary.masteredCount}/{phonicsState.summary.totalSightWords} 마스터
+                    </div>
+                    <div className="text-sm font-extrabold text-slate-900 truncate">
+                      {phonicsStepMeta.titleKr}
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
-          </div>
 
-          {todayAgeDone ? (
-            <button
-              type="button"
-              disabled
-              className="w-full py-3.5 px-5 rounded-2xl btn-clear-glass opacity-65 text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-not-allowed"
-            >
-              <CheckCircle2 className="w-5 h-5" />
-              탐험 완료!
-            </button>
+              {effectiveTodayAgeDone ? (
+                <button
+                  type="button"
+                  disabled
+                  className="w-full py-3.5 px-5 rounded-2xl btn-clear-glass opacity-65 text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-not-allowed"
+                >
+                  <CheckCircle2 className="w-5 h-5" />
+                  탐험 완료!
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onOpenAgeTrack("phonics")}
+                  className="w-full py-3.5 px-5 rounded-2xl btn-water-glass text-base font-extrabold inline-flex items-center justify-center gap-2"
+                >
+                  파닉스 놀이 시작
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              )}
+            </>
           ) : (
-            <button
-              type="button"
-              onClick={onOpenAgeTrack}
-              className="w-full py-3.5 px-5 rounded-2xl btn-water-glass text-base font-extrabold inline-flex items-center justify-center gap-2"
-            >
-              문장 탐험 시작
-              <ArrowRight className="w-4 h-4" />
-            </button>
+            <>
+              <div className={`space-y-4 ${effectiveTodayAgeDone ? "opacity-45 pointer-events-none select-none" : ""}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-800 text-xs font-extrabold">
+                    <Layers className="w-3.5 h-3.5 text-emerald-700" />
+                    03 · 문장·문법 탐험
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-700 text-xs font-bold">
+                    {effectiveTodayAgeDone ? "탐험 완료" : `Stage ${grammarStageNum}`}
+                  </span>
+                </div>
+
+                <div className="rounded-2xl bg-white/40 border border-white/75 backdrop-blur-sm p-4 flex items-center gap-4">
+                  <div className="w-16 h-16 rounded-2xl surface-water-glass border border-sky-300 flex flex-col items-center justify-center shrink-0">
+                    <span className="text-[10px] font-black text-sky-700">STAGE</span>
+                    <span className="storybook-font text-2xl font-black text-sky-900 leading-none">
+                      {grammarStageNum}
+                    </span>
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="text-xs font-bold text-sky-800">
+                      {user.level} · Stage {grammarStageNum}
+                    </div>
+                    <div className="text-sm font-extrabold text-slate-900 truncate">
+                      {grammarStageMeta.titleKr}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {effectiveTodayAgeDone ? (
+                <button
+                  type="button"
+                  disabled
+                  className="w-full py-3.5 px-5 rounded-2xl btn-clear-glass opacity-65 text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-not-allowed"
+                >
+                  <CheckCircle2 className="w-5 h-5" />
+                  탐험 완료!
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onOpenAgeTrack("grammar")}
+                  className="w-full py-3.5 px-5 rounded-2xl btn-water-glass text-base font-extrabold inline-flex items-center justify-center gap-2"
+                >
+                  문장 탐험 시작
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              )}
+            </>
           )}
         </section>
       </div>

@@ -324,6 +324,25 @@ function initSqliteDatabase() {
       total_stars INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS student_phonics_progress (
+      user_id TEXT PRIMARY KEY,
+      track_mode TEXT NOT NULL DEFAULT 'grammar',
+      current_step INTEGER NOT NULL DEFAULT 1,
+      current_book_idx INTEGER NOT NULL DEFAULT 1,
+      completed_books_json TEXT NOT NULL DEFAULT '[]',
+      phoneme_mastery_json TEXT NOT NULL DEFAULT '{}',
+      sight_word_mastery_json TEXT NOT NULL DEFAULT '{}',
+      daily_session_count INTEGER NOT NULL DEFAULT 0,
+      daily_done_date TEXT,
+      weak_phonemes_json TEXT NOT NULL DEFAULT '[]',
+      weak_sight_words_json TEXT NOT NULL DEFAULT '[]',
+      step_test_history_json TEXT NOT NULL DEFAULT '[]',
+      step_passed_json TEXT NOT NULL DEFAULT '{}',
+      graduated_to_grammar INTEGER NOT NULL DEFAULT 0,
+      total_stars INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   const upsertPhonicsStmt = sqliteDb.prepare(`

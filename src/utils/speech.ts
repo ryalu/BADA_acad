@@ -345,24 +345,35 @@ export async function speakPopoKorean(text: string): Promise<boolean> {
 }
 
 const PHONEME_TTS_MAP: Record<string, string> = {
+  a: "ah",
   b: "buh",
   c: "kuh",
   d: "duh",
+  e: "eh",
   f: "fuh",
   g: "guh",
   h: "huh",
+  i: "ih",
   j: "juh",
   k: "kuh",
   l: "luh",
   m: "muh",
   n: "nuh",
+  o: "aw",
   p: "puh",
   r: "ruh",
-  s: "suh",
+  s: "sss",
   t: "tuh",
+  u: "uh",
   v: "vuh",
   w: "wuh",
+  x: "ks",
+  y: "yuh",
   z: "zuh",
+  ck: "kuh",
+  ff: "fuh",
+  ll: "luh",
+  ss: "sss",
   sh: "shh",
   ch: "chuh",
   th: "thuh",
@@ -371,6 +382,16 @@ const PHONEME_TTS_MAP: Record<string, string> = {
   kn: "nuh",
   wr: "ruh"
 };
+
+export function speakPhonemeSound(phoneme: string, onEnd: (() => void) | null = null): void {
+  const clean = String(phoneme || "").trim().toLowerCase();
+  if (!clean) {
+    if (onEnd) onEnd();
+    return;
+  }
+  const spoken = PHONEME_TTS_MAP[clean] || clean;
+  speakEnglish(spoken, 0.82, 1.08, onEnd);
+}
 
 export function speakPhonicsBlend(
   onset: string,

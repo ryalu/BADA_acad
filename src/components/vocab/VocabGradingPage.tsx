@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
-  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -624,9 +623,11 @@ export const VocabGradingPage: React.FC = () => {
               </div>
             ) : unitCompleted ? (
               <div className="max-w-lg mx-auto card-clear-glass rounded-3xl p-6 sm:p-8 text-center space-y-5">
-                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
-                  <CheckCircle2 className="w-7 h-7 sm:w-8 sm:h-8" />
-                </div>
+                <img
+                  src="/assets/popo-3d.jpg"
+                  alt="포포 완료"
+                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-[3px] border-cyan-300 shadow-md mx-auto"
+                />
                 <div className="space-y-1.5">
                   <h3 className="text-lg sm:text-xl font-extrabold text-slate-900">
                     {completionTitle}

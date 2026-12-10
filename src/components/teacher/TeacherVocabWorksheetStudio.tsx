@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckSquare,
   FileText,
@@ -146,6 +146,78 @@ function isFormRow(it: SpecialVocabFormItem | SpecialVocabWordItem): it is Speci
   return Array.isArray((it as SpecialVocabFormItem).forms);
 }
 
+function buildUnitCacheKey(tier: ExtendedVocabTier, stage: 1 | 2 | 3, key: string): string {
+  return `${tier}::${stage}::${key}`;
+}
+
+function getOrderedUnitValues(unitList: VocabUnit[], stage: 1 | 2 | 3): string[] {
+  return unitList.map((u) => (stage === 1 ? u.unit_key : u.id));
+}
+
+function toggleRangeInSelection(
+  current: string[],
+  rangeKeys: string[],
+  orderedAllKeys: string[]
+): string[] {
+  if (rangeKeys.length === 0) return current;
+  const currentSet = new Set(current);
+  const allSelected = rangeKeys.every((k) => currentSet.has(k));
+  if (allSelected) {
+    rangeKeys.forEach((k) => currentSet.delete(k));
+  } else {
+    rangeKeys.forEach((k) => currentSet.add(k));
+  }
+  return orderedAllKeys.filter((k) => currentSet.has(k));
+}
+
+function formatMultiUnitTitle(
+  tier: ExtendedVocabTier,
+  stage: 1 | 2 | 3,
+  selectedUnits: VocabUnit[]
+): string {
+  if (selectedUnits.length === 0) return "단어 테스트";
+  if (selectedUnits.length === 1) {
+    if (tier === "mid_advanced") return `중등 심화 · ${selectedUnits[0].unit_key}`;
+    if (stage === 1) return `Alphabet ${selectedUnits[0].unit_key}`;
+    return selectedUnits[0].title_kr || selectedUnits[0].unit_key;
+  }
+
+  if (tier === "mid_advanced") {
+    const keys = selectedUnits.map((u) => u.unit_key);
+    const nums = keys.map((k) => {
+      const m = /\d+/.exec(k);
+      return m ? Number(m[0]) : NaN;
+    });
+    const isContiguous =
+      nums.every((n) => !Number.isNaN(n)) &&
+      nums.every((n, i) => i === 0 || n === nums[i - 1] + 1);
+    if (isContiguous) {
+      const lastSuffix = keys[keys.length - 1].replace(/^DAY\s*/i, "");
+      return `중등 심화 · ${keys[0]}–${lastSuffix}`;
+    }
+    if (keys.length <= 3) {
+      return `중등 심화 · ${keys.join(" · ")}`;
+    }
+    return `중등 심화 · ${keys[0]} 외 ${keys.length - 1}개`;
+  }
+
+  if (stage === 1) {
+    const letters = selectedUnits.map((u) => u.unit_key);
+    const isContiguousAlpha =
+      letters.every((l) => l.length === 1) &&
+      letters.every((l, i) => i === 0 || l.charCodeAt(0) === letters[i - 1].charCodeAt(0) + 1);
+    if (isContiguousAlpha) {
+      return `Alphabet ${letters[0]}–${letters[letters.length - 1]}`;
+    }
+    if (letters.length <= 5) {
+      return `Alphabet ${letters.join("·")}`;
+    }
+    return `Alphabet ${letters.slice(0, 3).join("·")} 외 ${letters.length - 3}개`;
+  }
+
+  return `${selectedUnits[0].title_kr || selectedUnits[0].unit_key} 외 ${selectedUnits.length - 1}개`;
+}
+
 export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioProps> = ({
   users,
   currentUser,
@@ -186,11 +258,18 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
   const [shuffleSeed, setShuffleSeed] = useState<number>(1);
   const [testColumns, setTestColumns] = useState<VocabTestColumns>(2);
 
-  // Special forms / calendar & numbers state
+  // Multi-unit test selection state (for documentMode === "test")
+  const [selectedTestUnitKeys, setSelectedTestUnitKeys] = useState<string[]>(["A"]);
+  const [multiTestItems, setMultiTestItems] = useState<PrintableVocabItem[]>([]);
+  const [loadingMultiTest, setLoadingMultiTest] = useState<boolean>(false);
+  const unitItemsCacheRef = useRef<Record<string, PrintableVocabItem[]>>({});
+
+  // Special forms / calendar & numbers state (supports multi-deck selection)
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>("irregular_verbs");
-  const [selectedSpecialDeckId, setSelectedSpecialDeckId] = useState<string>("iv_aaa_aba");
-  const [loadedSpecialDeck, setLoadedSpecialDeck] = useState<SpecialVocabDeck | null>(null);
+  const [selectedSpecialDeckIds, setSelectedSpecialDeckIds] = useState<string[]>(["iv_aaa_aba"]);
+  const [mergedSpecialDeck, setMergedSpecialDeck] = useState<SpecialVocabDeck | null>(null);
   const [loadingSpecialDeck, setLoadingSpecialDeck] = useState<boolean>(false);
+  const specialDeckCacheRef = useRef<Record<string, SpecialVocabDeck>>({});
   const [specialBlankMode, setSpecialBlankMode] = useState<SpecialFormBlankMode>("keep_first");
 
   // Load public catalog (includes mid_advanced DAY 01-40 + specialCategories/specialDecks)
@@ -257,24 +336,40 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
     return vocabState?.units.stage3 || [];
   }, [vocabState, catalogStage1, tier, stage]);
 
-  // Keep unitKey aligned with current tier + stage units
+  // Keep unitKey and multi-select unit keys aligned with current tier + stage units
   useEffect(() => {
     if (unitList.length === 0) return;
-    const matches = unitList.some(
-      (u) => (stage === 1 ? u.unit_key : u.id) === unitKey
-    );
-    if (!matches) {
-      const first = unitList[0];
-      setUnitKey(stage === 1 ? first.unit_key : first.id);
+    const validKeys = getOrderedUnitValues(unitList, stage);
+    const validSet = new Set(validKeys);
+
+    if (!validSet.has(unitKey)) {
+      setUnitKey(validKeys[0]);
     }
+    setSelectedTestUnitKeys((prev) => {
+      const kept = prev.filter((k) => validSet.has(k));
+      if (kept.length > 0) return validKeys.filter((k) => kept.includes(k));
+      return [validSet.has(unitKey) ? unitKey : validKeys[0]];
+    });
   }, [stage, unitList, unitKey]);
 
-  // Fetch words/affixes for selected tier + stage + unitKey
+  const orderedSelectedTestUnits = useMemo(() => {
+    const selectedSet = new Set(selectedTestUnitKeys);
+    return unitList.filter((u) => selectedSet.has(stage === 1 ? u.unit_key : u.id));
+  }, [unitList, selectedTestUnitKeys, stage]);
+
+  // Fetch words/affixes for single selected unit (activity mode)
   useEffect(() => {
-    if (documentMode === "special") return;
+    if (documentMode !== "activity") return;
     let active = true;
     const loadUnit = async () => {
       if (!unitKey) return;
+      const cacheKey = buildUnitCacheKey(tier, stage, unitKey);
+      const cached = unitItemsCacheRef.current[cacheKey];
+      if (cached) {
+        setAllItems(cached);
+        setSelectedSetIdx(0);
+        return;
+      }
       setLoadingUnit(true);
       try {
         const res = await fetch(
@@ -289,6 +384,7 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
           data.words || [],
           data.affixItems || []
         );
+        unitItemsCacheRef.current[cacheKey] = normalized;
         setAllItems(normalized);
         setSelectedSetIdx(0);
       } finally {
@@ -301,39 +397,166 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
     };
   }, [documentMode, tier, stage, unitKey]);
 
-  // Fetch special deck details
+  // Fetch & merge words/affixes across all selected units (multi-unit test mode)
   useEffect(() => {
-    if (!selectedSpecialDeckId) return;
+    if (documentMode !== "test") return;
     let active = true;
-    const loadSpecial = async () => {
-      setLoadingSpecialDeck(true);
+    const keysInOrder = getOrderedUnitValues(orderedSelectedTestUnits, stage);
+    if (keysInOrder.length === 0) {
+      setMultiTestItems([]);
+      setLoadingMultiTest(false);
+      return;
+    }
+
+    const loadMultiUnits = async () => {
+      const missingKeys = keysInOrder.filter(
+        (k) => !unitItemsCacheRef.current[buildUnitCacheKey(tier, stage, k)]
+      );
+      if (missingKeys.length > 0) {
+        setLoadingMultiTest(true);
+      }
       try {
-        const res = await fetch(
-          `/api/vocab/special-deck?deckId=${encodeURIComponent(selectedSpecialDeckId)}`
-        );
-        const data = await res.json();
-        if (active && res.ok && data.ok && data.deck) {
-          setLoadedSpecialDeck(data.deck as SpecialVocabDeck);
+        if (missingKeys.length > 0) {
+          await Promise.all(
+            missingKeys.map(async (k) => {
+              const res = await fetch(
+                `/api/vocab/unit?tier=${encodeURIComponent(tier)}&stage=${stage}&unitKey=${encodeURIComponent(
+                  k
+                )}`
+              );
+              const data = await res.json();
+              if (res.ok && data.ok) {
+                unitItemsCacheRef.current[buildUnitCacheKey(tier, stage, k)] = normalizeVocabItems(
+                  stage,
+                  data.words || [],
+                  data.affixItems || []
+                );
+              }
+            })
+          );
         }
+        if (!active) return;
+        const seenIds = new Set<string>();
+        const merged: PrintableVocabItem[] = [];
+        keysInOrder.forEach((k) => {
+          const list = unitItemsCacheRef.current[buildUnitCacheKey(tier, stage, k)] || [];
+          list.forEach((item) => {
+            if (!seenIds.has(item.id)) {
+              seenIds.add(item.id);
+              merged.push(item);
+            }
+          });
+        });
+        setMultiTestItems(merged);
       } finally {
-        if (active) setLoadingSpecialDeck(false);
+        if (active) setLoadingMultiTest(false);
       }
     };
-    void loadSpecial();
+    void loadMultiUnits();
     return () => {
       active = false;
     };
-  }, [selectedSpecialDeckId]);
+  }, [documentMode, tier, stage, orderedSelectedTestUnits]);
 
   const categoryDecks = useMemo(
     () => specialDecks.filter((d) => d.category_id === selectedCategoryId),
     [specialDecks, selectedCategoryId]
   );
 
+  // Fetch & merge selected special decks within current category
+  useEffect(() => {
+    const validSet = new Set(categoryDecks.map((d) => d.id));
+    const orderedIds = categoryDecks
+      .map((d) => d.id)
+      .filter((id) => selectedSpecialDeckIds.includes(id));
+
+    if (orderedIds.length === 0) {
+      if (categoryDecks.length > 0 && selectedSpecialDeckIds.some((id) => !validSet.has(id))) {
+        setSelectedSpecialDeckIds([categoryDecks[0].id]);
+      } else {
+        setMergedSpecialDeck(null);
+      }
+      return;
+    }
+
+    let active = true;
+    const loadSpecialDecks = async () => {
+      const missingIds = orderedIds.filter((id) => !specialDeckCacheRef.current[id]);
+      if (missingIds.length > 0) {
+        setLoadingSpecialDeck(true);
+      }
+      try {
+        if (missingIds.length > 0) {
+          await Promise.all(
+            missingIds.map(async (deckId) => {
+              const res = await fetch(
+                `/api/vocab/special-deck?deckId=${encodeURIComponent(deckId)}`
+              );
+              const data = await res.json();
+              if (res.ok && data.ok && data.deck) {
+                specialDeckCacheRef.current[deckId] = data.deck as SpecialVocabDeck;
+              }
+            })
+          );
+        }
+        if (!active) return;
+
+        const loadedList = orderedIds
+          .map((id) => specialDeckCacheRef.current[id])
+          .filter((d): d is SpecialVocabDeck => Boolean(d));
+        if (loadedList.length === 0) {
+          setMergedSpecialDeck(null);
+          return;
+        }
+        const primary = loadedList[0];
+        const compatibleList = loadedList.filter((d) => d.kind === primary.kind);
+        const seenItemIds = new Set<string>();
+        const mergedItems: Array<SpecialVocabFormItem | SpecialVocabWordItem> = [];
+        compatibleList.forEach((d) => {
+          (d.items || []).forEach((it) => {
+            if (!seenItemIds.has(it.id)) {
+              seenItemIds.add(it.id);
+              mergedItems.push(it);
+            }
+          });
+        });
+
+        const isAllSelected =
+          categoryDecks.length > 1 && compatibleList.length === categoryDecks.length;
+        const shortLabel =
+          compatibleList.length === 1
+            ? primary.short_label_kr
+            : isAllSelected
+              ? `전체 통합 (${compatibleList.length}개 단원)`
+              : compatibleList.length <= 2
+                ? compatibleList.map((d) => d.short_label_kr).join(" + ")
+                : `${primary.short_label_kr} 외 ${compatibleList.length - 1}개`;
+        const catTitle =
+          specialCategories.find((c) => c.id === selectedCategoryId)?.title_kr || primary.title_kr;
+
+        setMergedSpecialDeck({
+          ...primary,
+          id: compatibleList.map((d) => d.id).join("+"),
+          short_label_kr: shortLabel,
+          title_kr:
+            compatibleList.length === 1 ? primary.title_kr : `${catTitle} (${shortLabel})`,
+          item_count: mergedItems.length,
+          items: mergedItems
+        });
+      } finally {
+        if (active) setLoadingSpecialDeck(false);
+      }
+    };
+    void loadSpecialDecks();
+    return () => {
+      active = false;
+    };
+  }, [categoryDecks, selectedSpecialDeckIds, selectedCategoryId, specialCategories]);
+
   const handleSelectCategory = (catId: string) => {
     setSelectedCategoryId(catId);
     const firstDeck = specialDecks.find((d) => d.category_id === catId);
-    if (firstDeck) setSelectedSpecialDeckId(firstDeck.id);
+    setSelectedSpecialDeckIds(firstDeck ? [firstDeck.id] : []);
   };
 
   const itemSets = useMemo(() => {
@@ -355,27 +578,32 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
 
   const previewTestItems = useMemo(() => {
     if (orderMode === "shuffled") {
-      return seededShuffle(allItems, shuffleSeed * 97 + 13);
+      return seededShuffle(multiTestItems, shuffleSeed * 97 + 13);
     }
-    return allItems;
-  }, [allItems, orderMode, shuffleSeed]);
+    return multiTestItems;
+  }, [multiTestItems, orderMode, shuffleSeed]);
 
   const previewSpecialItems = useMemo(() => {
-    const raw = loadedSpecialDeck?.items || [];
+    const raw = mergedSpecialDeck?.items || [];
     if (orderMode === "shuffled") {
       return seededShuffle(raw, shuffleSeed * 97 + 13);
     }
     return raw;
-  }, [loadedSpecialDeck, orderMode, shuffleSeed]);
+  }, [mergedSpecialDeck, orderMode, shuffleSeed]);
 
   const handleSyncStudentProgress = () => {
     if (!vocabState) return;
     const p = vocabState.progress;
+    const targetUnitKey =
+      p.current_stage === 1
+        ? p.current_unit_key
+        : p.current_stage === 2
+          ? p.current_s2_unit
+          : p.current_s3_unit;
     setTier(p.vocab_tier);
     setStage(p.current_stage);
-    if (p.current_stage === 1) setUnitKey(p.current_unit_key);
-    else if (p.current_stage === 2) setUnitKey(p.current_s2_unit);
-    else setUnitKey(p.current_s3_unit);
+    setUnitKey(targetUnitKey);
+    setSelectedTestUnitKeys([targetUnitKey]);
   };
 
   const toggleActivity = (id: VocabActivityId) => {
@@ -393,12 +621,22 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
     });
   };
 
+  const toggleTestUnitKey = (key: string) => {
+    const orderedKeys = getOrderedUnitValues(unitList, stage);
+    setSelectedTestUnitKeys((prev) => toggleRangeInSelection(prev, [key], orderedKeys));
+  };
+
+  const toggleSpecialDeckId = (deckId: string) => {
+    const orderedIds = categoryDecks.map((d) => d.id);
+    setSelectedSpecialDeckIds((prev) => toggleRangeInSelection(prev, [deckId], orderedIds));
+  };
+
   const handlePrint = () => {
     if (documentMode === "special") {
-      if (!loadedSpecialDeck || loadedSpecialDeck.items.length === 0) return;
-      const catMeta = specialCategories.find((c) => c.id === loadedSpecialDeck.category_id);
+      if (!mergedSpecialDeck || mergedSpecialDeck.items.length === 0) return;
+      const catMeta = specialCategories.find((c) => c.id === mergedSpecialDeck.category_id);
       printSpecialFormsTestHtml({
-        deck: loadedSpecialDeck,
+        deck: mergedSpecialDeck,
         categoryTitleKr: catMeta?.title_kr || "필수 변화 · 기초",
         orderMode,
         shuffleSeed,
@@ -412,7 +650,7 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
       return;
     }
 
-    const printItems = documentMode === "test" ? allItems : selectedItems;
+    const printItems = documentMode === "test" ? multiTestItems : selectedItems;
     if (printItems.length === 0) return;
     if (documentMode === "activity" && activities.length === 0) return;
 
@@ -420,11 +658,13 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
       (u) => (stage === 1 ? u.unit_key : u.id) === unitKey
     );
     const unitTitleKr =
-      tier === "mid_advanced"
-        ? `중등 심화 · ${unitKey}`
-        : stage === 1
-          ? `Alphabet ${unitKey}`
-          : activeUnitMeta?.title_kr || unitKey;
+      documentMode === "test"
+        ? formatMultiUnitTitle(tier, stage, orderedSelectedTestUnits)
+        : tier === "mid_advanced"
+          ? `중등 심화 · ${unitKey}`
+          : stage === 1
+            ? `Alphabet ${unitKey}`
+            : activeUnitMeta?.title_kr || unitKey;
     const setLabelKr =
       documentMode === "activity" && chunkSize > 0
         ? `Set ${selectedSetIdx + 1}`
@@ -436,7 +676,7 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
       setLabelKr,
       stage,
       items: printItems,
-      allUnitPool: allItems,
+      allUnitPool: documentMode === "test" ? multiTestItems : allItems,
       activities,
       showPictures: showPictures && tier !== "mid_high" && tier !== "mid_advanced" && stage !== 3,
       testType,
@@ -452,11 +692,13 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
   const picturesSupported = tier !== "mid_high" && tier !== "mid_advanced" && stage !== 3;
   const printDisabled =
     documentMode === "special"
-      ? loadingSpecialDeck || !loadedSpecialDeck || loadedSpecialDeck.items.length === 0
-      : loadingUnit ||
-        (documentMode === "test"
-          ? allItems.length === 0
-          : selectedItems.length === 0 || activities.length === 0);
+      ? loadingSpecialDeck ||
+        !mergedSpecialDeck ||
+        mergedSpecialDeck.items.length === 0 ||
+        selectedSpecialDeckIds.length === 0
+      : documentMode === "test"
+        ? loadingMultiTest || multiTestItems.length === 0 || selectedTestUnitKeys.length === 0
+        : loadingUnit || selectedItems.length === 0 || activities.length === 0;
 
   return (
     <div className="space-y-5">
@@ -477,7 +719,12 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
           </button>
           <button
             type="button"
-            onClick={() => setDocumentMode("test")}
+            onClick={() => {
+              if (documentMode !== "test" && selectedTestUnitKeys.length <= 1 && unitKey) {
+                setSelectedTestUnitKeys([unitKey]);
+              }
+              setDocumentMode("test");
+            }}
             className={`px-3.5 py-2 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer ${
               documentMode === "test"
                 ? "bg-white text-slate-900 shadow-xs"
@@ -509,10 +756,10 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
         >
           <Printer className="w-4 h-4" />
           {documentMode === "special"
-            ? `변화표 테스트지 인쇄 / PDF (${loadedSpecialDeck?.items.length || 0}문항)`
+            ? `변화표 테스트지 인쇄 / PDF (${mergedSpecialDeck?.items.length || 0}문항)`
             : documentMode === "activity"
               ? `활동지 인쇄 / PDF (${activities.length}종 선택)`
-              : `단어 테스트지 인쇄 / PDF (${allItems.length}단어)`}
+              : `단어 테스트지 인쇄 / PDF (${multiTestItems.length}단어)`}
         </button>
       </div>
 
@@ -555,25 +802,61 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
               })}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <span className="text-xs font-bold text-slate-500 mr-1">세부 단원:</span>
-              {categoryDecks.map((d) => {
-                const active = selectedSpecialDeckId === d.id;
-                return (
-                  <button
-                    key={d.id}
-                    type="button"
-                    onClick={() => setSelectedSpecialDeckId(d.id)}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer ${
-                      active
-                        ? "btn-slate-glass"
-                        : "bg-white hover:bg-slate-50 border border-[#e5dcc9] text-slate-700"
-                    }`}
-                  >
-                    {d.short_label_kr} ({d.item_count})
-                  </button>
-                );
-              })}
+            <div className="space-y-2 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-500">
+                  세부 단원 (여러 개 동시 선택 가능 · {selectedSpecialDeckIds.length}/{categoryDecks.length}개 선택됨)
+                </span>
+                {categoryDecks.length > 1 && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSpecialDeckIds(categoryDecks.map((d) => d.id))}
+                      className="px-2.5 py-1 rounded-full bg-white hover:bg-indigo-50 border border-[#e5dcc9] text-[11px] font-bold text-slate-700 cursor-pointer"
+                    >
+                      전체 선택
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedSpecialDeckIds(categoryDecks[0] ? [categoryDecks[0].id] : [])
+                      }
+                      className="px-2.5 py-1 rounded-full bg-white hover:bg-slate-50 border border-[#e5dcc9] text-[11px] font-bold text-slate-700 cursor-pointer"
+                    >
+                      1개만 선택
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {categoryDecks.map((d) => {
+                  const active = selectedSpecialDeckIds.includes(d.id);
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => toggleSpecialDeckId(d.id)}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                        active
+                          ? "btn-slate-glass"
+                          : "bg-white hover:bg-slate-50 border border-[#e5dcc9] text-slate-700"
+                      }`}
+                    >
+                      {active ? (
+                        <CheckSquare className="w-3.5 h-3.5 text-sky-200" />
+                      ) : (
+                        <Square className="w-3.5 h-3.5 text-slate-400" />
+                      )}
+                      {d.short_label_kr} ({d.item_count})
+                    </button>
+                  );
+                })}
+              </div>
+              {selectedSpecialDeckIds.length === 0 && (
+                <p className="text-[11px] font-bold text-amber-700">
+                  인쇄할 세부 단원을 1개 이상 선택해 주세요.
+                </p>
+              )}
             </div>
           </div>
 
@@ -582,7 +865,7 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-indigo-700" />
                 <h3 className="text-base font-bold text-slate-900">
-                  2. {loadedSpecialDeck?.title_kr || "테스트지"} 출제 옵션
+                  2. {mergedSpecialDeck?.title_kr || "테스트지"} 출제 옵션
                 </h3>
               </div>
 
@@ -593,12 +876,12 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
                 className="px-6 py-2.5 rounded-full btn-slate-glass text-sm font-extrabold inline-flex items-center gap-2 disabled:opacity-45 cursor-pointer"
               >
                 <Printer className="w-4 h-4" />
-                변화표 테스트지 인쇄 / PDF ({loadedSpecialDeck?.items.length || 0}문항)
+                변화표 테스트지 인쇄 / PDF ({mergedSpecialDeck?.items.length || 0}문항)
               </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {loadedSpecialDeck?.kind === "forms" ? (
+              {mergedSpecialDeck?.kind === "forms" ? (
                 <label className="space-y-1 text-xs sm:col-span-2">
                   <span className="font-bold text-slate-600 block">빈칸 출제 방식</span>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -720,15 +1003,15 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
             </div>
 
             {/* Live Compact Preview Table */}
-            {!loadingSpecialDeck && loadedSpecialDeck && previewSpecialItems.length > 0 && (
+            {!loadingSpecialDeck && mergedSpecialDeck && previewSpecialItems.length > 0 && (
               <div className="rounded-xl bg-white border border-[#e5dcc9] overflow-x-auto max-h-64">
                 <table className="w-full text-xs text-left border-collapse">
                   <thead className="bg-slate-50 border-b border-[#e5dcc9] sticky top-0">
-                    {loadedSpecialDeck.kind === "forms" ? (
+                    {mergedSpecialDeck.kind === "forms" ? (
                       <tr>
                         <th className="px-3 py-2 font-bold text-slate-500 w-10 text-center">No</th>
                         <th className="px-3 py-2 font-bold text-slate-600">한글 뜻</th>
-                        {(loadedSpecialDeck.columns || []).map((col) => (
+                        {(mergedSpecialDeck.columns || []).map((col) => (
                           <th key={col} className="px-3 py-2 font-bold text-slate-700">
                             {col}
                           </th>
@@ -794,12 +1077,12 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
                     {documentMode === "test"
-                      ? "1. 출제할 단원 · DAY 선택"
+                      ? "1. 출제할 단원 · DAY 다중 선택"
                       : "1. 인쇄할 단어 범위 및 세트 선택"}
                   </h3>
                   <p className="text-xs text-slate-500">
                     {documentMode === "test"
-                      ? "선택한 알파벳, DAY 또는 유닛의 전체 단어로 깔끔한 표 형식 테스트지를 생성합니다."
+                      ? "원하는 알파벳·DAY·유닛을 여러 개 선택해 한 장의 통합 테스트지로 생성합니다."
                       : "BADA 영단어 DB(초등·중고등·중등 심화 DAY 01–40)에서 원하는 묶음만 골라 활동지를 만듭니다."}
                   </p>
                 </div>
@@ -863,60 +1146,197 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
                 )}
               </label>
 
-              <label className="space-y-1 text-xs">
-                <span className="font-bold text-slate-600 block">유닛 · DAY 선택</span>
-                <select
-                  value={unitKey}
-                  onChange={(e) => setUnitKey(e.target.value)}
-                  disabled={unitList.length === 0}
-                  className="w-full px-3 py-2 rounded-xl border border-[#e5dcc9] bg-white font-bold text-slate-800"
-                >
-                  {unitList.map((u) => {
-                    const val = stage === 1 ? u.unit_key : u.id;
-                    return (
-                      <option key={u.id} value={val}>
-                        {stage === 1
-                          ? `${u.unit_key} (${u.word_count}단어)`
-                          : `${u.title_kr} (${u.word_count})`}
-                      </option>
-                    );
-                  })}
-                </select>
-              </label>
-
               {documentMode === "activity" ? (
-                <label className="space-y-1 text-xs">
-                  <span className="font-bold text-slate-600 block">한 번에 인쇄할 단어 수</span>
-                  <select
-                    value={chunkSize}
-                    onChange={(e) => {
-                      setChunkSize(Number(e.target.value));
-                      setSelectedSetIdx(0);
-                    }}
-                    className="w-full px-3 py-2 rounded-xl border border-[#e5dcc9] bg-white font-bold text-slate-800"
-                  >
-                    <option value={10}>10개씩 나누기 (저학년 추천)</option>
-                    <option value={12}>12개씩 나누기 (워드서치 맞춤)</option>
-                    <option value={15}>15개씩 나누기 (1쪽 구성)</option>
-                    <option value={20}>20개씩 나누기</option>
-                    <option value={0}>유닛 전체 ({allItems.length}단어)</option>
-                  </select>
-                </label>
+                <>
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold text-slate-600 block">유닛 · DAY 선택</span>
+                    <select
+                      value={unitKey}
+                      onChange={(e) => setUnitKey(e.target.value)}
+                      disabled={unitList.length === 0}
+                      className="w-full px-3 py-2 rounded-xl border border-[#e5dcc9] bg-white font-bold text-slate-800"
+                    >
+                      {unitList.map((u) => {
+                        const val = stage === 1 ? u.unit_key : u.id;
+                        return (
+                          <option key={u.id} value={val}>
+                            {stage === 1
+                              ? `${u.unit_key} (${u.word_count}단어)`
+                              : `${u.title_kr} (${u.word_count})`}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </label>
+
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold text-slate-600 block">한 번에 인쇄할 단어 수</span>
+                    <select
+                      value={chunkSize}
+                      onChange={(e) => {
+                        setChunkSize(Number(e.target.value));
+                        setSelectedSetIdx(0);
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border border-[#e5dcc9] bg-white font-bold text-slate-800"
+                    >
+                      <option value={10}>10개씩 나누기 (저학년 추천)</option>
+                      <option value={12}>12개씩 나누기 (워드서치 맞춤)</option>
+                      <option value={15}>15개씩 나누기 (1쪽 구성)</option>
+                      <option value={20}>20개씩 나누기</option>
+                      <option value={0}>유닛 전체 ({allItems.length}단어)</option>
+                    </select>
+                  </label>
+                </>
               ) : (
-                <div className="space-y-1 text-xs">
-                  <span className="font-bold text-slate-600 block">출제 범위</span>
+                <div className="space-y-1 text-xs sm:col-span-2">
+                  <span className="font-bold text-slate-600 block">출제 범위 요약 (다중 단원 통합)</span>
                   <div className="w-full px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50/70 font-extrabold text-emerald-900 truncate">
-                    {loadingUnit
-                      ? "단어 불러오는 중..."
-                      : tier === "mid_advanced"
-                        ? `중등 심화 ${unitKey} 전체 ${allItems.length}단어`
-                        : stage === 1
-                          ? `알파벳 ${unitKey} 전체 ${allItems.length}단어`
-                          : `선택 유닛 전체 ${allItems.length}단어`}
+                    {loadingMultiTest
+                      ? "선택한 단원 단어를 불러오는 중..."
+                      : selectedTestUnitKeys.length === 0
+                        ? "아래에서 단원 또는 DAY를 1개 이상 선택해 주세요."
+                        : `${formatMultiUnitTitle(tier, stage, orderedSelectedTestUnits)} · ${selectedTestUnitKeys.length}개 단원 총 ${multiTestItems.length}단어`}
                   </div>
                 </div>
               )}
             </div>
+
+            {/* Multi-Unit Picker Grid (Test Mode Only) */}
+            {documentMode === "test" && (
+              <div className="rounded-xl border border-[#e5dcc9] bg-white/80 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-700">
+                    유닛 · DAY 복수 선택 ({selectedTestUnitKeys.length}/{unitList.length}개 선택됨)
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTestUnitKeys(getOrderedUnitValues(unitList, stage))}
+                      disabled={unitList.length === 0}
+                      className="px-2.5 py-1 rounded-full bg-white hover:bg-sky-50 border border-[#e5dcc9] text-[11px] font-bold text-slate-700 disabled:opacity-45 cursor-pointer"
+                    >
+                      전체 선택
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const validKeys = getOrderedUnitValues(unitList, stage);
+                        if (validKeys.length === 0) return;
+                        const keepKey = validKeys.includes(unitKey) ? unitKey : validKeys[0];
+                        setSelectedTestUnitKeys([keepKey]);
+                      }}
+                      disabled={unitList.length === 0}
+                      className="px-2.5 py-1 rounded-full bg-white hover:bg-slate-50 border border-[#e5dcc9] text-[11px] font-bold text-slate-700 disabled:opacity-45 cursor-pointer"
+                    >
+                      1개만 선택
+                    </button>
+
+                    {tier === "mid_advanced" &&
+                      [
+                        { label: "01–10", min: 1, max: 10 },
+                        { label: "11–20", min: 11, max: 20 },
+                        { label: "21–30", min: 21, max: 30 },
+                        { label: "31–40", min: 31, max: 40 }
+                      ].map((grp) => {
+                        const orderedAll = getOrderedUnitValues(unitList, stage);
+                        const grpKeys = orderedAll.filter((k) => {
+                          const m = /\d+/.exec(k);
+                          const num = m ? Number(m[0]) : -1;
+                          return num >= grp.min && num <= grp.max;
+                        });
+                        if (grpKeys.length === 0) return null;
+                        const active = grpKeys.every((k) => selectedTestUnitKeys.includes(k));
+                        return (
+                          <button
+                            key={grp.label}
+                            type="button"
+                            onClick={() =>
+                              setSelectedTestUnitKeys((prev) =>
+                                toggleRangeInSelection(prev, grpKeys, orderedAll)
+                              )
+                            }
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
+                              active
+                                ? "bg-sky-600 border-sky-700 text-white"
+                                : "bg-slate-50 hover:bg-sky-50 border-slate-200 text-slate-700"
+                            }`}
+                          >
+                            {grp.label}
+                          </button>
+                        );
+                      })}
+
+                    {tier !== "mid_advanced" &&
+                      stage === 1 &&
+                      [
+                        { label: "A–G", min: "A", max: "G" },
+                        { label: "H–N", min: "H", max: "N" },
+                        { label: "O–T", min: "O", max: "T" },
+                        { label: "U–Z", min: "U", max: "Z" }
+                      ].map((grp) => {
+                        const orderedAll = getOrderedUnitValues(unitList, stage);
+                        const grpKeys = orderedAll.filter(
+                          (k) => k >= grp.min && k <= grp.max
+                        );
+                        if (grpKeys.length === 0) return null;
+                        const active = grpKeys.every((k) => selectedTestUnitKeys.includes(k));
+                        return (
+                          <button
+                            key={grp.label}
+                            type="button"
+                            onClick={() =>
+                              setSelectedTestUnitKeys((prev) =>
+                                toggleRangeInSelection(prev, grpKeys, orderedAll)
+                              )
+                            }
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
+                              active
+                                ? "bg-sky-600 border-sky-700 text-white"
+                                : "bg-slate-50 hover:bg-sky-50 border-slate-200 text-slate-700"
+                            }`}
+                          >
+                            {grp.label}
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+
+                {unitList.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-1">선택 가능한 단원이 없습니다.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto pr-1">
+                    {unitList.map((u) => {
+                      const val = stage === 1 ? u.unit_key : u.id;
+                      const selected = selectedTestUnitKeys.includes(val);
+                      return (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onClick={() => toggleTestUnitKey(val)}
+                          className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 transition cursor-pointer ${
+                            selected
+                              ? "btn-slate-glass"
+                              : "bg-white hover:bg-slate-50 border-[#e5dcc9] text-slate-700"
+                          }`}
+                        >
+                          {selected ? (
+                            <CheckSquare className="w-3.5 h-3.5 text-sky-200 shrink-0" />
+                          ) : (
+                            <Square className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          )}
+                          <span>
+                            {stage === 1
+                              ? `${u.unit_key} (${u.word_count})`
+                              : `${u.title_kr} (${u.word_count})`}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Set Selector Pills + Word Picker Toggle (Activity Mode Only) */}
             {documentMode === "activity" && (
@@ -1054,7 +1474,7 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
                 <Printer className="w-4 h-4" />
                 {documentMode === "activity"
                   ? `활동지 인쇄 / PDF (${activities.length}종 선택)`
-                  : `단어 테스트지 인쇄 / PDF (${allItems.length}단어)`}
+                  : `단어 테스트지 인쇄 / PDF (${multiTestItems.length}단어)`}
               </button>
             </div>
 

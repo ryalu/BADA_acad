@@ -346,10 +346,28 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
               <label className="block text-xs font-bold text-slate-600 mb-1">학년</label>
               <select
                 value={stuGrade}
-                onChange={(e) => setStuGrade(e.target.value)}
+                onChange={(e) => {
+                  const nextG = e.target.value;
+                  setStuGrade(nextG);
+                  if (nextG.includes("유치부")) {
+                    setStuLevel("Pre-Level");
+                    if (books.some((b) => b.id === "ph_s1_b1")) {
+                      setStuBookId("ph_s1_b1");
+                    }
+                  }
+                }}
                 className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-sky-500 text-sm"
               >
-                {["초등 1학년", "초등 2학년", "초등 3학년", "초등 4학년", "초등 5학년", "초등 6학년"].map(
+                {[
+                  "유치부 (6세)",
+                  "유치부 (7세)",
+                  "초등 1학년",
+                  "초등 2학년",
+                  "초등 3학년",
+                  "초등 4학년",
+                  "초등 5학년",
+                  "초등 6학년"
+                ].map(
                   (g) => (
                     <option key={g} value={g}>
                       {g}

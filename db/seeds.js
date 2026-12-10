@@ -341,7 +341,11 @@ function mapGradeLabelToGroupAndAge(gradeLabel) {
   if (label.includes("5학년")) return { grade_group: "grade_4_plus", age: 12 };
   if (label.includes("4학년")) return { grade_group: "grade_4_plus", age: 11 };
   if (label.includes("3학년")) return { grade_group: "grade_4_plus", age: 10 };
-  if (label.includes("1학년") || label.includes("미취학")) return { grade_group: "grade_1_2", age: 8 };
+  if (label.includes("6세")) return { grade_group: "grade_1_2", age: 6 };
+  if (label.includes("7세") || label.includes("유치") || label.includes("미취학")) {
+    return { grade_group: "grade_1_2", age: 7 };
+  }
+  if (label.includes("1학년")) return { grade_group: "grade_1_2", age: 8 };
   return { grade_group: "grade_1_2", age: 9 };
 }
 

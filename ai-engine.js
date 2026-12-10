@@ -1258,38 +1258,67 @@ function flattenArtSpecToString(val) {
 }
 
 async function generateSingleImageB64(prompt, size = "1536x1024", openaiKey = "") {
-  const tryModels = [process.env.OPENAI_IMAGE_MODEL || "gpt-image-1-mini", "gpt-image-1.5"];
-  const quality = size === "1024x1536" ? "medium" : process.env.OPENAI_IMAGE_QUALITY || "low";
+  const isCover = size === "1024x1536";
+  const gptQuality = isCover ? "medium" : process.env.OPENAI_IMAGE_QUALITY || "low";
+  const envModel = String(process.env.OPENAI_IMAGE_MODEL || "").trim();
+  const tryModels = Array.from(
+    new Set([envModel, "gpt-image-2", "gpt-image-2.6-flare", "gpt-image-1", "dall-e-3"].filter(Boolean))
+  );
 
   for (const model of tryModels) {
-    try {
-      const imgRes = await fetch("https://api.openai.com/v1/images/generations", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${openaiKey}`
-        },
-        body: JSON.stringify({
+    const isDalle = model.startsWith("dall-e");
+    const reqBody = isDalle
+      ? {
+          model,
+          prompt: String(prompt || "").slice(0, 3900),
+          size: isCover ? "1024x1792" : "1792x1024",
+          quality: "standard",
+          response_format: "b64_json"
+        }
+      : {
           model,
           prompt,
           size,
-          quality,
+          quality: gptQuality,
           output_format: "jpeg",
-          output_compression: size === "1024x1536" ? 78 : 75
-        })
-      });
-      if (!imgRes.ok) {
-        const errTxt = await imgRes.text().catch(() => "");
-        console.warn(`⚠️ [BADA IMG] ${model} HTTP ${imgRes.status}:`, errTxt.slice(0, 220));
-        continue;
+          output_compression: isCover ? 78 : 75
+        };
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const imgRes = await fetch("https://api.openai.com/v1/images/generations", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${openaiKey}`
+          },
+          body: JSON.stringify(reqBody)
+        });
+        if (!imgRes.ok) {
+          const errTxt = await imgRes.text().catch(() => "");
+          console.warn(
+            `⚠️ [BADA IMG] ${model} (시도 ${attempt + 1}) HTTP ${imgRes.status}:`,
+            errTxt.slice(0, 220)
+          );
+          if ((imgRes.status === 429 || imgRes.status >= 500) && attempt < 2) {
+            await new Promise((r) => setTimeout(r, 12000));
+            continue;
+          }
+          break;
+        }
+        const imgData = await imgRes.json();
+        const b64 = imgData?.data?.[0]?.b64_json || "";
+        if (b64) {
+          return isDalle ? `data:image/png;base64,${b64}` : `data:image/jpeg;base64,${b64}`;
+        }
+        break;
+      } catch (err) {
+        console.warn(`⚠️ [BADA IMG] ${model} 호출 예외:`, err?.message || err);
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 6000));
+          continue;
+        }
       }
-      const imgData = await imgRes.json();
-      const b64 = imgData?.data?.[0]?.b64_json || "";
-      if (b64) {
-        return `data:image/jpeg;base64,${b64}`;
-      }
-    } catch (err) {
-      console.warn(`⚠️ [BADA IMG] ${model} 호출 예외:`, err?.message || err);
     }
   }
   return "";
@@ -1501,7 +1530,7 @@ async function generatePageIllustrationsWithLLM({
 
     const chosenStyleCat = String(firstParsed.chosen_style_category || presetKey || "auto");
     const outputs = new Array(allJobs.length);
-    const concurrency = 3;
+    const concurrency = 2;
     let cursor = 0;
 
     async function worker() {

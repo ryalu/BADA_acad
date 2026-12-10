@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Compass, LogOut } from "lucide-react";
 import type { Book, PhonicsCurriculumTier, SeasonalSong, StudentUser, TeacherAccount } from "./types";
 import { getStudentCurrentWeek } from "./utils/bookHelpers";
+import { isPhonicsDecodableBookId } from "./data/phonicsKindergarten";
 import { EntryPortal } from "./components/EntryPortal";
 import { StudentHome } from "./components/StudentHome";
 import { StorybookReader } from "./components/StorybookReader";
@@ -15,6 +16,49 @@ import { TreasureBookshelf } from "./components/TreasureBookshelf";
 import { TeacherDashboard, type TeacherTab } from "./components/TeacherDashboard";
 import { OceanBackdrop } from "./components/OceanBackdrop";
 
+const STORAGE_ACTIVE_STUDENT_KEY = "bada_active_student_id";
+const STORAGE_ACTIVE_TEACHER_KEY = "bada_active_teacher_id";
+const STORAGE_CURR_SUBVIEW_KEY = "bada_curr_subview";
+
+type CurrSubview =
+  | "hub"
+  | "phonics"
+  | "classcard"
+  | "upper"
+  | "kindergarten_phonics"
+  | "kindergarten_phonics_test";
+
+const VALID_CURR_SUBVIEWS: CurrSubview[] = [
+  "hub",
+  "phonics",
+  "classcard",
+  "upper",
+  "kindergarten_phonics",
+  "kindergarten_phonics_test"
+];
+
+function readPersistedValue(key: string): string | null {
+  try {
+    return window.sessionStorage.getItem(key) || window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writePersistedValue(key: string, value: string | null) {
+  try {
+    if (value) {
+      window.sessionStorage.setItem(key, value);
+      window.localStorage.setItem(key, value);
+    } else {
+      window.sessionStorage.removeItem(key);
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage quota / private mode errors
+  }
+}
+
 export default function App() {
   const [users, setUsers] = useState<StudentUser[]>([]);
   const [teachers, setTeachers] = useState<TeacherAccount[]>([]);
@@ -22,12 +66,23 @@ export default function App() {
   const [phonicsCurriculum, setPhonicsCurriculum] = useState<PhonicsCurriculumTier[]>([]);
   const [seasonalSongs, setSeasonalSongs] = useState<SeasonalSong[]>([]);
   const [selectedSongId, setSelectedSongId] = useState<string>("");
-  const [selectedUserId, setSelectedUserId] = useState<string>("stu_hajun");
+  const [selectedUserId, setSelectedUserId] = useState<string>(
+    () => readPersistedValue(STORAGE_ACTIVE_STUDENT_KEY) || "stu_hajun"
+  );
   const [loggedTeacher, setLoggedTeacher] = useState<TeacherAccount | null>(null);
   const [route, setRoute] = useState<string>(() => window.location.pathname || "/");
   const [currentWeek, setCurrentWeek] = useState<1 | 2 | 3 | 4>(1);
   const [learnStep, setLearnStep] = useState<1 | 2 | 3>(1);
-  const [currSubview, setCurrSubview] = useState<"hub" | "phonics" | "classcard" | "upper">("hub");
+  const [currSubview, setCurrSubview] = useState<CurrSubview>(() => {
+    const saved = readPersistedValue(STORAGE_CURR_SUBVIEW_KEY);
+    return saved && (VALID_CURR_SUBVIEWS as string[]).includes(saved)
+      ? (saved as CurrSubview)
+      : "hub";
+  });
+
+  React.useEffect(() => {
+    writePersistedValue(STORAGE_CURR_SUBVIEW_KEY, currSubview);
+  }, [currSubview]);
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState(false);
   const bootstrapStartedRef = useRef(false);
@@ -42,12 +97,19 @@ export default function App() {
       const data = await res.json();
       if (data.users?.length) {
         setUsers(data.users);
-        setSelectedUserId(data.users[0].id);
-        setCurrentWeek(getStudentCurrentWeek(data.users[0]));
+        const savedStudentId = readPersistedValue(STORAGE_ACTIVE_STUDENT_KEY);
+        const targetStudent =
+          data.users.find((u: StudentUser) => u.id === savedStudentId) || data.users[0];
+        setSelectedUserId(targetStudent.id);
+        writePersistedValue(STORAGE_ACTIVE_STUDENT_KEY, targetStudent.id);
+        setCurrentWeek(getStudentCurrentWeek(targetStudent));
       }
       if (data.teachers?.length) {
         setTeachers(data.teachers);
-        setLoggedTeacher(data.teachers[0]);
+        const savedTeacherId = readPersistedValue(STORAGE_ACTIVE_TEACHER_KEY);
+        const targetTeacher =
+          data.teachers.find((t: TeacherAccount) => t.id === savedTeacherId) || data.teachers[0];
+        setLoggedTeacher(targetTeacher);
       }
       if (data.books?.length) {
         setBooks(data.books);
@@ -93,6 +155,7 @@ export default function App() {
 
   const handleSelectStudent = (userId: string) => {
     setSelectedUserId(userId);
+    writePersistedValue(STORAGE_ACTIVE_STUDENT_KEY, userId);
     const found = users.find((u) => u.id === userId);
     if (found) {
       setCurrentWeek(getStudentCurrentWeek(found));
@@ -217,11 +280,13 @@ export default function App() {
           onOpenVocabGrading={() => navigate("/vocab-check")}
           onStudentLoginSuccess={(user) => {
             setSelectedUserId(user.id);
+            writePersistedValue(STORAGE_ACTIVE_STUDENT_KEY, user.id);
             setCurrentWeek(getStudentCurrentWeek(user));
             navigate("/student");
           }}
           onTeacherLoginSuccess={(teacher) => {
             setLoggedTeacher(teacher);
+            writePersistedValue(STORAGE_ACTIVE_TEACHER_KEY, teacher.id);
             navigate("/teacher");
           }}
         />
@@ -262,7 +327,10 @@ export default function App() {
             if (payload.seasonalSongs) setSeasonalSongs(payload.seasonalSongs);
             if (payload.loggedTeacher) setLoggedTeacher(payload.loggedTeacher);
           }}
-          onLogout={() => navigate("/")}
+          onLogout={() => {
+            writePersistedValue(STORAGE_ACTIVE_TEACHER_KEY, null);
+            navigate("/");
+          }}
         />
       </>
     );
@@ -352,7 +420,12 @@ export default function App() {
               </div>
               <button
                 type="button"
-                onClick={() => navigate("/")}
+                onClick={() => {
+                  writePersistedValue(STORAGE_ACTIVE_STUDENT_KEY, null);
+                  writePersistedValue(STORAGE_CURR_SUBVIEW_KEY, null);
+                  setCurrSubview("hub");
+                  navigate("/");
+                }}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700 text-xs font-bold transition"
               >
                 <LogOut className="w-3.5 h-3.5" />
@@ -382,8 +455,8 @@ export default function App() {
               navigate("/student/learn");
             }}
             onOpenVocab={() => navigate("/student/vocab")}
-            onOpenAgeTrack={() => {
-              setCurrSubview("upper");
+            onOpenAgeTrack={(mode) => {
+              setCurrSubview(mode === "phonics" ? "kindergarten_phonics" : "upper");
               navigate("/student/curriculum");
             }}
             onOpenSeasonalSong={(songId) => {
@@ -474,6 +547,14 @@ export default function App() {
                 }}
                 onBackHome={() => navigate("/student")}
                 onGoToFlashcards={() => setLearnStep(2)}
+                onOpenPhonicsTest={
+                  isPhonicsDecodableBookId(currentBook.id)
+                    ? () => {
+                        setCurrSubview("kindergarten_phonics_test");
+                        navigate("/student/curriculum");
+                      }
+                    : undefined
+                }
               />
             )}
 
@@ -505,6 +586,12 @@ export default function App() {
             onBackHome={() => navigate("/student")}
             onUserUpdated={(updatedUser) => {
               setUsers((prev) => prev.map((u) => (u.id === updatedUser.id ? updatedUser : u)));
+              setCurrentWeek(getStudentCurrentWeek(updatedUser));
+            }}
+            onOpenBookReader={() => {
+              setCurrentWeek(getStudentCurrentWeek(currentUser));
+              setLearnStep(1);
+              navigate("/student/learn");
             }}
             onCompleteAgeTrack={handleCompleteAgeTrack}
           />

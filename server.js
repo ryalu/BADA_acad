@@ -58,7 +58,13 @@ const {
   completeGrammarWarmup,
   completeGrammarUnit,
   completeGrammarStageBoss,
-  updateStudentGrammarSettings
+  updateStudentGrammarSettings,
+  seedPhonicsDecodableBooksIfNeeded,
+  getStudentPhonicsState,
+  completePhonicsDailySession,
+  recordSightWordReview,
+  submitPhonicsStepTest,
+  updateStudentPhonicsSettings
 } = require("./db");
 const {
   planBookPagesWithLLM,
@@ -874,6 +880,83 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    // 4-E. Kindergarten Pre-Grammar Phonics & Dolch Sight Words APIs
+    if (pathname === "/api/phonics/state" && req.method === "GET") {
+      try {
+        const userId = String(urlObj.searchParams.get("userId") || "stu_hajun").trim();
+        const state = await getStudentPhonicsState(userId);
+        return sendJson(res, 200, { ok: true, ...state });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/phonics/session-complete" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const result = await completePhonicsDailySession({
+          userId: String(body.userId || "").trim(),
+          phonemeResults: Array.isArray(body.phonemeResults) ? body.phonemeResults : [],
+          sightWordResults: Array.isArray(body.sightWordResults) ? body.sightWordResults : [],
+          earnedStars: Number(body.earnedStars) || 10
+        });
+        return sendJson(res, 200, { ok: true, ...result });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/phonics/sight-review" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const result = await recordSightWordReview({
+          userId: String(body.userId || "").trim(),
+          results: Array.isArray(body.results) ? body.results : []
+        });
+        return sendJson(res, 200, { ok: true, ...result });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/phonics/step-test-submit" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const result = await submitPhonicsStepTest({
+          userId: String(body.userId || "").trim(),
+          step: body.step !== undefined ? Number(body.step) : undefined,
+          bookIdx: body.bookIdx !== undefined ? Number(body.bookIdx) : undefined,
+          correctCount: Number(body.correctCount) || 0,
+          totalCount: Number(body.totalCount) || 10,
+          missedPhonemes: Array.isArray(body.missedPhonemes) ? body.missedPhonemes : [],
+          cleanPhonemes: Array.isArray(body.cleanPhonemes) ? body.cleanPhonemes : [],
+          missedSightWords: Array.isArray(body.missedSightWords) ? body.missedSightWords : [],
+          cleanSightWords: Array.isArray(body.cleanSightWords) ? body.cleanSightWords : []
+        });
+        return sendJson(res, 200, { ok: true, ...result });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/phonics/settings" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const result = await updateStudentPhonicsSettings({
+          userId: String(body.userId || "").trim(),
+          trackMode: body.trackMode,
+          currentStep: body.currentStep !== undefined ? Number(body.currentStep) : undefined,
+          currentBookIdx: body.currentBookIdx !== undefined ? Number(body.currentBookIdx) : undefined,
+          syncBook: body.syncBook !== undefined ? Boolean(body.syncBook) : true,
+          resetTodayDone: Boolean(body.resetTodayDone),
+          resetWeakItems: Boolean(body.resetWeakItems)
+        });
+        return sendJson(res, 200, { ok: true, ...result });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
     // 5. Teacher SaaS 4th-Week AI Recommended Questions endpoint
     if (pathname === "/api/teacher/questions" && req.method === "POST") {
       const body = await parseJsonBody(req);
@@ -1168,21 +1251,35 @@ async function startServer() {
         : `🎵 [BADA Song] 크리스마스 시즌송 2곡 시드 완료 (${songSeedRes.engine})`
     );
   }
+  const phonicsBookSeedRes = await seedPhonicsDecodableBooksIfNeeded().catch((err) => {
+    console.warn("⚠️ [BADA Phonics] 파닉스 원서 시드 오류:", err.message);
+    return null;
+  });
+  if (phonicsBookSeedRes) {
+    console.log(
+      `📖 [BADA Phonics] 파닉스 Decodable Book ${phonicsBookSeedRes.count}권 준비 완료 (${phonicsBookSeedRes.engine})`
+    );
+  }
   const info = getDbEngineInfo();
   server.listen(PORT, HOST, () => {
     console.log(`🌊 BADA 영어 웹 서비스가 실행되었습니다: http://localhost:${PORT} (DB Engine: ${info.engine.toUpperCase()})`);
   });
 
   // Automatically upgrade any un-analyzed / fallback-analyzed books in DB using configured external LLM
-  reanalyzeAllBooksWithLLM({ force: false })
-    .then((res) => {
-      if (res.updated > 0) {
-        console.log(`✨ [BADA LLM] 기존 원서 ${res.updated}권 외부 LLM 재분석 및 DB 저장 완료`);
-      }
-    })
-    .catch((err) => {
-      console.warn("⚠️ [BADA LLM] 시작 시 원서 재분석 중 오류:", err.message);
-    });
+  // Guarded so booting/redeploying never auto-generates illustrations without explicit opt-in.
+  if (process.env.AUTO_ILLUSTRATE_ON_BOOT === "true") {
+    reanalyzeAllBooksWithLLM({ force: false })
+      .then((res) => {
+        if (res.updated > 0) {
+          console.log(`✨ [BADA LLM] 기존 원서 ${res.updated}권 외부 LLM 재분석 및 DB 저장 완료`);
+        }
+      })
+      .catch((err) => {
+        console.warn("⚠️ [BADA LLM] 시작 시 원서 재분석 중 오류:", err.message);
+      });
+  } else {
+    console.log("🛡️ [BADA Boot] 자동 삽화/LLM 재분석 비활성화 상태 (AUTO_ILLUSTRATE_ON_BOOT !== 'true')");
+  }
 }
 
 startServer();

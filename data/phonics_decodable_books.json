@@ -1,0 +1,1134 @@
+{
+  "version": 1,
+  "series_title_kr": "BADA 포포 파닉스 Decodable Book 시리즈",
+  "series_art_bible": "Vibrant 3D Pixar-style children's picture book illustration with soft warm daylight, smooth clay-like rounded shapes, pastel aqua-mint ocean and warm coral-sand seaside colors, expressive cute faces, clean uncluttered storybook composition, strictly NO text, NO letters, NO words, NO numbers, NO watermarks anywhere in the image.",
+  "character_sheet": {
+    "Popo": "Popo is a glossy sky-blue chubby baby whale with rosy pink oval cheeks, big sparkling dark-blue eyes, a pale cream ribbed belly, a gentle smile, and a tiny sparkly water spout on top of his head.",
+    "Pip": "Pip is a tiny round bright-orange fish with cheerful golden-yellow fins and big glossy eyes.",
+    "Nat": "Nat is a cute round mint-green baby sea turtle with a warm sandy-brown patterned shell and bright friendly eyes.",
+    "Ant": "Ant is a tiny cute smiling reddish-brown cartoon ant with round friendly eyes and delicate antennae.",
+    "Dog": "Dog is a fluffy golden-beige puppy with floppy brown ears and a wagging tail.",
+    "Cat": "Cat is a cute cream-peach striped kitten with rosy cheeks.",
+    "Kim": "Kim is a 7-year-old Korean girl with a shiny dark bob haircut, wearing a yellow-and-white striped t-shirt and blue denim overalls.",
+    "Cod": "Cod is a chubby silvery-blue friendly ocean cod fish with big expressive eyes and round fins.",
+    "Red": "Red is a plump bright-red friendly hen with an orange beak and cheerful round eyes.",
+    "Ben": "Ben is a 7-year-old boy with messy warm-brown hair, a sky-blue t-shirt, and a bright-red baseball cap.",
+    "Crab": "Crab is a cute round coral-red crab with round expressive eye stalks and playful pincer claws.",
+    "Meg": "Meg is a cute round lime-green frog wearing a pastel pink ribbon on her head.",
+    "Jen": "Jen is a 7-year-old girl with twin dark pigtails and a pastel mint-green summer sundress.",
+    "Max": "Max is a 7-year-old boy with curly dark hair wearing a bright orange hoodie and sneakers.",
+    "Fox": "Fox is a fluffy orange-red baby fox with a soft cream belly, dark pointed ear tips, and a bushy white-tipped tail."
+  },
+  "steps": [
+    {
+      "step": 1,
+      "titleKr": "Step 1 · 첫소리 s, a, t, p, i, n",
+      "subtitleKr": "6개 기본 음가로 첫 CVC 단어 읽기와 짧은 문장 성공을 경험해요",
+      "goalKr": "s, a, t, p, i, n 음가 인지 및 조합, 사이트워드 a, the 완전 체화",
+      "phonemes": [
+        { "symbol": "s", "soundLabelKr": "스~ (뱀 소리)", "ipa": "/s/", "mouthTipKr": "윗니와 아랫니를 가볍게 다물고 바람을 '스~' 내보내요.", "ttsSound": "sss", "exampleWord": "sat", "exampleMeaningKr": "앉았다" },
+        { "symbol": "a", "soundLabelKr": "애! (짧은 애)", "ipa": "/æ/", "mouthTipKr": "입을 옆과 아래로 크게 벌려 짧고 밝게 '애!' 소리 내요.", "ttsSound": "ah", "exampleWord": "ant", "exampleMeaningKr": "개미" },
+        { "symbol": "t", "soundLabelKr": "트! (톡톡 소리)", "ipa": "/t/", "mouthTipKr": "혀끝을 윗니 뒤 잇몸에 댔다가 톡 떼며 '트!' 해요.", "ttsSound": "tuh", "exampleWord": "tap", "exampleMeaningKr": "톡톡 두드리다" },
+        { "symbol": "p", "soundLabelKr": "프! (입술 뻥)", "ipa": "/p/", "mouthTipKr": "두 입술을 꼭 다물었다가 바람과 함께 '프!' 터뜨려요.", "ttsSound": "puh", "exampleWord": "pan", "exampleMeaningKr": "냄비" },
+        { "symbol": "i", "soundLabelKr": "이! (짧은 이)", "ipa": "/ɪ/", "mouthTipKr": "입에 힘을 빼고 가볍고 짧게 '이!' 소리 내요.", "ttsSound": "ih", "exampleWord": "in", "exampleMeaningKr": "~ 안에" },
+        { "symbol": "n", "soundLabelKr": "느~ (코 울림)", "ipa": "/n/", "mouthTipKr": "혀끝을 윗니 뒤에 대고 코로 '느~' 울려요.", "ttsSound": "nuh", "exampleWord": "nap", "exampleMeaningKr": "낮잠" }
+      ],
+      "bookCoreSightWords": ["a", "the"],
+      "allSightWords": ["a", "the", "in", "is", "it", "and", "big", "little", "one", "two", "three", "red"],
+      "bookIds": ["ph_s1_b1", "ph_s1_b2", "ph_s1_b3"]
+    },
+    {
+      "step": 2,
+      "titleKr": "Step 2 · 단모음 o & m, d, g, c, k (ck)",
+      "subtitleKr": "새로운 자음·단모음 o를 합치고 내 이야기 문장을 읽어요",
+      "goalKr": "m, d, g, o, c, k(ck) 음가 확장, 사이트워드 I, to, go, no 체화",
+      "phonemes": [
+        { "symbol": "m", "soundLabelKr": "므~ (맛있는 음~)", "ipa": "/m/", "mouthTipKr": "입술을 다물고 콧소리로 길게 '음~' 해요.", "ttsSound": "muh", "exampleWord": "map", "exampleMeaningKr": "지도" },
+        { "symbol": "d", "soundLabelKr": "드! (북 소리)", "ipa": "/d/", "mouthTipKr": "혀끝을 윗니 뒤에 대고 목을 울리며 '드!' 해요.", "ttsSound": "duh", "exampleWord": "dog", "exampleMeaningKr": "강아지" },
+        { "symbol": "g", "soundLabelKr": "그! (목 안쪽 소리)", "ipa": "/ɡ/", "mouthTipKr": "목 뒤쪽을 살짝 막았다 떼며 '그!' 소리 내요.", "ttsSound": "guh", "exampleWord": "dig", "exampleMeaningKr": "파다" },
+        { "symbol": "o", "soundLabelKr": "아/오! (동그란 아)", "ipa": "/ɑː/", "mouthTipKr": "입을 동그랗고 크게 벌려 '아~'와 '오' 사이 소리를 내요.", "ttsSound": "aw", "exampleWord": "pot", "exampleMeaningKr": "항아리" },
+        { "symbol": "c", "soundLabelKr": "크! (맑은 크)", "ipa": "/k/", "mouthTipKr": "목 뒤쪽에서 공기를 가볍게 '크!' 내뱉어요.", "ttsSound": "kuh", "exampleWord": "cat", "exampleMeaningKr": "고양이" },
+        { "symbol": "k", "soundLabelKr": "크! (단단한 크)", "ipa": "/k/", "mouthTipKr": "c와 같은 소리! 짧고 또렷하게 '크!' 해요.", "ttsSound": "kuh", "exampleWord": "kit", "exampleMeaningKr": "탐험 가방" },
+        { "symbol": "ck", "soundLabelKr": "크! (모음 뒤 끝소리)", "ipa": "/k/", "mouthTipKr": "단어 끝에서 c와 k가 만나 하나의 '크!' 소리를 내요.", "ttsSound": "kuh", "exampleWord": "dock", "exampleMeaningKr": "부두" }
+      ],
+      "bookCoreSightWords": ["I", "to", "go", "no"],
+      "allSightWords": ["I", "to", "go", "no", "blue", "yellow", "up", "down", "can", "not", "me", "jump"],
+      "bookIds": ["ph_s2_b1", "ph_s2_b2", "ph_s2_b3"]
+    },
+    {
+      "step": 3,
+      "titleKr": "Step 3 · 단모음 완성 e, u & r, h, b, f, l",
+      "subtitleKr": "모든 단모음(a, e, i, o, u)을 완성하고 대명사 스토리를 읽어요",
+      "goalKr": "e, u, r, h, b, f, l(ff, ll, ss) 숙달 및 대명사·기능어 사이트워드 완성",
+      "phonemes": [
+        { "symbol": "e", "soundLabelKr": "에! (짧은 에)", "ipa": "/ɛ/", "mouthTipKr": "입꼬리를 옆으로 살짝 당기며 짧게 '에!' 소리 내요.", "ttsSound": "eh", "exampleWord": "hen", "exampleMeaningKr": "암탉" },
+        { "symbol": "u", "soundLabelKr": "어! (힘 뺀 어)", "ipa": "/ʌ/", "mouthTipKr": "배에 힘을 가볍게 주며 짧게 '어!' 소리 내요.", "ttsSound": "uh", "exampleWord": "sun", "exampleMeaningKr": "태양" },
+        { "symbol": "r", "soundLabelKr": "르~ (혀 말기)", "ipa": "/r/", "mouthTipKr": "혀끝을 입천장에 닿지 않게 뒤로 살짝 말아 '르~' 해요.", "ttsSound": "ruh", "exampleWord": "run", "exampleMeaningKr": "달리다" },
+        { "symbol": "h", "soundLabelKr": "흐~ (입김 소리)", "ipa": "/h/", "mouthTipKr": "손바닥에 따뜻한 입김을 '하~' 불듯 가볍게 '흐' 해요.", "ttsSound": "huh", "exampleWord": "hat", "exampleMeaningKr": "모자" },
+        { "symbol": "b", "soundLabelKr": "브! (입술 통통)", "ipa": "/b/", "mouthTipKr": "입술을 다물고 목을 울리며 힘차게 '브!' 해요.", "ttsSound": "buh", "exampleWord": "bug", "exampleMeaningKr": "벌레" },
+        { "symbol": "f", "soundLabelKr": "프~ (윗니 바람)", "ipa": "/f/", "mouthTipKr": "윗니로 아랫입술을 살짝 스치며 바람 소리 '프~' 해요.", "ttsSound": "fuh", "exampleWord": "fun", "exampleMeaningKr": "재미있는" },
+        { "symbol": "l", "soundLabelKr": "을~ (혀끝 윗니)", "ipa": "/l/", "mouthTipKr": "혀끝을 윗니 뒤 잇몸에 붙인 채 부드럽게 '을~' 해요.", "ttsSound": "luh", "exampleWord": "log", "exampleMeaningKr": "통나무" },
+        { "symbol": "ll", "soundLabelKr": "을~ (끝 이중 l)", "ipa": "/l/", "mouthTipKr": "l이 두 번 겹쳐도 하나의 맑은 '을~' 소리를 내요.", "ttsSound": "luh", "exampleWord": "bell", "exampleMeaningKr": "종" }
+      ],
+      "bookCoreSightWords": ["see", "look", "my", "we", "she", "he", "for", "you", "has"],
+      "allSightWords": ["see", "look", "my", "we", "she", "he", "for", "you", "has", "run", "help", "away"],
+      "bookIds": ["ph_s3_b1", "ph_s3_b2", "ph_s3_b3"]
+    },
+    {
+      "step": 4,
+      "titleKr": "Step 4 · 전체 알파벳 & 이중자음 sh, ch, th",
+      "subtitleKr": "알파벳 모든 음가와 기초 이중자음을 마스터하고 문장 탐험으로 도약해요",
+      "goalKr": "j, v, w, x, y, z 및 sh, ch, th 마스터 후 문장·문법 Stage 1 졸업",
+      "phonemes": [
+        { "symbol": "j", "soundLabelKr": "즈/쥐! (점프 소리)", "ipa": "/dʒ/", "mouthTipKr": "입술을 살짝 내밀며 힘차게 '쥐!' 소리 내요.", "ttsSound": "juh", "exampleWord": "jet", "exampleMeaningKr": "제트기" },
+        { "symbol": "v", "soundLabelKr": "브~ (떨리는 바람)", "ipa": "/v/", "mouthTipKr": "윗니를 아랫입술에 대고 목을 부르르 떨며 '브~' 해요.", "ttsSound": "vuh", "exampleWord": "van", "exampleMeaningKr": "승합차" },
+        { "symbol": "w", "soundLabelKr": "우~ (둥근 입술)", "ipa": "/w/", "mouthTipKr": "입술을 동그랗게 오므렸다가 빠르게 펴며 '우어' 해요.", "ttsSound": "wuh", "exampleWord": "wet", "exampleMeaningKr": "젖은" },
+        { "symbol": "x", "soundLabelKr": "크스! (두 소리 합체)", "ipa": "/ks/", "mouthTipKr": "빠르게 '크스!' 하고 두 소리를 이어서 내요.", "ttsSound": "ks", "exampleWord": "fox", "exampleMeaningKr": "여우" },
+        { "symbol": "y", "soundLabelKr": "이여! (미끄러짐)", "ipa": "/j/", "mouthTipKr": "입꼬리를 당겨 '이여!' 하고 가볍게 밀어내요.", "ttsSound": "yuh", "exampleWord": "yes", "exampleMeaningKr": "응, 네" },
+        { "symbol": "z", "soundLabelKr": "즈~ (꿀벌 진동)", "ipa": "/z/", "mouthTipKr": "s 모양 그대로 목을 부르르 울리며 '즈~' 해요.", "ttsSound": "zuh", "exampleWord": "zip", "exampleMeaningKr": "지퍼 올리다" },
+        { "symbol": "sh", "soundLabelKr": "쉬~ (조용히!)", "ipa": "/ʃ/", "mouthTipKr": "조용히 해 달라고 할 때처럼 입술을 동그랗게 모아 '쉬~' 해요.", "ttsSound": "shh", "exampleWord": "ship", "exampleMeaningKr": "큰 배" },
+        { "symbol": "ch", "soundLabelKr": "취! (기차 소리)", "ipa": "/tʃ/", "mouthTipKr": "칙칙폭폭 기차처럼 힘 있게 '취!' 내뱉어요.", "ttsSound": "chuh", "exampleWord": "chat", "exampleMeaningKr": "수다 떨다" },
+        { "symbol": "th", "soundLabelKr": "쓰/드! (혀끝 살짝)", "ipa": "/θ/", "mouthTipKr": "혀끝을 윗니와 아랫니 사이에 살짝 대고 바람을 내보내요.", "ttsSound": "thuh", "exampleWord": "path", "exampleMeaningKr": "오솔길" }
+      ],
+      "bookCoreSightWords": ["like", "play", "with", "they", "said", "here", "come"],
+      "allSightWords": ["like", "play", "with", "they", "said", "here", "come", "find", "funny", "make", "where"],
+      "bookIds": ["ph_s4_b1", "ph_s4_b2", "ph_s4_b3"]
+    }
+  ],
+  "sight_words": [
+    { "word": "a", "step": 1, "isBookCore": true, "dolchGroup": "Pre-K", "meaningKr": "하나의", "shortMeaningKr": "하나의", "exampleEn": "Popo sat in a pit.", "exampleKr": "포포가 구덩이에 앉았어요.", "imageUrl": "/vocab-images/vb_a.webp" },
+    { "word": "the", "step": 1, "isBookCore": true, "dolchGroup": "Pre-K", "meaningKr": "그 (이미 아는 것)", "shortMeaningKr": "그", "exampleEn": "Popo sat at the tin.", "exampleKr": "포포가 그 깡통 앞에 앉았어요.", "imageUrl": "/vocab-images/vb_the.webp" },
+    { "word": "in", "step": 1, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "~ 안에", "shortMeaningKr": "~ 안에", "exampleEn": "Pip sat in a tin.", "exampleKr": "핍이 깡통 안에 앉았어요.", "imageUrl": "/vocab-images/vb_in.webp" },
+    { "word": "is", "step": 1, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "~이다 / ~있다", "shortMeaningKr": "~이다", "exampleEn": "It is Pip!", "exampleKr": "핍이잖아!", "imageUrl": null, "badgeText": "IS" },
+    { "word": "it", "step": 1, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "그것", "shortMeaningKr": "그것", "exampleEn": "It is a pin!", "exampleKr": "그것은 핀이에요!", "imageUrl": "/vocab-images/vb_it.webp" },
+    { "word": "and", "step": 1, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "그리고, ~와", "shortMeaningKr": "그리고", "exampleEn": "Popo and the dog nap.", "exampleKr": "포포와 강아지가 낮잠을 자요.", "imageUrl": "/vocab-images/vb_and.webp" },
+    { "word": "big", "step": 1, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "큰, 커다란", "shortMeaningKr": "큰", "exampleEn": "Look at the big chest!", "exampleKr": "커다란 보물 상자를 봐요!", "imageUrl": "/vocab-images/vb_big.webp" },
+    { "word": "little", "step": 1, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "작은, 꼬마", "shortMeaningKr": "작은", "exampleEn": "A little fish swims.", "exampleKr": "작은 물고기가 헤엄쳐요.", "imageUrl": "/vocab-images/vb_little.webp" },
+    { "word": "one", "step": 1, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "하나 (1)", "shortMeaningKr": "하나 (1)", "exampleEn": "One tiny ant taps.", "exampleKr": "개미 한 마리가 톡 쳐요.", "imageUrl": null, "badgeText": "1" },
+    { "word": "two", "step": 1, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "둘 (2)", "shortMeaningKr": "둘 (2)", "exampleEn": "Two friends sit together.", "exampleKr": "두 친구가 함께 앉아요.", "imageUrl": null, "badgeText": "2" },
+    { "word": "three", "step": 1, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "셋 (3)", "shortMeaningKr": "셋 (3)", "exampleEn": "Three pals take a nap.", "exampleKr": "세 친구가 낮잠을 자요.", "imageUrl": null, "badgeText": "3" },
+    { "word": "red", "step": 1, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "빨간색", "shortMeaningKr": "빨간", "exampleEn": "Jen has a red van.", "exampleKr": "젠은 빨간 승합차를 가지고 있어요.", "imageUrl": "/vocab-images/vb_red.webp" },
+
+    { "word": "I", "step": 2, "isBookCore": true, "dolchGroup": "Pre-K", "meaningKr": "나는, 내가", "shortMeaningKr": "나", "exampleEn": "I go to the pit!", "exampleKr": "내가 구덩이로 갈게!", "imageUrl": "/vocab-images/vb_i.webp" },
+    { "word": "to", "step": 2, "isBookCore": true, "dolchGroup": "Pre-K", "meaningKr": "~로, ~에게", "shortMeaningKr": "~로", "exampleEn": "I go to the cod!", "exampleKr": "내가 대구에게 갈게!", "imageUrl": "/vocab-images/vb_to.webp" },
+    { "word": "go", "step": 2, "isBookCore": true, "dolchGroup": "Pre-K", "meaningKr": "가다", "shortMeaningKr": "가다", "exampleEn": "Go, Red, go!", "exampleKr": "가자, 레드!", "imageUrl": "/vocab-images/vb_go.webp" },
+    { "word": "no", "step": 2, "isBookCore": true, "dolchGroup": "BookCore", "meaningKr": "아니오, 안 돼", "shortMeaningKr": "안 돼", "exampleEn": "No, no! The cap is in the pond!", "exampleKr": "안 돼, 안 돼! 모자가 연못에 빠졌어요!", "imageUrl": "/vocab-images/vb_no.webp" },
+    { "word": "blue", "step": 2, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "파란색", "shortMeaningKr": "파란", "exampleEn": "Popo is a blue whale.", "exampleKr": "포포는 파란 아기 고래예요.", "imageUrl": "/vocab-images/vb_blue.webp" },
+    { "word": "yellow", "step": 2, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "노란색", "shortMeaningKr": "노란", "exampleEn": "A yellow bell shines.", "exampleKr": "노란 종이 반짝여요.", "imageUrl": "/vocab-images/vb_yellow.webp" },
+    { "word": "up", "step": 2, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "위로", "shortMeaningKr": "위로", "exampleEn": "Red ran up the hill.", "exampleKr": "레드가 언덕 위로 달려갔어요.", "imageUrl": "/vocab-images/vb_up.webp" },
+    { "word": "down", "step": 2, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "아래로", "shortMeaningKr": "아래로", "exampleEn": "Sit down on the mat.", "exampleKr": "돗자리 아래에 앉아요.", "imageUrl": "/vocab-images/vb_down.webp" },
+    { "word": "can", "step": 2, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "~할 수 있다", "shortMeaningKr": "할 수 있다", "exampleEn": "We can check that rock.", "exampleKr": "저 바위를 확인해 볼 수 있어요.", "imageUrl": "/vocab-images/vb_can.webp" },
+    { "word": "not", "step": 2, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "~아니다", "shortMeaningKr": "~아니다", "exampleEn": "Do not rush!", "exampleKr": "서두르지 마세요!", "imageUrl": "/vocab-images/vb_not.webp" },
+    { "word": "me", "step": 2, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "나를, 나에게", "shortMeaningKr": "나를", "exampleEn": "Pat me on the head.", "exampleKr": "내 머리를 토닥여 줘요.", "imageUrl": null, "badgeText": "ME" },
+    { "word": "jump", "step": 2, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "점프하다, 뛰다", "shortMeaningKr": "점프하다", "exampleEn": "A fish jumps up!", "exampleKr": "물고기 한 마리가 폴짝 뛰어올라요!", "imageUrl": "/vocab-images/vb_jump.webp" },
+
+    { "word": "see", "step": 3, "isBookCore": true, "dolchGroup": "Pre-K", "meaningKr": "보다, 보이다", "shortMeaningKr": "보다", "exampleEn": "I see Red the hen.", "exampleKr": "나는 암탉 레드를 봐요.", "imageUrl": "/vocab-images/vb_see.webp" },
+    { "word": "look", "step": 3, "isBookCore": true, "dolchGroup": "Pre-K", "meaningKr": "쳐다보다, 봐!", "shortMeaningKr": "봐!", "exampleEn": "Look! A big crab!", "exampleKr": "봐요! 큰 게예요!", "imageUrl": "/vocab-images/vb_look.webp" },
+    { "word": "my", "step": 3, "isBookCore": true, "dolchGroup": "Pre-K", "meaningKr": "나의", "shortMeaningKr": "나의", "exampleEn": "It is my hat!", "exampleKr": "그건 내 모자야!", "imageUrl": null, "badgeText": "MY" },
+    { "word": "we", "step": 3, "isBookCore": true, "dolchGroup": "Pre-K", "meaningKr": "우리는", "shortMeaningKr": "우리", "exampleEn": "We go to Popo.", "exampleKr": "우리는 포포에게 가요.", "imageUrl": "/vocab-images/vb_we.webp" },
+    { "word": "she", "step": 3, "isBookCore": true, "dolchGroup": "BookCore", "meaningKr": "그녀는", "shortMeaningKr": "그녀는", "exampleEn": "She sits on a log.", "exampleKr": "그녀는 통나무 위에 앉아 있어요.", "imageUrl": "/vocab-images/vb_she.webp" },
+    { "word": "he", "step": 3, "isBookCore": true, "dolchGroup": "BookCore", "meaningKr": "그는", "shortMeaningKr": "그는", "exampleEn": "He is at the dock!", "exampleKr": "그가 부두에 있어요!", "imageUrl": "/vocab-images/vb_he.webp" },
+    { "word": "for", "step": 3, "isBookCore": true, "dolchGroup": "Pre-K", "meaningKr": "~을 위한", "shortMeaningKr": "~을 위해", "exampleEn": "It is a gift for you!", "exampleKr": "너를 위한 선물이야!", "imageUrl": "/vocab-images/vb_for.webp" },
+    { "word": "you", "step": 3, "isBookCore": true, "dolchGroup": "Pre-K", "meaningKr": "너, 너를", "shortMeaningKr": "너", "exampleEn": "Popo has a gift for you.", "exampleKr": "포포가 너를 위한 선물을 가졌어요.", "imageUrl": "/vocab-images/vb_you.webp" },
+    { "word": "has", "step": 3, "isBookCore": true, "dolchGroup": "BookCore", "meaningKr": "가지고 있다", "shortMeaningKr": "가졌다", "exampleEn": "He has a big grin!", "exampleKr": "그가 활짝 웃는 미소를 지어요!", "imageUrl": null, "badgeText": "HAS" },
+    { "word": "run", "step": 3, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "달리다", "shortMeaningKr": "달리다", "exampleEn": "Run, Red, run!", "exampleKr": "달려라, 레드!", "imageUrl": "/vocab-images/vb_run.webp" },
+    { "word": "help", "step": 3, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "돕다", "shortMeaningKr": "돕다", "exampleEn": "Popo is at the hill to help.", "exampleKr": "포포가 도우러 언덕에 왔어요.", "imageUrl": "/vocab-images/vb_help.webp" },
+    { "word": "away", "step": 3, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "멀리, 떠나서", "shortMeaningKr": "멀리", "exampleEn": "The bug hops away.", "exampleKr": "벌레가 멀리 뛰어갔어요.", "imageUrl": "/vocab-images/vb_away.webp" },
+
+    { "word": "like", "step": 4, "isBookCore": true, "dolchGroup": "BookCore", "meaningKr": "좋아하다", "shortMeaningKr": "좋아하다", "exampleEn": "I like chips!", "exampleKr": "난 감자칩을 좋아해!", "imageUrl": "/vocab-images/vb_like.webp" },
+    { "word": "play", "step": 4, "isBookCore": true, "dolchGroup": "Pre-K", "meaningKr": "놀다", "shortMeaningKr": "놀다", "exampleEn": "They play in the sun.", "exampleKr": "그들은 햇살 아래서 놀아요.", "imageUrl": "/vocab-images/vb_play.webp" },
+    { "word": "with", "step": 4, "isBookCore": true, "dolchGroup": "BookCore", "meaningKr": "~와 함께", "shortMeaningKr": "~와 함께", "exampleEn": "Play with the big ship.", "exampleKr": "큰 배와 함께 놀아요.", "imageUrl": "/vocab-images/vb_with.webp" },
+    { "word": "they", "step": 4, "isBookCore": true, "dolchGroup": "BookCore", "meaningKr": "그들은", "shortMeaningKr": "그들은", "exampleEn": "They run up the hill.", "exampleKr": "그들은 언덕 위로 달려가요.", "imageUrl": "/vocab-images/vb_they.webp" },
+    { "word": "said", "step": 4, "isBookCore": true, "dolchGroup": "Pre-K", "meaningKr": "말했다", "shortMeaningKr": "말했다", "exampleEn": "\"Come here, Popo!\" said Jen.", "exampleKr": "\"이리 와, 포포야!\" 젠이 말했어요.", "imageUrl": null, "badgeText": "SAID" },
+    { "word": "here", "step": 4, "isBookCore": true, "dolchGroup": "Pre-K", "meaningKr": "여기, 이리", "shortMeaningKr": "여기에", "exampleEn": "A red fox is here!", "exampleKr": "빨간 여우가 여기 있어요!", "imageUrl": "/vocab-images/vb_here.webp" },
+    { "word": "come", "step": 4, "isBookCore": true, "dolchGroup": "Pre-K", "meaningKr": "오다", "shortMeaningKr": "오다", "exampleEn": "Yes, come here!", "exampleKr": "응, 이리 와!", "imageUrl": "/vocab-images/vb_come.webp" },
+    { "word": "find", "step": 4, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "찾다, 발견하다", "shortMeaningKr": "찾다", "exampleEn": "Friends find a chest.", "exampleKr": "친구들이 보물 상자를 찾아요.", "imageUrl": "/vocab-images/vb_find.webp" },
+    { "word": "funny", "step": 4, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "재미있는, 우스운", "shortMeaningKr": "우스운", "exampleEn": "Pip does a funny spin.", "exampleKr": "핍이 우스운 빙글 돌기를 해요.", "imageUrl": null, "badgeText": "FUN" },
+    { "word": "make", "step": 4, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "만들다", "shortMeaningKr": "만들다", "exampleEn": "Popo can make a splash.", "exampleKr": "포포가 물보라를 만들어요.", "imageUrl": "/vocab-images/vb_make.webp" },
+    { "word": "where", "step": 4, "isBookCore": false, "dolchGroup": "Pre-K", "meaningKr": "어디에", "shortMeaningKr": "어디에", "exampleEn": "Where is the treasure?", "exampleKr": "보물은 어디에 있나요?", "imageUrl": "/vocab-images/vb_where.webp" }
+  ],
+  "dolch_reference_groups": {
+    "pre_k": ["a","and","away","big","blue","can","come","down","find","for","funny","go","help","here","I","in","is","it","jump","little","look","make","me","my","not","one","play","red","run","said","see","the","three","to","two","up","we","where","yellow","you"],
+    "kindergarten": ["all","am","are","at","ate","be","black","brown","but","came","did","do","eat","four","get","good","have","he","into","like","must","new","no","now","on","our","out","please","pretty","ran","ride","saw","say","she","so","soon","that","there","they","this","too","under","want","was","well","went","what","white","who","will","with","yes"],
+    "first_grade": ["after","again","an","any","as","ask","by","could","every","fly","from","give","going","had","has","her","him","his","how","just","know","let","live","may","of","old","once","open","over","put","round","some","stop","take","thank","them","then","think","walk","were","when"],
+    "second_grade": ["always","around","because","been","before","best","both","buy","call","cold","does","don't","fast","first","five","found","gave","goes","green","its","made","many","off","or","pull","read","right","sing","sit","sleep","tell","their","these","those","upon","us","use","very","wash","which","why","wish","work","would","write","your"],
+    "third_grade": ["about","better","bring","carry","clean","cut","done","draw","drink","eight","fall","far","full","got","grow","hold","hot","hurt","if","keep","kind","laugh","light","long","much","myself","never","only","own","pick","seven","shall","show","six","small","start","ten","today","together","try","warm"],
+    "nouns": ["apple","baby","back","ball","bear","bed","bell","bird","birthday","boat","box","boy","bread","brother","cake","car","cat","chair","chicken","children","Christmas","coat","corn","cow","day","dog","doll","door","duck","egg","eye","farm","farmer","father","feet","fire","fish","floor","flower","game","garden","girl","goodbye","grass","ground","hand","head","hill","home","horse","house","kitty","leg","letter","man","men","milk","money","morning","mother","name","nest","night","paper","party","picture","pig","rabbit","rain","ring","robin","Santa Claus","school","seed","sheep","shoe","sister","snow","song","squirrel","stick","street","sun","table","thing","time","top","toy","tree","watch","water","way","wind","window","wood"]
+  },
+  "books": [
+    {
+      "id": "ph_s1_b1",
+      "step": 1,
+      "book_idx": 1,
+      "title": "Tap, Tap, Popo!",
+      "subtitle_kr": "톡톡, 포포야!",
+      "cover_theme": "aqua",
+      "characters": ["Popo", "Pip"],
+      "cover_scene_kr": "아쿠아 민트 바닷속에서 포포가 반짝이는 깡통을 코로 톡톡 건드리는 모습",
+      "cover_prompt_en": "Deep inside a bright pastel aqua-mint sunlit shallow sea, baby whale Popo gently pokes a shiny round silver tin can floating near soft sand with his nose while tiny shiny bubbles float up, joyful curious eyes, clear sandy seafloor.",
+      "sight_words": ["a", "the"],
+      "blend_words": [
+        { "word": "sat", "tiles": ["s", "a", "t"], "onset": "s", "rime": "-at", "meaningKr": "앉았다" },
+        { "word": "in", "tiles": ["i", "n"], "onset": "i", "rime": "-n", "meaningKr": "~ 안에" },
+        { "word": "pit", "tiles": ["p", "i", "t"], "onset": "p", "rime": "-it", "meaningKr": "구덩이" },
+        { "word": "tin", "tiles": ["t", "i", "n"], "onset": "t", "rime": "-in", "meaningKr": "깡통" },
+        { "word": "tap", "tiles": ["t", "a", "p"], "onset": "t", "rime": "-ap", "meaningKr": "톡톡 두드리다" },
+        { "word": "pat", "tiles": ["p", "a", "t"], "onset": "p", "rime": "-at", "meaningKr": "토닥이다" },
+        { "word": "nap", "tiles": ["n", "a", "p"], "onset": "n", "rime": "-ap", "meaningKr": "낮잠" },
+        { "word": "pan", "tiles": ["p", "a", "n"], "onset": "p", "rime": "-an", "meaningKr": "냄비" }
+      ],
+      "pages": [
+        {
+          "page_index": 0,
+          "en": "Popo sat in a pit.",
+          "kr": "포포가 구덩이에 앉았어요.",
+          "scene_kr": "모래 바닥의 둥근 구덩이(pit)에 푹신하게 앉아 있는 포포",
+          "prompt_en": "Under clear aqua-mint shallow ocean water with sunlit ripples, baby whale Popo is sitting cozily inside a smooth round hollow pit in warm golden seabed sand surrounded by tiny seashells."
+        },
+        {
+          "page_index": 1,
+          "en": "Pip sat in a tin.",
+          "kr": "핍이 깡통 안에 앉았어요.",
+          "scene_kr": "주황색 꼬마 물고기 핍(Pip)이 깡통(tin) 속에 쏙 들어가 얼굴만 내민 모습",
+          "prompt_en": "On the bright sandy ocean floor, little orange fish Pip is tucked snugly inside an open silver tin can resting on the sand, peeking only his cute smiling face and eyes out from the top rim."
+        },
+        {
+          "page_index": 2,
+          "en": "Tap, tap, tap!",
+          "kr": "톡, 톡, 톡!",
+          "scene_kr": "핍이 깡통 안쪽 벽을 지느러미로 톡톡 두드리며 물방울이 올라오는 장면",
+          "prompt_en": "Close-up underwater view of little orange fish Pip inside the silver tin can cheerfully tapping the inner metal wall with his yellow fin, sending playful little air bubbles rising up into clear aqua water."
+        },
+        {
+          "page_index": 3,
+          "en": "Popo sat at the tin.",
+          "kr": "포포가 깡통 앞에 앉았어요.",
+          "scene_kr": "호기심 가득한 눈으로 깡통 바로 앞에 다가와 앉은 포포",
+          "prompt_en": "Baby whale Popo sits right in front of the mysterious silver tin can on the sunlit seabed sand, tilting his head with big sparkling curious eyes watching the closed tin lid wiggle slightly."
+        },
+        {
+          "page_index": 4,
+          "en": "Pat, pat, pat!",
+          "kr": "토닥, 토닥, 토닥!",
+          "scene_kr": "포포가 둥근 지느러미로 깡통 위를 부드럽게 토닥토닥 두드리는 모습",
+          "prompt_en": "Baby whale Popo gently pats the top of the shiny silver tin can with his soft rounded blue flipper, smiling warmly in bright turquoise sunlit water."
+        },
+        {
+          "page_index": 5,
+          "en": "It is Pip!",
+          "kr": "핍이잖아!",
+          "scene_kr": "깡통 뚜껑이 열리며 핍이 활짝 웃으며 튀어나오고, 포포가 물줄기를 뿜는 장면",
+          "prompt_en": "Hooray moment! The lid of the silver tin can flips open and little orange fish Pip pops out grinning joyfully, while baby whale Popo spouts a happy sparkling fountain of water droplets from his head."
+        },
+        {
+          "page_index": 6,
+          "en": "Pip sat in a pan.",
+          "kr": "핍이 냄비 안에 앉았어요.",
+          "scene_kr": "포포가 찾아온 넓적한 바닷속 냄비(pan) 위에 핍이 편안하게 자리 잡은 모습",
+          "prompt_en": "Underwater on soft seabed sand, little orange fish Pip sits comfortably inside a wide smooth pastel-blue cooking pan as baby whale Popo swims happily beside the pan handle."
+        },
+        {
+          "page_index": 7,
+          "en": "Pip is in a nap.",
+          "kr": "핍이 낮잠을 자고 있어요.",
+          "scene_kr": "냄비 안에서 눈을 감고 자는 핍과, 그 옆에서 미소 지으며 지켜보는 포포",
+          "prompt_en": "Gentle bedtime calm scene underwater: little orange fish Pip sleeps peacefully with closed eyes inside the round blue pan lined with soft seaweed, while baby whale Popo smiles softly keeping watch beside him."
+        }
+      ]
+    },
+    {
+      "id": "ph_s1_b2",
+      "step": 1,
+      "book_idx": 2,
+      "title": "Spin, Spin, Pip!",
+      "subtitle_kr": "빙글빙글, 핍!",
+      "cover_theme": "mint",
+      "characters": ["Popo", "Pip", "Ant"],
+      "cover_scene_kr": "얕은 물가에서 물고기 핍이 빙글빙글 돌며 물방울을 만드는 모습",
+      "cover_prompt_en": "In crystal-clear shallow aqua seaside water above warm coral sand, cheerful orange fish Pip twirls in a playful circular swirl surrounded by a ribbon of sparkling water bubbles while Popo watches from nearby.",
+      "sight_words": ["a", "the"],
+      "blend_words": [
+        { "word": "pan", "tiles": ["p", "a", "n"], "onset": "p", "rime": "-an", "meaningKr": "냄비" },
+        { "word": "an", "tiles": ["a", "n"], "onset": "a", "rime": "-n", "meaningKr": "하나의" },
+        { "word": "ant", "tiles": ["a", "n", "t"], "onset": "a", "rime": "-nt", "meaningKr": "개미" },
+        { "word": "spin", "tiles": ["s", "p", "i", "n"], "onset": "sp", "rime": "-in", "meaningKr": "빙글빙글 돌다" },
+        { "word": "pat", "tiles": ["p", "a", "t"], "onset": "p", "rime": "-at", "meaningKr": "토닥이다" },
+        { "word": "sip", "tiles": ["s", "i", "p"], "onset": "s", "rime": "-ip", "meaningKr": "홀짝 마시다" },
+        { "word": "nap", "tiles": ["n", "a", "p"], "onset": "n", "rime": "-ap", "meaningKr": "낮잠 자다" }
+      ],
+      "pages": [
+        {
+          "page_index": 0,
+          "en": "Pip is in a pan.",
+          "kr": "핍이 냄비 안에 있어요.",
+          "scene_kr": "얕은 물가에 떠 있는 둥근 냄비 안에서 핍이 고개를 내밀고 있는 모습",
+          "prompt_en": "At a sunny shallow sandy beach edge where calm crystal water laps the shore, a round metal pan floats gently like a little boat with orange fish Pip peeking cheerfully over the rim."
+        },
+        {
+          "page_index": 1,
+          "en": "An ant is in the pan.",
+          "kr": "개미 한 마리가 냄비 안에 있어요.",
+          "scene_kr": "냄비 가장자리에 작은 개미(ant) 한 마리가 아장아장 걸어 들어온 장면",
+          "prompt_en": "Little cute reddish-brown cartoon ant toddles cheerfully along the curved silver rim inside the shallow floating pan while orange fish Pip looks up in friendly surprise."
+        },
+        {
+          "page_index": 2,
+          "en": "Pip taps the ant.",
+          "kr": "핍이 개미를 톡 건드려요.",
+          "scene_kr": "호기심 많은 핍이 지느러미로 개미를 조심스럽게 톡 건드리는 모습",
+          "prompt_en": "Curious little orange fish Pip leans up from the water inside the pan and gently boops the tiny ant with the tip of his yellow fin."
+        },
+        {
+          "page_index": 3,
+          "en": "The ant nips Pip!",
+          "kr": "개미가 핍을 살짝 물었어요!",
+          "scene_kr": "깜짝 놀란 개미가 핍의 지느러미 끝을 살짝 앙 하고 무는 코믹한 장면",
+          "prompt_en": "Comical playful moment in the pan: the startled tiny ant playfully gives a tiny pinch on orange fish Pip's yellow fin tip while Pip widens his big eyes in funny shock."
+        },
+        {
+          "page_index": 4,
+          "en": "Spin, spin, Pip!",
+          "kr": "빙글, 빙글, 핍!",
+          "scene_kr": "간지럽고 놀란 핍이 물속에서 뱅글뱅글 돌며 물방울 회오리를 만드는 모습",
+          "prompt_en": "Tickled orange fish Pip darts into the shallow clear water and spins round and round in a joyful whirlpool spiral of sparkling bubbles and water swirls."
+        },
+        {
+          "page_index": 5,
+          "en": "Popo pats Pip.",
+          "kr": "포포가 핍을 토닥여줘요.",
+          "scene_kr": "포포가 다가와 핍의 머리를 둥근 지느러미로 다정하게 토닥이는 장면",
+          "prompt_en": "Sweet baby whale Popo swims close and gently pats dizzy orange fish Pip on the head with his soft sky-blue flipper, comforting him with a kind warm smile."
+        },
+        {
+          "page_index": 6,
+          "en": "Pip sips in the tin.",
+          "kr": "핍이 깡통 속에서 물을 홀짝여요.",
+          "scene_kr": "진정한 핍이 작은 깡통에 담긴 맑은 물을 홀짝홀짝 마시는 모습",
+          "prompt_en": "Calmed and happy, little orange fish Pip leans over a cozy small silver tin cup of clear sparkling spring water and takes tiny happy sips."
+        },
+        {
+          "page_index": 7,
+          "en": "The ant naps in the pan.",
+          "kr": "개미는 냄비 안에서 낮잠을 자요.",
+          "scene_kr": "냄비 안에서 동그랗게 말려 자는 개미와 웃으며 지켜보는 포포와 핍",
+          "prompt_en": "Cozy sunlit ending: the tiny ant curls up fast asleep inside the warm round pan on a dry leaf pillow while baby whale Popo and orange fish Pip smile warmly watching from the shallow water."
+        }
+      ]
+    },
+    {
+      "id": "ph_s1_b3",
+      "step": 1,
+      "book_idx": 3,
+      "title": "Tip the Tin!",
+      "subtitle_kr": "깡통을 기울여 봐!",
+      "cover_theme": "aqua",
+      "characters": ["Popo", "Pip", "Nat"],
+      "cover_scene_kr": "포포와 아기 거북이 냇(Nat)이 반짝이는 깡통을 함께 기울여 들여다보는 모습",
+      "cover_prompt_en": "Underwater on a bright sunlit sandy seabed, baby whale Popo and mint-green baby sea turtle Nat lean in together happily tipping a glowing silver tin can sideways to peek inside.",
+      "sight_words": ["a", "the"],
+      "blend_words": [
+        { "word": "Nat", "tiles": ["n", "a", "t"], "onset": "N", "rime": "-at", "meaningKr": "냇 (아기 거북이)" },
+        { "word": "sat", "tiles": ["s", "a", "t"], "onset": "s", "rime": "-at", "meaningKr": "앉았다" },
+        { "word": "at", "tiles": ["a", "t"], "onset": "a", "rime": "-t", "meaningKr": "~ 앞에" },
+        { "word": "pit", "tiles": ["p", "i", "t"], "onset": "p", "rime": "-it", "meaningKr": "모래 구덩이" },
+        { "word": "pin", "tiles": ["p", "i", "n"], "onset": "p", "rime": "-in", "meaningKr": "조개 핀" },
+        { "word": "tin", "tiles": ["t", "i", "n"], "onset": "t", "rime": "-in", "meaningKr": "깡통" },
+        { "word": "tip", "tiles": ["t", "i", "p"], "onset": "t", "rime": "-ip", "meaningKr": "기울이다" },
+        { "word": "snap", "tiles": ["s", "n", "a", "p"], "onset": "sn", "rime": "-ap", "meaningKr": "찰칵!" },
+        { "word": "sit", "tiles": ["s", "i", "t"], "onset": "s", "rime": "-it", "meaningKr": "앉다" }
+      ],
+      "pages": [
+        {
+          "page_index": 0,
+          "en": "Nat sat at a pit.",
+          "kr": "냇이 모래 구덩이 앞에 앉았어요.",
+          "scene_kr": "바닷속 모래 구덩이 앞에 동그란 아기 거북이 냇이 앉아 있는 모습",
+          "prompt_en": "Mint-green baby sea turtle Nat with his smooth sandy-brown shell sits politely beside a round shallow sand pit on the sunny ocean floor."
+        },
+        {
+          "page_index": 1,
+          "en": "A pin is in the tin.",
+          "kr": "핀 하나가 깡통 안에 있어요.",
+          "scene_kr": "깡통 안쪽 바닥에 반짝이는 예쁜 조개 모양 핀(pin)이 들어 있는 장면",
+          "prompt_en": "Inside a tall open silver tin can sitting upright in the sand, a gorgeous pearlescent shell-shaped brooch pin sparkles deeply at the bottom while turtle Nat peers over the top rim."
+        },
+        {
+          "page_index": 2,
+          "en": "Nat taps the tin.",
+          "kr": "냇이 깡통을 톡톡 두드려요.",
+          "scene_kr": "냇이 핀을 꺼내려고 앞발로 깡통 옆면을 톡톡 두드리는 모습",
+          "prompt_en": "Cute baby sea turtle Nat taps the side of the silver tin can gently with his little mint-green front flipper trying to get the shiny shell pin out."
+        },
+        {
+          "page_index": 3,
+          "en": "Popo tips the tin.",
+          "kr": "포포가 깡통을 기울여요.",
+          "scene_kr": "포포가 다가와 코로 깡통을 부드럽게 쓱 기울여 주는 장면",
+          "prompt_en": "Helpful baby whale Popo glides over and gently nudges and tilts the silver tin can sideways on the sand with his rounded blue snout while turtle Nat cheers."
+        },
+        {
+          "page_index": 4,
+          "en": "Snap! It is a pin!",
+          "kr": "찰칵! 핀이 나왔어요!",
+          "scene_kr": "깡통에서 반짝이는 핀이 톡 튀어나와 모래 위에 떨어지는 순간",
+          "prompt_en": "Sparkling surprise! Out of the tilted silver tin slides a gleaming pearl-and-coral seashell pin landing softly on golden seabed sand surrounded by little sparkles."
+        },
+        {
+          "page_index": 5,
+          "en": "Pip sits at the pin.",
+          "kr": "핍이 핀 옆에 앉아요.",
+          "scene_kr": "물고기 핍이 헤엄쳐 와서 반짝이는 핀 옆에 나란히 앉아 구경하는 모습",
+          "prompt_en": "Little orange fish Pip swims right up and rests happily on the sand next to the sparkling seashell pin, admiring it with wide shining eyes."
+        },
+        {
+          "page_index": 6,
+          "en": "Nat pats Popo.",
+          "kr": "냇이 포포를 토닥여줘요.",
+          "scene_kr": "고마워하는 냇이 포포의 볼을 토닥이고 포포가 물방울을 뿜는 장면",
+          "prompt_en": "Grateful baby sea turtle Nat reaches up to gently pat baby whale Popo's rosy pink cheek while Popo giggles and spouts joyful sparkles of water bubbles."
+        },
+        {
+          "page_index": 7,
+          "en": "Nat, Pip, Popo nap!",
+          "kr": "냇, 핍, 포포가 낮잠을 자요!",
+          "scene_kr": "보물을 찾은 세 친구가 따뜻한 산호 모래 위에서 나란히 잠든 엔딩",
+          "prompt_en": "Warm peaceful underwater ending: baby sea turtle Nat wearing the shiny seashell pin, little orange fish Pip, and baby whale Popo all nap side by side on warm coral sand under soft golden sunbeams."
+        }
+      ]
+    },
+    {
+      "id": "ph_s2_b1",
+      "step": 2,
+      "book_idx": 1,
+      "title": "Dig, Dig, Dog!",
+      "subtitle_kr": "땅을 파자, 강아지야!",
+      "cover_theme": "sunny",
+      "characters": ["Popo", "Dog"],
+      "cover_scene_kr": "모래사장에서 강아지가 앞발로 모래를 신나게 파고 물가에서 포포가 구경하는 모습",
+      "cover_prompt_en": "On a sunny warm coral-sand beach beside gentle turquoise waves, a fluffy golden-beige puppy joyfully digs sand with his front paws while baby whale Popo peeks from the sparkling shallow shore watching excitedly.",
+      "sight_words": ["I", "to", "go", "no", "a", "the"],
+      "blend_words": [
+        { "word": "dog", "tiles": ["d", "o", "g"], "onset": "d", "rime": "-og", "meaningKr": "강아지" },
+        { "word": "on", "tiles": ["o", "n"], "onset": "o", "rime": "-n", "meaningKr": "~ 위에" },
+        { "word": "sand", "tiles": ["s", "a", "n", "d"], "onset": "s", "rime": "-and", "meaningKr": "모래" },
+        { "word": "dig", "tiles": ["d", "i", "g"], "onset": "d", "rime": "-ig", "meaningKr": "파다" },
+        { "word": "nod", "tiles": ["n", "o", "d"], "onset": "n", "rime": "-od", "meaningKr": "고개를 끄덕이다" },
+        { "word": "pot", "tiles": ["p", "o", "t"], "onset": "p", "rime": "-ot", "meaningKr": "항아리" },
+        { "word": "map", "tiles": ["m", "a", "p"], "onset": "m", "rime": "-ap", "meaningKr": "지도" },
+        { "word": "got", "tiles": ["g", "o", "t"], "onset": "g", "rime": "-ot", "meaningKr": "손에 넣었다" },
+        { "word": "and", "tiles": ["a", "n", "d"], "onset": "a", "rime": "-nd", "meaningKr": "그리고" }
+      ],
+      "pages": [
+        {
+          "page_index": 0,
+          "en": "A dog sat on the sand.",
+          "kr": "강아지 한 마리가 모래 위에 앉았어요.",
+          "scene_kr": "따뜻한 코랄 샌드 모래사장 위에 얌전히 앉아 있는 강아지",
+          "prompt_en": "A cute fluffy golden-beige puppy sits happily on warm golden-pink beach sand under bright sunny skies with gentle aqua ocean waves in the background."
+        },
+        {
+          "page_index": 1,
+          "en": "The dog digs a pit.",
+          "kr": "강아지가 구덩이를 파요.",
+          "scene_kr": "강아지가 앞발로 둥근 모래 구덩이를 열심히 파는 모습",
+          "prompt_en": "The golden-beige puppy enthusiastically digs a big round pit in the warm beach sand with both front paws, kicking up cute puffs of sand grains."
+        },
+        {
+          "page_index": 2,
+          "en": "\"I go to the pit!\"",
+          "kr": "\"내가 구덩이로 갈게!\"",
+          "scene_kr": "물가에서 포포가 고개를 내밀고 구덩이 쪽으로 신나게 다가오는 장면",
+          "prompt_en": "Baby whale Popo rises excitedly from the turquoise shallow shoreline waves, happily splashing forward toward the sand pit where the puppy is digging."
+        },
+        {
+          "page_index": 3,
+          "en": "Popo nods at the dog.",
+          "kr": "포포가 강아지를 보고 고개를 끄덕여요.",
+          "scene_kr": "포포가 응원하듯 미소 지으며 강아지에게 고개를 끄덕이는 모습",
+          "prompt_en": "At the edge of the wet sand, baby whale Popo smiles encouragingly and gives a friendly happy nod to the panting golden-beige puppy."
+        },
+        {
+          "page_index": 4,
+          "en": "A pot is in the pit!",
+          "kr": "구덩이 안에 항아리가 있어요!",
+          "scene_kr": "파낸 모래 구덩이 속에서 낡고 둥근 보물 항아리(pot)가 드러난 장면",
+          "prompt_en": "Both Popo and the puppy peer excitedly down into the freshly dug sand pit, discovering an ancient round terracotta treasure pot nestled in the sand."
+        },
+        {
+          "page_index": 5,
+          "en": "A map is in the pot!",
+          "kr": "항아리 안에 지도가 있어요!",
+          "scene_kr": "항아리 입구에서 돌돌 말린 바다 보물 지도(map)가 쏙 나와 있는 모습",
+          "prompt_en": "Close-up of the sandy treasure pot tilted open, revealing a cozy rolled parchment treasure map with colorful sea islands drawn inside, tied with blue ribbon."
+        },
+        {
+          "page_index": 6,
+          "en": "Popo got the map.",
+          "kr": "포포가 지도를 손에 넣었어요.",
+          "scene_kr": "포포가 지도를 입에 살짝 물고 기뻐하며 물방울을 뿜는 장면",
+          "prompt_en": "Joyful baby whale Popo proudly holds the rolled treasure map safely and spouts an excited sparkle of crystal water droplets above his head while the puppy wags his tail."
+        },
+        {
+          "page_index": 7,
+          "en": "Popo and the dog nap on the sand.",
+          "kr": "포포와 강아지가 모래 위에서 낮잠을 자요.",
+          "scene_kr": "보물 지도를 옆에 두고 물가 모래 위에서 나란히 잠든 포포와 강아지",
+          "prompt_en": "Warm sunset beach scene: baby whale Popo resting right at the gentle cool shoreline foam and the golden puppy curled snugly on warm sand beside him with the rolled treasure map tucked between them, fast asleep."
+        }
+      ]
+    },
+    {
+      "id": "ph_s2_b2",
+      "step": 2,
+      "book_idx": 2,
+      "title": "A Cap on a Cat",
+      "subtitle_kr": "고양이 머리의 모자",
+      "cover_theme": "coral",
+      "characters": ["Popo", "Nat", "Cat"],
+      "cover_scene_kr": "줄무늬 모자를 멋지게 쓰고 바닷가 연못가에서 뽐내는 고양이 모습",
+      "cover_prompt_en": "Beside a sparkling clear seaside tidepool pond surrounded by smooth rocks and beach grass, a cute cream-peach striped kitten strikes a proud pose wearing a coral-red baseball cap.",
+      "sight_words": ["I", "to", "go", "no", "a", "the"],
+      "blend_words": [
+        { "word": "cat", "tiles": ["c", "a", "t"], "onset": "c", "rime": "-at", "meaningKr": "고양이" },
+        { "word": "mat", "tiles": ["m", "a", "t"], "onset": "m", "rime": "-at", "meaningKr": "돗자리" },
+        { "word": "cap", "tiles": ["c", "a", "p"], "onset": "c", "rime": "-ap", "meaningKr": "모자" },
+        { "word": "pond", "tiles": ["p", "o", "n", "d"], "onset": "p", "rime": "-ond", "meaningKr": "연못" },
+        { "word": "sad", "tiles": ["s", "a", "d"], "onset": "s", "rime": "-ad", "meaningKr": "슬픈" },
+        { "word": "dip", "tiles": ["d", "i", "p"], "onset": "d", "rime": "-ip", "meaningKr": "풍덩 들어가다" },
+        { "word": "got", "tiles": ["g", "o", "t"], "onset": "g", "rime": "-ot", "meaningKr": "건져냈다" },
+        { "word": "pat", "tiles": ["p", "a", "t"], "onset": "p", "rime": "-at", "meaningKr": "토닥이다" }
+      ],
+      "pages": [
+        {
+          "page_index": 0,
+          "en": "A cat sat on a mat.",
+          "kr": "고양이 한 마리가 돗자리 위에 앉았어요.",
+          "scene_kr": "바닷가 연못 옆 둥근 돗자리(mat) 위에 앉아 쉬고 있는 고양이",
+          "prompt_en": "Right beside a shimmering clear seaside pond, cute cream-peach striped kitten Cat sits comfortably on a round woven straw picnic mat."
+        },
+        {
+          "page_index": 1,
+          "en": "A cap is on the cat.",
+          "kr": "모자가 고양이 머리 위에 있어요.",
+          "scene_kr": "고양이 머리에 딱 맞는 코랄색 야구 모자(cap)가 씌워진 모습",
+          "prompt_en": "Cute cream-peach striped kitten Cat beams happily on the picnic mat wearing a snappy bright coral-red baseball cap tilted slightly over her ears."
+        },
+        {
+          "page_index": 2,
+          "en": "Nat taps the cap.",
+          "kr": "냇이 모자를 톡 건드려요.",
+          "scene_kr": "장난꾸러기 거북이 냇이 다가와 모자 챙을 앞발로 톡 건드리는 장면",
+          "prompt_en": "Playful mint-green baby sea turtle Nat reaches up his front flipper and mischievously taps the visor brim of the kitten's coral-red baseball cap."
+        },
+        {
+          "page_index": 3,
+          "en": "\"No, no! The cap is in the pond!\"",
+          "kr": "\"안 돼, 안 돼! 모자가 연못에 빠졌어요!\"",
+          "scene_kr": "모자가 퐁당 빠지며 연못 위에 둥둥 떠 있는 모습과 놀란 고양이",
+          "prompt_en": "Splash! The coral-red baseball cap floats gently out in the middle of the clear blue pond surrounded by water ripples while kitten Cat waves her paws in alarm from the shore."
+        },
+        {
+          "page_index": 4,
+          "en": "The cat is sad.",
+          "kr": "고양이가 슬퍼해요.",
+          "scene_kr": "물에 들어가기 싫어하는 고양이가 시무룩한 표정으로 모자를 바라보는 장면",
+          "prompt_en": "Drooping her cute ears, cream-peach kitten Cat sits on the edge of the mat gazing wistfully with watery sad eyes at her coral-red cap floating out of reach in the pond."
+        },
+        {
+          "page_index": 5,
+          "en": "Popo dips in the pond.",
+          "kr": "포포가 연못 속으로 풍덩 들어가요.",
+          "scene_kr": "포포가 연못 물속으로 쏙 잠수하며 물방울을 일으키는 모습",
+          "prompt_en": "Heroic baby whale Popo dives cleanly into the clear sparkling pond toward the floating coral cap, creating cheerful round water splashes and bright bubbles."
+        },
+        {
+          "page_index": 6,
+          "en": "Popo got the cap!",
+          "kr": "포포가 모자를 건져냈어요!",
+          "scene_kr": "포포가 머리 위에 모자를 얹고 물 위로 짠 하고 나타나는 장면",
+          "prompt_en": "Ta-da! Baby whale Popo pops smoothly up out of the sparkling pond wearing the rescued coral-red baseball cap balanced playfully on top of his round sky-blue head."
+        },
+        {
+          "page_index": 7,
+          "en": "The cat pats Popo.",
+          "kr": "고양이가 포포를 토닥여줘요.",
+          "scene_kr": "모자를 되찾은 고양이가 포포의 코를 다정하게 토닥이는 엔딩",
+          "prompt_en": "Sweet warm ending: wearing her coral-red cap once more, happy kitten Cat leans over the mat to gently pat baby whale Popo's smiling nose as turtle Nat smiles nearby."
+        }
+      ]
+    },
+    {
+      "id": "ph_s2_b3",
+      "step": 2,
+      "book_idx": 3,
+      "title": "Kim and the Cod",
+      "subtitle_kr": "킴과 대구 물고기",
+      "cover_theme": "ocean_friends",
+      "characters": ["Popo", "Kim", "Cod"],
+      "cover_scene_kr": "나무 부두에 앉아 물속의 통통한 대구 물고기에게 인사하는 아이 킴",
+      "cover_prompt_en": "Sitting on the warm wooden planks of a sunny coastal pier dock, 7-year-old Korean girl Kim waves happily down into clear aqua sea water where a chubby smiling silver cod fish and baby whale Popo swim up to greet her.",
+      "sight_words": ["I", "to", "go", "no", "a", "the"],
+      "blend_words": [
+        { "word": "Kim", "tiles": ["k", "i", "m"], "onset": "K", "rime": "-im", "meaningKr": "킴 (주인공 소녀)" },
+        { "word": "dock", "tiles": ["d", "o", "ck"], "onset": "d", "rime": "-ock", "meaningKr": "부두" },
+        { "word": "pack", "tiles": ["p", "a", "ck"], "onset": "p", "rime": "-ack", "meaningKr": "짐을 챙기다" },
+        { "word": "kit", "tiles": ["k", "i", "t"], "onset": "k", "rime": "-it", "meaningKr": "탐험 가방" },
+        { "word": "cod", "tiles": ["c", "o", "d"], "onset": "c", "rime": "-od", "meaningKr": "대구 물고기" },
+        { "word": "kick", "tiles": ["k", "i", "ck"], "onset": "k", "rime": "-ick", "meaningKr": "발로 차다" },
+        { "word": "can", "tiles": ["c", "a", "n"], "onset": "c", "rime": "-an", "meaningKr": "깡통" },
+        { "word": "pop", "tiles": ["p", "o", "p"], "onset": "p", "rime": "-op", "meaningKr": "뿅 나타나다" }
+      ],
+      "pages": [
+        {
+          "page_index": 0,
+          "en": "Kim sat on a dock.",
+          "kr": "킴이 부두 위에 앉았어요.",
+          "scene_kr": "바다 위로 뻗은 둥글둥글한 나무 부두(dock) 끝에 다리를 걸치고 앉은 킴",
+          "prompt_en": "Girl Kim sits happily at the sunny end of a rounded wooden ocean pier dock swinging her legs above calm sparkling turquoise water."
+        },
+        {
+          "page_index": 1,
+          "en": "Kim packs a kit.",
+          "kr": "킴이 탐험 가방을 챙겨요.",
+          "scene_kr": "킴이 작은 탐험 상자(kit)에 돋보기와 간식을 차곡차곡 넣는 모습",
+          "prompt_en": "Girl Kim kneels cheerfully on the wooden dock packing a round magnifying glass and colorful ocean snacks neatly into a cute yellow explorer kit box."
+        },
+        {
+          "page_index": 2,
+          "en": "A cod is at the dock.",
+          "kr": "대구 물고기 한 마리가 부두에 왔어요.",
+          "scene_kr": "부두 아래 맑은 물속에서 커다란 눈을 가진 대구(cod)가 헤엄쳐 다가오는 장면",
+          "prompt_en": "Right beside the wooden dock posts in translucent mint-aqua sea water, a chubby friendly silvery-blue cod fish with big sparkling eyes swims gracefully up toward Kim."
+        },
+        {
+          "page_index": 3,
+          "en": "Kim kicks a tin can.",
+          "kr": "킴이 깡통을 발로 톡 찼어요.",
+          "scene_kr": "킴이 발을 흔들다가 옆에 있던 빈 깡통을 실수로 톡 차는 모습",
+          "prompt_en": "While swinging her foot playfully on the wooden dock, girl Kim accidentally kicks an empty silver tin can sitting near the edge, making it clatter softly."
+        },
+        {
+          "page_index": 4,
+          "en": "\"No!\" The cod dips in.",
+          "kr": "\"안 돼!\" 대구가 물속으로 쏙 숨어요.",
+          "scene_kr": "깡통 소리에 놀란 대구가 꼬리를 치며 물속으로 쏙 들어가는 장면",
+          "prompt_en": "Startled by the tin clatter, the silvery cod fish flips his tail fin with a swirl of bubbles and dives quickly down into deeper turquoise water as Kim reaches out in dismay."
+        },
+        {
+          "page_index": 5,
+          "en": "\"I go to the cod!\" Popo pops at the dock!",
+          "kr": "\"내가 대구에게 갈게!\" 포포가 부두에 나타나요!",
+          "scene_kr": "포포가 대구를 데리고 물 위로 뿅 얼굴을 내미는 모습",
+          "prompt_en": "Cheerful rescue! Baby whale Popo pops happily up above the waves right next to the wooden dock alongside the smiling silver cod fish, reassuring both friends."
+        },
+        {
+          "page_index": 6,
+          "en": "Kim nods at Popo and the cod.",
+          "kr": "킴이 포포와 대구에게 고개를 끄덕여요.",
+          "scene_kr": "반가움을 담아 킴이 포포와 대구에게 환하게 웃으며 인사하는 장면",
+          "prompt_en": "Girl Kim beams down from the wooden dock giving a warm happy nod and greeting wave to baby whale Popo and the friendly silver cod below."
+        },
+        {
+          "page_index": 7,
+          "en": "Kim, Popo, and the cod sit on the dock.",
+          "kr": "킴, 포포, 대구가 부두에 함께 있어요.",
+          "scene_kr": "부두 위 킴과 물가 아래 포포·대구가 나란히 모여 쉬는 엔딩",
+          "prompt_en": "Peaceful golden afternoon dock ending: girl Kim sits swinging her legs on the low wooden dock edge while baby whale Popo and the silver cod float peacefully side by side right at her feet in calm glowing water."
+        }
+      ]
+    },
+    {
+      "id": "ph_s3_b1",
+      "step": 3,
+      "book_idx": 1,
+      "title": "Run, Red, Run!",
+      "subtitle_kr": "달려라, 레드!",
+      "cover_theme": "yard",
+      "characters": ["Popo", "Red"],
+      "cover_scene_kr": "바닷가 푸른 언덕 위를 빨간 암탉 레드가 날개를 퍼덕이며 달리는 모습",
+      "cover_prompt_en": "On a sunny grassy green seaside hill overlooking bright aqua ocean water below, plump bright-red hen Red sprints playfully with flapping wings while smiling baby whale Popo peeks from the waves below.",
+      "sight_words": ["see", "look", "my", "we", "she", "he", "for", "you", "has", "a", "the", "to", "go", "I"],
+      "blend_words": [
+        { "word": "Red", "tiles": ["r", "e", "d"], "onset": "R", "rime": "-ed", "meaningKr": "레드 (빨간 암탉)" },
+        { "word": "hen", "tiles": ["h", "e", "n"], "onset": "h", "rime": "-en", "meaningKr": "암탉" },
+        { "word": "ran", "tiles": ["r", "a", "n"], "onset": "r", "rime": "-an", "meaningKr": "달려갔다" },
+        { "word": "hill", "tiles": ["h", "i", "ll"], "onset": "h", "rime": "-ill", "meaningKr": "언덕" },
+        { "word": "big", "tiles": ["b", "i", "g"], "onset": "b", "rime": "-ig", "meaningKr": "큰" },
+        { "word": "bug", "tiles": ["b", "u", "g"], "onset": "b", "rime": "-ug", "meaningKr": "벌레" },
+        { "word": "log", "tiles": ["l", "o", "g"], "onset": "l", "rime": "-og", "meaningKr": "통나무" },
+        { "word": "hop", "tiles": ["h", "o", "p"], "onset": "h", "rime": "-op", "meaningKr": "폴짝 뛰다" },
+        { "word": "fun", "tiles": ["f", "u", "n"], "onset": "f", "rime": "-un", "meaningKr": "즐거움" },
+        { "word": "sun", "tiles": ["s", "u", "n"], "onset": "s", "rime": "-un", "meaningKr": "햇살" },
+        { "word": "bed", "tiles": ["b", "e", "d"], "onset": "b", "rime": "-ed", "meaningKr": "침대" }
+      ],
+      "pages": [
+        {
+          "page_index": 0,
+          "en": "I see Red the hen.",
+          "kr": "나는 암탉 레드를 봐요.",
+          "scene_kr": "바닷가 언덕 아래에서 통통한 빨간 암탉 레드가 인사하는 모습",
+          "prompt_en": "At the base of a gentle green coastal meadow hill with sparkling sea water visible behind, plump bright-red hen Red flaps one wing cheerfully waving hello."
+        },
+        {
+          "page_index": 1,
+          "en": "Red ran up the hill.",
+          "kr": "레드가 언덕 위로 달려갔어요.",
+          "scene_kr": "레드가 둥근 모래 언덕 위로 종종걸음으로 뛰어 올라가는 장면",
+          "prompt_en": "Plump bright-red hen Red scurries playfully uphill along a warm curved sandy-grassy path with cute tiny dust puffs behind her feet."
+        },
+        {
+          "page_index": 2,
+          "en": "\"I see a big bug on a log!\"",
+          "kr": "\"통나무 위에 큰 벌레가 보여요!\"",
+          "scene_kr": "레드가 통나무 위에 앉은 무당벌레를 보고 눈이 휘둥그레진 모습",
+          "prompt_en": "Atop the hill, red hen Red bends forward with huge wide fascinated eyes looking at a big cute round spotted ladybug resting on a mossy wooden log."
+        },
+        {
+          "page_index": 3,
+          "en": "The bug hops off the log.",
+          "kr": "벌레가 통나무에서 폴짝 뛰어내려요.",
+          "scene_kr": "벌레가 통나무에서 통통 튀어 오르며 모래밭으로 내려가는 장면",
+          "prompt_en": "Bouncy little spotted bug leaps playfully off the mossy log into the air arcing gently down toward the soft sandy meadow path."
+        },
+        {
+          "page_index": 4,
+          "en": "Go, Red, go! Run to the log!",
+          "kr": "가자, 레드! 통나무로 달려!",
+          "scene_kr": "레드가 벌레를 따라 통나무 쪽으로 신나게 달려가는 역동적인 장면",
+          "prompt_en": "Dynamic happy action: bright-red hen Red dashes joyfully across the sunny grass chasing the little bouncing ladybug back toward another smooth log near the beach."
+        },
+        {
+          "page_index": 5,
+          "en": "Popo is at the hill to help.",
+          "kr": "포포가 도우러 언덕에 왔어요.",
+          "scene_kr": "언덕 아래 물가에서 포포가 얼굴을 내밀고 벌레가 간 방향을 알려주는 모습",
+          "prompt_en": "Down by the cove edge right under the grassy hill, helpful baby whale Popo pops his head out of the clear water pointing with his flipper toward where the ladybug bounced."
+        },
+        {
+          "page_index": 6,
+          "en": "Popo and Red had fun in the sun.",
+          "kr": "포포와 레드는 햇살 아래서 신나게 놀았어요.",
+          "scene_kr": "따뜻한 햇살 아래 포포가 뿜는 물방울을 맞으며 레드가 웃는 장면",
+          "prompt_en": "Under warm golden sunshine by the shallow cove, baby whale Popo sprays a sparkly mist rainbow from his spout while bright-red hen Red dances and laughs happily on the warm sand."
+        },
+        {
+          "page_index": 7,
+          "en": "I see Red rest on a soft bed.",
+          "kr": "레드가 폭신한 침대에서 쉬는 게 보여요.",
+          "scene_kr": "둥근 짚으로 만든 폭신한 침대 위에서 편안히 눈을 감은 레드",
+          "prompt_en": "Warm cozy ending: bright-red hen Red rests peacefully with closed eyes nestled deep inside a fluffy round woven golden straw nest bed under soft late-afternoon light."
+        }
+      ]
+    },
+    {
+      "id": "ph_s3_b2",
+      "step": 3,
+      "book_idx": 2,
+      "title": "Look! A Big Crab!",
+      "subtitle_kr": "봐! 큰 게야!",
+      "cover_theme": "coral",
+      "characters": ["Popo", "Ben", "Crab"],
+      "cover_scene_kr": "바닷가 오두막 앞에서 집게발로 빨간 모자를 들고 있는 큰 게와 놀란 벤",
+      "cover_prompt_en": "In front of a cozy small driftwood beach hut by turquoise waves, a big round coral-red crab playfully holds up a bright red baseball cap in his pincer claw while 7-year-old boy Ben waves both hands in comical surprise.",
+      "sight_words": ["look", "see", "my", "we", "no", "go", "to", "a", "the"],
+      "blend_words": [
+        { "word": "crab", "tiles": ["c", "r", "a", "b"], "onset": "cr", "rime": "-ab", "meaningKr": "게" },
+        { "word": "hut", "tiles": ["h", "u", "t"], "onset": "h", "rime": "-ut", "meaningKr": "오두막" },
+        { "word": "hat", "tiles": ["h", "a", "t"], "onset": "h", "rime": "-at", "meaningKr": "모자" },
+        { "word": "mud", "tiles": ["m", "u", "d"], "onset": "m", "rime": "-ud", "meaningKr": "진흙" },
+        { "word": "fell", "tiles": ["f", "e", "ll"], "onset": "f", "rime": "-ell", "meaningKr": "떨어졌다" },
+        { "word": "tub", "tiles": ["t", "u", "b"], "onset": "t", "rime": "-ub", "meaningKr": "물통" },
+        { "word": "rag", "tiles": ["r", "a", "g"], "onset": "r", "rime": "-ag", "meaningKr": "수건" },
+        { "word": "rub", "tiles": ["r", "u", "b"], "onset": "r", "rime": "-ub", "meaningKr": "문지르다" },
+        { "word": "hug", "tiles": ["h", "u", "g"], "onset": "h", "rime": "-ug", "meaningKr": "안아주다" },
+        { "word": "rug", "tiles": ["r", "u", "g"], "onset": "r", "rime": "-ug", "meaningKr": "러그" }
+      ],
+      "pages": [
+        {
+          "page_index": 0,
+          "en": "Look! I see a big crab at the hut.",
+          "kr": "봐요! 오두막에 큰 게가 있어요.",
+          "scene_kr": "바닷가 작은 나무 오두막(hut) 앞에 나타난 커다란 게",
+          "prompt_en": "Right outside a charming small seaside wooden hut with a woven beach rug, a large friendly coral-red crab stands sideways waving its big pincers cheerfully."
+        },
+        {
+          "page_index": 1,
+          "en": "\"No, no! It is my hat!\"",
+          "kr": "\"안 돼, 안 돼! 그건 내 모자야!\"",
+          "scene_kr": "게가 집게발로 모자를 집어 들자 벤(Ben)이 손을 흔들며 당황하는 모습",
+          "prompt_en": "Little coral-red crab lifts boy Ben's red baseball cap high in one pincer while boy Ben points and calls out comically with wide surprised eyes."
+        },
+        {
+          "page_index": 2,
+          "en": "The crab ran to the mud.",
+          "kr": "게가 진흙 쪽으로 달려갔어요.",
+          "scene_kr": "게가 모자를 들고 옆걸음으로 진흙(mud) 웅덩이 쪽으로 도망가는 장면",
+          "prompt_en": "The big coral-red crab scuttles sideways rapidly along the beach holding the red cap toward a squishy brown seaside mud puddle."
+        },
+        {
+          "page_index": 3,
+          "en": "My hat fell in the mud!",
+          "kr": "내 모자가 진흙에 빠졌어요!",
+          "scene_kr": "모자가 진흙 속에 푹 빠져 진흙이 묻어버린 모습",
+          "prompt_en": "Plop! The red baseball cap lands face-down in the squishy mud puddle with funny brown mud splatters while both Ben and the apologetic crab look on in dismay."
+        },
+        {
+          "page_index": 4,
+          "en": "We go to Popo.",
+          "kr": "우리는 포포에게 가요.",
+          "scene_kr": "벤과 미안해하는 게가 함께 물가에서 기다리는 포포에게 걸어가는 장면",
+          "prompt_en": "Boy Ben carrying the muddy red cap and the sorry-looking coral crab walk together down toward the clear aqua tide edge where helpful baby whale Popo smiles warmly."
+        },
+        {
+          "page_index": 5,
+          "en": "Popo got a tub and a rag.",
+          "kr": "포포가 물통과 수건을 가져왔어요.",
+          "scene_kr": "포포가 맑은 물이 담긴 물통(tub)과 부드러운 수건(rag)을 내미는 모습",
+          "prompt_en": "Helpful baby whale Popo nudges a big round wooden washtub filled with sparkling clear bubbly water and a soft white washing rag onto the smooth shore sand."
+        },
+        {
+          "page_index": 6,
+          "en": "We rub the mud off my hat.",
+          "kr": "우리는 내 모자에서 진흙을 문질러 닦아요.",
+          "scene_kr": "벤, 게, 포포가 함께 물통에서 모자를 거품 내어 깨끗이 문지르는 장면",
+          "prompt_en": "Happy teamwork! Boy Ben, coral-red Crab, and baby whale Popo all scrub and rub the red cap together in bubbly soap suds inside the wooden washtub until it shines clean."
+        },
+        {
+          "page_index": 7,
+          "en": "Look! Ben and the crab hug on the rug.",
+          "kr": "봐요! 벤과 게가 러그 위에서 안아줘요.",
+          "scene_kr": "깨끗해진 모자를 쓰고 오두막 앞 러그 위에서 다정하게 안아주는 벤과 게",
+          "prompt_en": "Heartwarming friendship ending: boy Ben wears his spotless clean red baseball cap again and gives the happy coral-red crab a big warm hug sitting on a striped beach rug outside the wooden hut as Popo smiles from the cove."
+        }
+      ]
+    },
+    {
+      "id": "ph_s3_b3",
+      "step": 3,
+      "book_idx": 3,
+      "title": "Meg and the Bell",
+      "subtitle_kr": "메그와 종",
+      "cover_theme": "mint",
+      "characters": ["Popo", "Meg"],
+      "cover_scene_kr": "초록색 개구리 메그가 리본 달린 반짝이는 종을 들고 활짝 웃는 모습",
+      "cover_prompt_en": "Sitting by a sunlit seaside lily-pad cove, cute round lime-green frog Meg with her pastel pink head ribbon beams joyfully while holding up a gleaming golden hand bell tied with a sky-blue ribbon.",
+      "sight_words": ["she", "he", "for", "you", "has", "look", "a", "the", "to"],
+      "blend_words": [
+        { "word": "Meg", "tiles": ["m", "e", "g"], "onset": "M", "rime": "-eg", "meaningKr": "메그 (개구리)" },
+        { "word": "frog", "tiles": ["f", "r", "o", "g"], "onset": "fr", "rime": "-og", "meaningKr": "개구리" },
+        { "word": "log", "tiles": ["l", "o", "g"], "onset": "l", "rime": "-og", "meaningKr": "통나무" },
+        { "word": "gift", "tiles": ["g", "i", "f", "t"], "onset": "g", "rime": "-ift", "meaningKr": "선물" },
+        { "word": "bell", "tiles": ["b", "e", "ll"], "onset": "b", "rime": "-ell", "meaningKr": "종" },
+        { "word": "bag", "tiles": ["b", "a", "g"], "onset": "b", "rime": "-ag", "meaningKr": "가방" },
+        { "word": "hop", "tiles": ["h", "o", "p"], "onset": "h", "rime": "-op", "meaningKr": "폴짝 뛰다" },
+        { "word": "dock", "tiles": ["d", "o", "ck"], "onset": "d", "rime": "-ock", "meaningKr": "부두" },
+        { "word": "tap", "tiles": ["t", "a", "p"], "onset": "t", "rime": "-ap", "meaningKr": "톡 치다" },
+        { "word": "grin", "tiles": ["g", "r", "i", "n"], "onset": "gr", "rime": "-in", "meaningKr": "활짝 웃음" },
+        { "word": "hug", "tiles": ["h", "u", "g"], "onset": "h", "rime": "-ug", "meaningKr": "안아주다" }
+      ],
+      "pages": [
+        {
+          "page_index": 0,
+          "en": "Meg is a frog. She sits on a log.",
+          "kr": "메그는 개구리예요. 그녀는 통나무 위에 앉아 있어요.",
+          "scene_kr": "연못가 통나무 위에 얌전히 앉아 있는 귀여운 개구리 메그",
+          "prompt_en": "Cute lime-green frog Meg wearing her pastel pink head ribbon sits neatly on top of a smooth sunny mossy log beside a clear seaside pond."
+        },
+        {
+          "page_index": 1,
+          "en": "She got a gift for Popo.",
+          "kr": "그녀는 포포를 위한 선물을 준비했어요.",
+          "scene_kr": "메그가 반짝이는 선물 상자(gift)를 소중하게 들고 있는 모습",
+          "prompt_en": "Frog Meg carefully cradles a lovely wrapped pastel gift box tied with a shiny satin bow, smiling gently with proud twinkling eyes."
+        },
+        {
+          "page_index": 2,
+          "en": "It is a big bell in a bag.",
+          "kr": "가방 안에 들어있는 커다란 종이에요.",
+          "scene_kr": "천 가방 속에서 황금빛 큰 종(bell)이 살짝 보이는 클로즈업 장면",
+          "prompt_en": "Charming close-up of a cozy cream canvas drawstring cloth bag resting open slightly on the mossy log, revealing a gleaming golden hand bell peeking out from inside."
+        },
+        {
+          "page_index": 3,
+          "en": "Meg hops to the dock for Popo.",
+          "kr": "메그가 포포를 만나러 부두로 폴짝폴짝 뛰어가요.",
+          "scene_kr": "가방을 메고 바닷가 나무 부두를 향해 폴짝폴짝 뛰는 메그",
+          "prompt_en": "Energetic frog Meg with the canvas gift bag slung securely over her shoulder leaps happily in big cheerful frog hops down the sunny sand path toward the ocean wooden dock."
+        },
+        {
+          "page_index": 4,
+          "en": "Look, Popo! He is at the dock!",
+          "kr": "봐요, 포포예요! 그가 부두에 있어요!",
+          "scene_kr": "부두 아래 바다에서 꼬리를 흔들며 반기는 포포",
+          "prompt_en": "Down beside the wooden pier dock in clear turquoise sea water, baby whale Popo flips his tail happily and beams eagerly waiting to greet frog Meg."
+        },
+        {
+          "page_index": 5,
+          "en": "\"Popo, it is a gift for you!\"",
+          "kr": "\"포포야, 너를 위한 선물이야!\"",
+          "scene_kr": "메그가 부두 끝에서 포포에게 종이 든 가방을 건네주는 따뜻한 장면",
+          "prompt_en": "Kneeling at the low end of the wooden ocean dock, cute green frog Meg warmly hands the open gift bag with the shiny golden bell down toward smiling baby whale Popo."
+        },
+        {
+          "page_index": 6,
+          "en": "Popo taps the bell. He has a big grin!",
+          "kr": "포포가 종을 톡 쳐요. 그가 활짝 웃어요!",
+          "scene_kr": "포포가 코로 종을 톡 치자 딸랑 소리와 음표가 퍼지며 활짝 웃는 모습",
+          "prompt_en": "Baby whale Popo gently taps the gleaming golden bell dangling near the dock with his snout, creating joyful golden ring sparkles in the air while Popo grins from ear to ear."
+        },
+        {
+          "page_index": 7,
+          "en": "Meg and Popo hug. It is fun!",
+          "kr": "메그와 포포가 안아줘요. 정말 즐거워요!",
+          "scene_kr": "물가에서 메그와 포포가 서로 볼을 맞대고 안으며 물방울이 뽀글거리는 엔딩",
+          "prompt_en": "Sweet joyful ending at the sunny water edge: green frog Meg hugs baby whale Popo warmly cheek-to-cheek as tiny playful water bubbles sparkle all around them."
+        }
+      ]
+    },
+    {
+      "id": "ph_s4_b1",
+      "step": 4,
+      "book_idx": 1,
+      "title": "Popo's Big Ship",
+      "subtitle_kr": "포포의 커다란 배",
+      "cover_theme": "ocean_friends",
+      "characters": ["Popo", "Jen"],
+      "cover_scene_kr": "바닷가에서 커다란 장난감 배를 띄우며 물장구치는 포포와 친구 젠",
+      "cover_prompt_en": "In bright sparkling shallow coastal ocean waves under blue skies, 7-year-old girl Jen with twin pigtails and mint sundress splashes playfully beside baby whale Popo pushing a big handsome wooden toy sailboat on the sea.",
+      "sight_words": ["like", "play", "with", "they", "said", "here", "come", "has", "a", "the", "to", "for", "you"],
+      "blend_words": [
+        { "word": "ship", "tiles": ["sh", "i", "p"], "onset": "sh", "rime": "-ip", "meaningKr": "배" },
+        { "word": "fish", "tiles": ["f", "i", "sh"], "onset": "f", "rime": "-ish", "meaningKr": "물고기" },
+        { "word": "shell", "tiles": ["sh", "e", "ll"], "onset": "sh", "rime": "-ell", "meaningKr": "조개껍데기" },
+        { "word": "wet", "tiles": ["w", "e", "t"], "onset": "w", "rime": "-et", "meaningKr": "젖은" },
+        { "word": "van", "tiles": ["v", "a", "n"], "onset": "v", "rime": "-an", "meaningKr": "승합차" },
+        { "word": "jet", "tiles": ["j", "e", "t"], "onset": "j", "rime": "-et", "meaningKr": "물줄기 / 제트" },
+        { "word": "jump", "tiles": ["j", "u", "m", "p"], "onset": "j", "rime": "-ump", "meaningKr": "뛰어오르다" },
+        { "word": "wish", "tiles": ["w", "i", "sh"], "onset": "w", "rime": "-ish", "meaningKr": "바라다, 소원" }
+      ],
+      "pages": [
+        {
+          "page_index": 0,
+          "en": "Jen has a red van and a big ship.",
+          "kr": "젠은 빨간 승합차와 큰 배를 가지고 있어요.",
+          "scene_kr": "바닷가에 도착한 빨간 장난감 승합차(van)와 커다란 나무 배(ship)를 든 젠",
+          "prompt_en": "Girl Jen arrives on sunny warm beach sand cheerfully carrying a big colorful painted wooden sailboat while a cute round red toy camper van sits neatly on the sand behind her."
+        },
+        {
+          "page_index": 1,
+          "en": "\"Come here, Popo!\" said Jen.",
+          "kr": "\"이리 와, 포포야!\" 젠이 말했어요.",
+          "scene_kr": "젠이 물가에서 손을 흔들며 포포를 반갑게 부르는 장면",
+          "prompt_en": "Standing ankle-deep in sparkling clear shallow waves, cheerful girl Jen waves both arms calling happily to smiling baby whale Popo swimming toward shore."
+        },
+        {
+          "page_index": 2,
+          "en": "Jen and Popo like to play with the ship.",
+          "kr": "젠과 포포는 배를 가지고 노는 걸 좋아해요.",
+          "scene_kr": "바닷물 위에 배를 띄우고 포포가 코로 배를 살살 밀어주는 모습",
+          "prompt_en": "Side by side in calm sunlit turquoise water, baby whale Popo gently nudges the wooden toy sailboat across the waves with his nose while smiling girl Jen guides the white cloth sail."
+        },
+        {
+          "page_index": 3,
+          "en": "A fish jumps up! Splash!",
+          "kr": "물고기 한 마리가 폴짝 뛰어올라요! 첨벙!",
+          "scene_kr": "작은 물고기(fish)가 배 위로 뛰어오르며 물보라(splash)가 튀는 장면",
+          "prompt_en": "Lively ocean splash! A shiny silver-blue little ocean fish arcs joyfully high out of the water right over the wooden toy sailboat sending shimmering droplets flying into the air."
+        },
+        {
+          "page_index": 4,
+          "en": "Jen gets wet. \"I like a big splash!\"",
+          "kr": "젠이 흠뻑 젖었어요. \"난 큰 물보라가 좋아!\"",
+          "scene_kr": "물방울을 맞고도 까르르 웃으며 즐거워하는 젠",
+          "prompt_en": "Sprinkled with twinkling ocean water droplets on her cheeks and dress, joyful girl Jen throws her head back laughing cheerfully as she splashes in the sunlit shallows."
+        },
+        {
+          "page_index": 5,
+          "en": "Popo gets a pink shell for Jen.",
+          "kr": "포포가 젠을 위해 분홍 조개껍데기를 가져왔어요.",
+          "scene_kr": "포포가 반짝이는 분홍 조개껍데기(shell)를 배 위에 올려주는 모습",
+          "prompt_en": "Sweet baby whale Popo delicately sets a glowing pastel pink scallop seashell onto the wooden deck of the floating sailboat as a surprise treasure gift for Jen."
+        },
+        {
+          "page_index": 6,
+          "en": "\"I wish to play with you!\" said Jen.",
+          "kr": "\"너랑 계속 놀고 싶어!\" 젠이 말했어요.",
+          "scene_kr": "조개껍데기를 소중히 쥐고 포포를 향해 활짝 웃는 젠",
+          "prompt_en": "Holding the gleaming pink seashell tenderly against her heart, girl Jen grins brightly straight at baby whale Popo who smiles back with rosy pink cheeks."
+        },
+        {
+          "page_index": 7,
+          "en": "They play in the sun with the big ship.",
+          "kr": "그들은 햇살 아래서 큰 배와 함께 놀아요.",
+          "scene_kr": "반짝이는 바다 위에서 배를 띄우며 함께 노는 포포와 젠의 평화로운 엔딩",
+          "prompt_en": "Warm golden sunbeams dance over gentle turquoise ocean waves as girl Jen and baby whale Popo sail the big wooden toy ship happily together into a calm sparkling horizon."
+        }
+      ]
+    },
+    {
+      "id": "ph_s4_b2",
+      "step": 4,
+      "book_idx": 2,
+      "title": "Max and the Fox",
+      "subtitle_kr": "맥스와 여우",
+      "cover_theme": "forest",
+      "characters": ["Popo", "Max", "Fox"],
+      "cover_scene_kr": "간식 상자를 든 소년 맥스와 호기심 어린 눈으로 다가오는 귀여운 여우",
+      "cover_prompt_en": "On a sunny seaside coastal sand-dune trail bordered by green sea grass, 7-year-old boy Max in an orange hoodie holds a picnic snack box while a fluffy orange-red baby fox peeks up curiously toward him.",
+      "sight_words": ["like", "play", "with", "they", "said", "here", "come", "has", "look", "see", "we", "you"],
+      "blend_words": [
+        { "word": "Max", "tiles": ["m", "a", "x"], "onset": "M", "rime": "-ax", "meaningKr": "맥스 (주인공 소년)" },
+        { "word": "fox", "tiles": ["f", "o", "x"], "onset": "f", "rime": "-ox", "meaningKr": "여우" },
+        { "word": "box", "tiles": ["b", "o", "x"], "onset": "b", "rime": "-ox", "meaningKr": "상자" },
+        { "word": "six", "tiles": ["s", "i", "x"], "onset": "s", "rime": "-ix", "meaningKr": "여섯 (6)" },
+        { "word": "yes", "tiles": ["y", "e", "s"], "onset": "y", "rime": "-es", "meaningKr": "응, 네" },
+        { "word": "yum", "tiles": ["y", "u", "m"], "onset": "y", "rime": "-um", "meaningKr": "냠냠!" },
+        { "word": "zip", "tiles": ["z", "i", "p"], "onset": "z", "rime": "-ip", "meaningKr": "지퍼 올리다" },
+        { "word": "zig", "tiles": ["z", "i", "g"], "onset": "z", "rime": "-ig", "meaningKr": "지그(왼쪽)" },
+        { "word": "zag", "tiles": ["z", "a", "g"], "onset": "z", "rime": "-ag", "meaningKr": "재그(오른쪽)" },
+        { "word": "chat", "tiles": ["ch", "a", "t"], "onset": "ch", "rime": "-at", "meaningKr": "수다 떨다" },
+        { "word": "chip", "tiles": ["ch", "i", "p"], "onset": "ch", "rime": "-ip", "meaningKr": "감자칩" }
+      ],
+      "pages": [
+        {
+          "page_index": 0,
+          "en": "Max has six chips in a box.",
+          "kr": "맥스는 상자 안에 감자칩 여섯 개를 가지고 있어요.",
+          "scene_kr": "바닷가 숲길에서 간식 상자(box)를 열어 보이는 맥스",
+          "prompt_en": "Standing on a sunlit grassy coastal path, cheerful boy Max holds open a tidy wooden picnic snack box neatly filled with six golden crispy round potato chips."
+        },
+        {
+          "page_index": 1,
+          "en": "Max zips up the bag and runs.",
+          "kr": "맥스가 가방 지퍼를 올리고 달려가요.",
+          "scene_kr": "가방 지퍼(zip)를 쓱 올리고 신나게 뛰어가는 맥스",
+          "prompt_en": "Boy Max zips up his cute sky-blue canvas backpack smoothly with the snack box packed safely inside and starts jogging eagerly down the seaside trail."
+        },
+        {
+          "page_index": 2,
+          "en": "Zig, zag! A red fox is here!",
+          "kr": "지그재그! 빨간 여우가 여기 있어요!",
+          "scene_kr": "모래 언덕 길을 지그재그(zig, zag)로 달리다 빨간 여우(fox)와 마주친 장면",
+          "prompt_en": "Running joyfully in a winding zigzag curve along the sandy beach-grass dune trail, boy Max suddenly meets a fluffy orange-red baby fox standing cutely on the path."
+        },
+        {
+          "page_index": 3,
+          "en": "\"Look! I see a fox!\" said Max.",
+          "kr": "\"봐! 여우가 보여!\" 맥스가 말했어요.",
+          "scene_kr": "놀라면서도 반가운 표정으로 여우를 가리키는 맥스",
+          "prompt_en": "Delighted and surprised, boy Max gently points with a warm joyful grin toward the fluffy little orange-red fox tilting his head cutely in the sun."
+        },
+        {
+          "page_index": 4,
+          "en": "\"Yum! I like chips!\" said the fox.",
+          "kr": "\"냠냠! 난 감자칩을 좋아해!\" 여우가 말했어요.",
+          "scene_kr": "여우가 상자 냄새를 킁킁 맡으며 입맛을 다시는 귀여운 모습",
+          "prompt_en": "Cute fluffy baby fox sniffs toward the open snack box inside Max's open bag with a happy pink tongue licking his lips excitedly."
+        },
+        {
+          "page_index": 5,
+          "en": "\"Yes, come here!\" said Max.",
+          "kr": "\"응, 이리 와!\" 맥스가 말했어요.",
+          "scene_kr": "맥스가 돗자리를 펴고 여우와 물가의 포포를 함께 초대하는 장면",
+          "prompt_en": "Right by the shallow turquoise water edge, kind boy Max spreads a bright beach picnic blanket and welcomes both fluffy Fox and smiling baby whale Popo to join."
+        },
+        {
+          "page_index": 6,
+          "en": "Max, Popo, and the fox chat and munch.",
+          "kr": "맥스, 포포, 여우가 수다 떨며 오독오독 먹어요.",
+          "scene_kr": "세 친구가 둘러앉아 간식을 나눠 먹으며 즐겁게 이야기(chat)하는 모습",
+          "prompt_en": "All three friends—boy Max, fluffy orange Fox, and baby whale Popo smiling right from the water edge—sit in a cozy sunny circle sharing crispy golden chips and chatting happily."
+        },
+        {
+          "page_index": 7,
+          "en": "They said, \"Yum! We like to play with you!\"",
+          "kr": "그들은 말했어요. \"냠냠! 너랑 노는 게 좋아!\"",
+          "scene_kr": "빈 상자 옆에서 배를 두드리며 활짝 웃는 맥스, 여우, 포포의 엔딩",
+          "prompt_en": "Joyful seaside picnic finale: beside the happily emptied snack box on the blanket, boy Max, fluffy baby Fox patting his tummy, and splashing baby whale Popo all laugh cheerfully together under warm sunshine."
+        }
+      ]
+    },
+    {
+      "id": "ph_s4_b3",
+      "step": 4,
+      "book_idx": 3,
+      "title": "This Path to the Chest!",
+      "subtitle_kr": "보물 상자로 가는 이 길!",
+      "cover_theme": "ocean_friends",
+      "characters": ["Popo", "Pip", "Nat", "Ben"],
+      "cover_scene_kr": "보물 지도를 든 포포와 모든 바다 친구들이 탐험을 떠나는 피날레 표지",
+      "cover_prompt_en": "Grand joyful finale adventure cover: baby whale Popo in sunny coastal cove water excitedly holds open a sea treasure map while little orange fish Pip, baby sea turtle Nat, and boy Ben in his red cap cheer together beside a sunny green island path.",
+      "sight_words": ["here", "come", "said", "they", "with", "like", "play", "we", "you", "she", "he", "has", "look", "see", "go", "can", "no"],
+      "blend_words": [
+        { "word": "this", "tiles": ["th", "i", "s"], "onset": "th", "rime": "-is", "meaningKr": "이 ~" },
+        { "word": "that", "tiles": ["th", "a", "t"], "onset": "th", "rime": "-at", "meaningKr": "저 ~" },
+        { "word": "path", "tiles": ["p", "a", "th"], "onset": "p", "rime": "-ath", "meaningKr": "오솔길" },
+        { "word": "thick", "tiles": ["th", "i", "ck"], "onset": "th", "rime": "-ick", "meaningKr": "우거진" },
+        { "word": "moth", "tiles": ["m", "o", "th"], "onset": "m", "rime": "-oth", "meaningKr": "나방" },
+        { "word": "chest", "tiles": ["ch", "e", "s", "t"], "onset": "ch", "rime": "-est", "meaningKr": "보물 상자" },
+        { "word": "rich", "tiles": ["r", "i", "ch"], "onset": "r", "rime": "-ich", "meaningKr": "풍성한" },
+        { "word": "shop", "tiles": ["sh", "o", "p"], "onset": "sh", "rime": "-op", "meaningKr": "가게" },
+        { "word": "rush", "tiles": ["r", "u", "sh"], "onset": "r", "rime": "-ush", "meaningKr": "서두르다" },
+        { "word": "shell", "tiles": ["sh", "e", "ll"], "onset": "sh", "rime": "-ell", "meaningKr": "조개껍데기" }
+      ],
+      "pages": [
+        {
+          "page_index": 0,
+          "en": "\"Come here!\" said Popo. \"I see a map!\"",
+          "kr": "\"이리 와!\" 포포가 말했어요. \"지도가 보여!\"",
+          "scene_kr": "포포가 Step 2에서 찾았던 보물 지도를 펼치며 친구들을 모으는 장면",
+          "prompt_en": "In bright clear cove water beside a warm sandy island, excited baby whale Popo spreads open the old rolled treasure map gesturing enthusiastically to his seaside friends."
+        },
+        {
+          "page_index": 1,
+          "en": "Pip, Nat, and Ben go with Popo.",
+          "kr": "핍, 냇, 벤이 포포와 함께 가요.",
+          "scene_kr": "물고기 핍, 거북이 냇, 소년 벤이 신나게 포포를 따라 출발하는 모습",
+          "prompt_en": "Setting off on an adventure along a breezy coastal shore, orange fish Pip, baby turtle Nat, and boy Ben in his red cap march excitedly alongside baby whale Popo swimming right by the shore."
+        },
+        {
+          "page_index": 2,
+          "en": "\"Look at this path!\" said Ben. \"It is a thick path.\"",
+          "kr": "\"이 길을 봐!\" 벤이 말했어요. \"풀숲이 우거진 길이야.\"",
+          "scene_kr": "바닷가 옆 초록 풀숲으로 이어진 오솔길(path)을 가리키는 벤",
+          "prompt_en": "Boy Ben points happily toward a lush winding green seaside garden path framed by tall soft ferns and coastal flowers while turtle Nat and Popo peer down the path."
+        },
+        {
+          "page_index": 3,
+          "en": "They run up the hill. A big moth hops off a bush!",
+          "kr": "그들은 언덕 위로 달려가요. 큰 나방이 덤불에서 튀어나와요!",
+          "scene_kr": "언덕 위 덤불(bush)에서 커다란 나방(moth)이 날아올라 친구들이 깜짝 놀라는 장면",
+          "prompt_en": "Halfway up the sunny grassy hill beside the shore, a big colorful fluffy moth flutters suddenly out of a green coastal bush causing boy Ben and turtle Nat to jump in playful surprise."
+        },
+        {
+          "page_index": 4,
+          "en": "\"No, no, do not rush!\" said Nat. \"We can check that rock.\"",
+          "kr": "\"안 돼, 서두르지 마!\" 냇이 말했어요. \"저 바위를 확인해 보자.\"",
+          "scene_kr": "침착한 거북이 냇이 X 표시가 그려진 커다란 바위(rock)를 가리키는 모습",
+          "prompt_en": "Wise little baby sea turtle Nat raises one flipper gently to slow everyone down and points toward a large smooth seaside boulder next to wet sand beside the cove."
+        },
+        {
+          "page_index": 5,
+          "en": "Popo digs in the wet sand. Crash! It is a big chest!",
+          "kr": "포포가 젖은 모래를 파요. 쿵! 커다란 보물 상자예요!",
+          "scene_kr": "젖은 모래를 파헤치자 반짝이는 보물 상자(chest)가 나타나는 하이라이트 장면",
+          "prompt_en": "Climax moment! Scooping away wet coastal sand beside the boulder, baby whale Popo uncovers a gleaming wooden-and-gold treasure chest sparkling in bright sunlight as everyone cheers."
+        },
+        {
+          "page_index": 6,
+          "en": "\"She has shells, and he has chips!\" they said.",
+          "kr": "\"그녀는 조개껍데기를, 그는 과자를 가졌어!\" 그들이 말했어요.",
+          "scene_kr": "상자를 열자 예쁜 조개껍데기와 맛있는 간식이 가득 들어 있어 환호하는 친구들",
+          "prompt_en": "Inside the wide-open treasure chest sparkle heaps of pastel pink and pearl seashells alongside crunchy golden snack treats, as turtle Nat holds shiny shells and boy Ben joyfully holds treats."
+        },
+        {
+          "page_index": 7,
+          "en": "\"We like to play with you, Popo!\" It is the best trip!",
+          "kr": "\"포포야, 너랑 노는 게 좋아!\" 최고의 여행이에요!",
+          "scene_kr": "보물 상자 앞에서 포포가 물줄기를 뿜으며 점프하고 모두가 웃는 피날레 엔딩",
+          "prompt_en": "Grand celebration finale under radiant sunny skies by the sparkling treasure chest: baby whale Popo leaps cheerfully spouting a dazzling fountain of water droplets while orange fish Pip, baby turtle Nat, and boy Ben celebrate together with big smiles."
+        }
+      ]
+    }
+  ]
+}
