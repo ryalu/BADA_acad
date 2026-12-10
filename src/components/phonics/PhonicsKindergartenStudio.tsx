@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   Mic,
   RotateCcw,
-  Sparkles,
   Star,
   Volume2,
   XCircle
@@ -35,6 +34,7 @@ import {
   speakPhonicsBlend
 } from "../../utils/speech";
 import { PhonicsStepTestPlayer } from "./PhonicsStepTestPlayer";
+import { PhonemeMouthPracticeCard } from "./PhonemeMouthPracticeCard";
 import { SightWordDeckView } from "./SightWordDeckView";
 
 interface PhonicsKindergartenStudioProps {
@@ -81,6 +81,7 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
   // Daily interactive beats
   const [beat, setBeat] = useState<DailyBeat>("intro");
   const [activeIntroSym, setActiveIntroSym] = useState<string>("");
+  const [practicedSymbols, setPracticedSymbols] = useState<string[]>([]);
 
   // Beat 1: Phoneme Quiz (4 rounds)
   const [phonemeQuizIdx, setPhonemeQuizIdx] = useState(0);
@@ -229,6 +230,7 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
   const resetAndStartDaily = () => {
     phonemeResultsRef.current = [];
     sightResultsRef.current = [];
+    setPracticedSymbols([]);
     setPhonemeQuizIdx(0);
     setPhonemePicked(null);
     setBlendRoundIdx(0);
@@ -322,77 +324,11 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
   }
 
   // ===========================================================================
-  // TOP HEADER BAR (Always accessible across Daily / Sight Deck / Step Test)
-  // ===========================================================================
-  const renderTopHeader = () => (
-    <div className="card-clear-glass rounded-3xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-      <div className="flex items-center gap-3.5 min-w-0">
-        <img
-          src={`/assets/phonics-books/${curBook.id}_cover.webp`}
-          alt={curBook.title}
-          className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl object-cover border-2 border-white shadow-sm shrink-0 bg-sky-50"
-        />
-        <div className="min-w-0 space-y-0.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="px-2.5 py-0.5 rounded-full bg-sky-100 border border-sky-200 text-[11px] font-black text-sky-900">
-              Step {currentStep} · Book {currentBookIdx}/3
-            </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-black text-emerald-800">
-              사이트워드 {phonicsState.summary.masteredCount}/{phonicsState.summary.totalSightWords} 마스터
-            </span>
-          </div>
-          <h2 className="text-base sm:text-lg font-black text-slate-900 truncate">
-            {stepSpec.titleKr} · 《{curBook.title}》
-          </h2>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={onOpenBookReader}
-          className="px-3.5 py-2 rounded-2xl bg-white/85 hover:bg-white border border-sky-200 text-sky-900 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-2xs"
-        >
-          <BookOpen className="w-3.5 h-3.5 text-sky-700" />
-          짝꿍 원서 읽기
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setViewMode(viewMode === "sight_deck" ? "daily" : "sight_deck")}
-          className={`px-3.5 py-2 rounded-2xl text-xs font-extrabold inline-flex items-center gap-1.5 transition ${
-            viewMode === "sight_deck"
-              ? "btn-water-glass"
-              : "bg-white/85 hover:bg-white border border-white text-slate-800"
-          }`}
-        >
-          <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-          {viewMode === "sight_deck" ? "오늘의 놀이로" : "사이트워드 도감"}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setViewMode(viewMode === "test" ? "daily" : "test")}
-          className={`px-3.5 py-2 rounded-2xl text-xs font-extrabold inline-flex items-center gap-1.5 transition ${
-            viewMode === "test"
-              ? "btn-water-glass"
-              : "bg-amber-100/95 hover:bg-amber-200 border border-amber-300 text-amber-950"
-          }`}
-        >
-          <Award className="w-3.5 h-3.5 text-amber-700" />
-          {viewMode === "test" ? "오늘의 놀이로" : `Step ${currentStep} 통과 테스트`}
-        </button>
-      </div>
-    </div>
-  );
-
-  // ===========================================================================
   // SUBVIEW: STEP TEST
   // ===========================================================================
   if (viewMode === "test") {
     return (
       <div className="space-y-5">
-        {renderTopHeader()}
         <PhonicsStepTestPlayer
           studentId={user.id}
           phonicsState={phonicsState}
@@ -416,7 +352,6 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
   if (viewMode === "sight_deck") {
     return (
       <div className="space-y-5">
-        {renderTopHeader()}
         <SightWordDeckView
           studentId={user.id}
           phonicsState={phonicsState}
@@ -433,7 +368,6 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
   if (phonicsState.dailyDoneToday && !practiceAnyway) {
     return (
       <div className="space-y-5">
-        {renderTopHeader()}
         <div className="card-clear-glass rounded-3xl p-8 max-w-xl mx-auto text-center space-y-5">
           <div className="animate-popo-stamp w-36 h-36 mx-auto rounded-full border-4 border-double border-sky-600 bg-white/85 flex flex-col items-center justify-center gap-1.5 shadow-lg">
             <img
@@ -456,42 +390,36 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <div className="space-y-3 pt-1">
             <button
               type="button"
               onClick={onOpenBookReader}
-              className="py-3.5 px-4 rounded-2xl btn-water-glass text-sm font-extrabold inline-flex items-center justify-center gap-2"
+              className="w-full py-3.5 px-5 rounded-2xl btn-water-glass text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
             >
-              <BookOpen className="w-4 h-4" />
-              짝꿍 원서 읽으러 가기
+              <BookOpen className="w-5 h-5" />
+              다음: 02 오늘의 원서 펼치기
+              <ArrowRight className="w-4 h-4" />
             </button>
 
-            <button
-              type="button"
-              onClick={() => setViewMode("test")}
-              className="py-3.5 px-4 rounded-2xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-sm font-extrabold inline-flex items-center justify-center gap-2"
-            >
-              <Award className="w-4 h-4" />
-              Step {currentStep} 통과 테스트 도전!
-            </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setViewMode("test")}
+                className="py-3 px-4 rounded-2xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Award className="w-4 h-4 text-amber-700" />
+                Step {currentStep} 통과 테스트 도전!
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setViewMode("sight_deck")}
-              className="py-3 px-4 rounded-2xl bg-white/85 hover:bg-white border border-slate-200 text-slate-800 text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
-            >
-              <Sparkles className="w-4 h-4 text-sky-700" />
-              사이트워드 도감 ({phonicsState.summary.masteredCount}/{phonicsState.summary.totalSightWords})
-            </button>
-
-            <button
-              type="button"
-              onClick={resetAndStartDaily}
-              className="py-3 px-4 rounded-2xl bg-white/85 hover:bg-white border border-slate-200 text-slate-800 text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
-            >
-              <RotateCcw className="w-4 h-4 text-emerald-700" />
-              파닉스 놀이 한 번 더 연습
-            </button>
+              <button
+                type="button"
+                onClick={resetAndStartDaily}
+                className="py-3 px-4 rounded-2xl bg-white/85 hover:bg-white border border-slate-200 text-slate-800 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4 text-emerald-700" />
+                파닉스 놀이 한 번 더 연습
+              </button>
+            </div>
           </div>
 
           <button
@@ -516,25 +444,25 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
 
     return (
       <div className="space-y-5">
-        {renderTopHeader()}
 
-        <div className="card-clear-glass rounded-3xl p-6 sm:p-8 max-w-4xl mx-auto space-y-6">
+        <div className="card-clear-glass rounded-3xl p-6 sm:p-8 max-w-5xl mx-auto space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="px-3 py-1 rounded-full bg-cyan-100 text-cyan-900 text-xs font-black">
-                1교시 · 오늘의 음가 방울 만나기
+                1교시 · 입모양 보며 따라하기
               </span>
               <h3 className="text-xl sm:text-2xl font-black text-slate-900 mt-2">
-                동그란 글자 방울을 하나씩 눌러 소리를 들어보세요!
+                동그란 글자 방울을 누르고 입모양을 따라 말해봐요!
               </h3>
             </div>
             <span className="text-xs font-bold text-slate-600">{stepSpec.subtitleKr}</span>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-            <div className="lg:col-span-7 flex flex-wrap justify-center gap-3.5">
+            <div className="lg:col-span-6 flex flex-wrap justify-center gap-3.5">
               {stepSpec.phonemes.map((ph) => {
                 const isSel = activePhoneme?.symbol === ph.symbol;
+                const isPracticed = practicedSymbols.includes(ph.symbol);
                 return (
                   <button
                     key={ph.symbol}
@@ -543,12 +471,19 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
                       setActiveIntroSym(ph.symbol);
                       speakPhonemeSound(ph.symbol);
                     }}
-                    className={`w-24 h-24 sm:w-28 sm:h-28 rounded-full flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                    className={`relative w-24 h-24 sm:w-28 sm:h-28 rounded-full flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
                       isSel
                         ? "btn-water-glass scale-110 ring-4 ring-sky-200 shadow-lg"
-                        : "surface-water-glass hover:scale-105"
+                        : isPracticed
+                          ? "surface-water-glass border-2 border-emerald-400 hover:scale-105"
+                          : "surface-water-glass hover:scale-105"
                     }`}
                   >
+                    {isPracticed && (
+                      <span className="absolute -top-1 -right-1 w-7 h-7 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-sm border-2 border-white">
+                        <CheckCircle2 className="w-4 h-4" />
+                      </span>
+                    )}
                     <span className="storybook-font text-4xl font-black text-slate-900 leading-none">
                       {ph.symbol}
                     </span>
@@ -561,40 +496,21 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
             </div>
 
             {activePhoneme && (
-              <div className="lg:col-span-5 rounded-3xl bg-white/85 border-2 border-white p-5 space-y-3.5 shadow-sm text-center">
-                <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-sky-100 text-sky-950">
-                  <span className="storybook-font text-2xl font-black">{activePhoneme.symbol}</span>
-                  <span className="text-sm font-black">{activePhoneme.soundLabelKr}</span>
-                </div>
-                <p className="text-sm font-semibold text-slate-700 leading-relaxed">
-                  {activePhoneme.mouthTipKr}
-                </p>
-                <div className="rounded-2xl bg-sky-50/90 border border-sky-100 p-3 flex items-center justify-between gap-2">
-                  <div className="text-left">
-                    <div className="text-[10px] font-black text-sky-700">대표 단어</div>
-                    <div className="storybook-font text-xl font-black text-slate-900">
-                      {activePhoneme.exampleWord}{" "}
-                      <span className="text-xs font-bold text-slate-600">
-                        ({activePhoneme.exampleMeaningKr})
-                      </span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => speakEnglish(activePhoneme.exampleWord, 0.78, 1.06)}
-                    className="px-3 py-2 rounded-xl btn-water-glass text-xs font-extrabold inline-flex items-center gap-1 shrink-0"
-                  >
-                    <Volume2 className="w-3.5 h-3.5" />
-                    듣기
-                  </button>
-                </div>
+              <div className="lg:col-span-6">
+                <PhonemeMouthPracticeCard
+                  phoneme={activePhoneme}
+                  practiced={practicedSymbols.includes(activePhoneme.symbol)}
+                  onPracticed={(sym) =>
+                    setPracticedSymbols((prev) => (prev.includes(sym) ? prev : [...prev, sym]))
+                  }
+                />
               </div>
             )}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/70">
             <p className="text-xs font-bold text-slate-600">
-              소리를 다 들어봤나요? 이제 소리 듣고 버블 터뜨리기 놀이를 해볼까요!
+              입모양을 보고 소리를 따라 해봤나요? 이제 버블 톡톡 놀이로 넘어갈까요!
             </p>
             <button
               type="button"
@@ -642,7 +558,6 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
 
     return (
       <div className="space-y-5">
-        {renderTopHeader()}
         <div className="card-clear-glass rounded-3xl p-6 sm:p-8 max-w-3xl mx-auto text-center space-y-6">
           <div className="flex items-center justify-between">
             <span className="px-3 py-1 rounded-full bg-cyan-100 text-cyan-900 text-xs font-black">
@@ -754,7 +669,6 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
 
     return (
       <div className="space-y-5">
-        {renderTopHeader()}
         <div className="card-clear-glass rounded-3xl p-6 sm:p-8 max-w-3xl mx-auto text-center space-y-6">
           <div className="flex items-center justify-between">
             <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-black">
@@ -931,7 +845,6 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
 
     return (
       <div className="space-y-5">
-        {renderTopHeader()}
         <div className="card-clear-glass rounded-3xl p-6 sm:p-8 max-w-2xl mx-auto text-center space-y-6">
           <div className="flex items-center justify-between">
             <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-900 text-xs font-black">
@@ -1051,7 +964,6 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
 
     return (
       <div className="space-y-5">
-        {renderTopHeader()}
         <div className="card-clear-glass rounded-3xl p-6 sm:p-8 max-w-2xl mx-auto text-center space-y-6">
           <div className="flex items-center justify-between">
             <span className="px-3 py-1 rounded-full bg-sky-100 text-sky-900 text-xs font-black">
@@ -1133,7 +1045,6 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
 
     return (
       <div className="space-y-5">
-        {renderTopHeader()}
         <div className="card-clear-glass rounded-3xl p-6 sm:p-8 max-w-2xl mx-auto text-center space-y-6">
           <div className="flex items-center justify-between">
             <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-900 text-xs font-black">
@@ -1197,7 +1108,6 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
   // ===========================================================================
   return (
     <div className="space-y-5">
-      {renderTopHeader()}
       <div className="card-clear-glass rounded-3xl p-8 max-w-xl mx-auto text-center space-y-6">
         <div className="relative mx-auto w-28 h-28 rounded-full border-4 border-white shadow-xl overflow-hidden bg-sky-50">
           <img src="/assets/popo-3d.jpg" alt="포포" className="w-full h-full object-cover" />
@@ -1241,16 +1151,16 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
           <button
             type="button"
             onClick={onOpenBookReader}
-            className="py-3.5 px-4 rounded-2xl btn-water-glass text-sm font-extrabold inline-flex items-center justify-center gap-2"
+            className="py-3.5 px-4 rounded-2xl btn-water-glass text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <BookOpen className="w-4 h-4" />
-            짝꿍 원서 읽으러 가기
+            다음: 02 오늘의 원서 펼치기
           </button>
 
           <button
             type="button"
             onClick={() => setViewMode("test")}
-            className="py-3.5 px-4 rounded-2xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-sm font-extrabold inline-flex items-center justify-center gap-2"
+            className="py-3.5 px-4 rounded-2xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <Award className="w-4 h-4" />
             Step {currentStep} 통과 테스트 도전!

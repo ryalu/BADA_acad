@@ -253,7 +253,14 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
   const grammarStageNum = grammarState?.progress.current_stage || 1;
   const grammarStageMeta =
     GRAMMAR_STAGES.find((s) => s.stage === grammarStageNum) || GRAMMAR_STAGES[0];
-  const isPhonicsTrack = phonicsState?.progress.track_mode === "phonics";
+  const initialIsPhonicsHint =
+    isPhonicsDecodableBookId(book.id) ||
+    isPhonicsDecodableBookId(user.current_book_id) ||
+    Number(user.age || 0) <= 7 ||
+    /유치|7세|6세|미취학|Pre-Level/i.test(`${user.grade_label || ""} ${user.level || ""}`);
+  const isPhonicsTrack = phonicsState
+    ? phonicsState.progress.track_mode === "phonics"
+    : initialIsPhonicsHint;
   const phonicsStepNum = phonicsState?.progress.current_step || 1;
   const phonicsBookIdx = phonicsState?.progress.current_book_idx || 1;
   const phonicsStepMeta = getPhonicsStep(phonicsStepNum);
@@ -280,6 +287,321 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
   const monthProgressPct = Math.min(100, Math.round((daysElapsed / 30) * 100));
 
   const completedMissionCount = [todayBookDone, todayVocabDone, effectiveTodayAgeDone].filter(Boolean).length;
+
+  const storybookStepNum = isPhonicsTrack ? "02" : "01";
+  const vocabStepNum = isPhonicsTrack ? "03" : "02";
+
+  const storybookCard = (
+    <section className="card-clear-glass rounded-3xl p-6 flex flex-col justify-between gap-5 overflow-hidden">
+      {todayBookDone && <PopoCompleteStamp />}
+
+      <div className={`space-y-4 ${todayBookDone ? "opacity-45 pointer-events-none select-none" : ""}`}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-800 text-xs font-extrabold">
+            <BookOpen className="w-3.5 h-3.5 text-sky-700" />
+            {storybookStepNum} · 오늘의 원서
+          </span>
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/45 border border-white/75 text-slate-700 text-xs font-bold">
+            {todayBookDone ? (
+              <>
+                <CheckCircle2 className="w-3.5 h-3.5 text-sky-700" />
+                탐험 완료!
+              </>
+            ) : (
+              `${activeWk}주차 · ${completedDays}/5일`
+            )}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-4">
+          <div className="shrink-0">
+            <BookCover
+              book={book}
+              size="sm"
+              onClick={todayBookDone ? undefined : () => onStartWeek(activeWk)}
+            />
+          </div>
+          <div className="min-w-0 space-y-2">
+            <div>
+              <div className="text-xs font-bold text-cyan-800">
+                {phonicsBookMatch || isPhonicsDecodableBookId(book.id)
+                  ? `파닉스 Step ${phonicsBookMatch?.[1] || phonicsStepNum} · ${phonicsBookMatch?.[2] || phonicsBookIdx}권 · ${activeWk}주차`
+                  : `${activeWk}주차 · ${WEEK_SHORT_TITLE[activeWk]}`}
+              </div>
+              <h3 className="storybook-font text-base font-black text-slate-900 truncate">
+                {book.title}
+              </h3>
+            </div>
+            <div className="flex items-center gap-1.5" aria-label={`5일 중 ${completedDays}일 완료`}>
+              {[0, 1, 2, 3, 4].map((dot) => (
+                <span
+                  key={dot}
+                  className={`w-3.5 h-3.5 rounded-full border transition ${dot < completedDays
+                    ? "bg-sky-400 border-sky-500 shadow-xs"
+                    : "bg-white/45 border-white/80"
+                    }`}
+                />
+              ))}
+              <span className="ml-1 text-[11px] font-bold text-slate-600">
+                {completedDays}/5일
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {todayBookDone ? (
+        <button
+          type="button"
+          disabled
+          className="w-full py-3.5 px-5 rounded-2xl btn-clear-glass opacity-65 text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-not-allowed"
+        >
+          <CheckCircle2 className="w-5 h-5" />
+          탐험 완료!
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => onStartWeek(activeWk)}
+          className="w-full py-3.5 px-5 rounded-2xl btn-water-glass text-base font-extrabold inline-flex items-center justify-center gap-2"
+        >
+          원서 펼치기
+          <ArrowRight className="w-4 h-4" />
+        </button>
+      )}
+    </section>
+  );
+
+  const vocabCard = (
+    <section className="card-clear-glass rounded-3xl p-6 flex flex-col justify-between gap-5 overflow-hidden">
+      {todayVocabDone && <PopoCompleteStamp />}
+
+      <div className={`space-y-4 ${todayVocabDone ? "opacity-45 pointer-events-none select-none" : ""}`}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-800 text-xs font-extrabold">
+            <Award className="w-3.5 h-3.5 text-amber-700" />
+            {vocabStepNum} · 영단어 학습
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${monthReady && !todayVocabDone
+              ? "bg-amber-100/80 text-amber-900 border border-amber-200"
+              : "bg-white/45 border border-white/75 text-slate-700"
+              }`}
+          >
+            {todayVocabDone ? (
+              <>
+                <CheckCircle2 className="w-3.5 h-3.5 text-sky-700" />
+                탐험 완료!
+              </>
+            ) : vocabNeedsPronunciation ? (
+              "발음 마무리 남음"
+            ) : monthReady ? (
+              "파이널 테스트 가능!"
+            ) : (
+              `D+${daysElapsed + 1} · 30일`
+            )}
+          </span>
+        </div>
+
+        <div className="rounded-2xl bg-white/40 border border-white/75 backdrop-blur-sm p-4 flex items-center gap-4">
+          {currentVocabStage === 1 ? (
+            <>
+              <div className="w-16 h-16 rounded-2xl surface-water-glass border border-sky-300 flex items-center justify-center shrink-0">
+                <span className="storybook-font text-3xl font-black text-sky-900">
+                  {s1Unit?.unit_key || "A"}
+                </span>
+              </div>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="text-xs font-bold text-sky-800">
+                  1단계 · 알파벳 순서 {s1Unit ? `(${s1Unit.word_count}단어)` : ""}
+                </div>
+                <div className="text-sm font-extrabold text-slate-900 truncate">
+                  {s1Unit?.title_kr || "A 단어 · 첫소리"}
+                </div>
+                <div className="w-full h-2 rounded-full bg-white/55 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-sky-500 transition-all"
+                    style={{ width: `${Math.max(8, monthProgressPct)}%` }}
+                  />
+                </div>
+              </div>
+            </>
+          ) : currentVocabStage === 2 ? (
+            <>
+              <div className="px-3.5 py-3 rounded-2xl bg-rose-50/80 border border-rose-200 shrink-0">
+                <span className="storybook-font text-2xl font-black text-slate-900">
+                  tr
+                  <span className="text-rose-600 underline decoration-rose-400">ai</span>
+                  n
+                </span>
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="text-xs font-bold text-rose-600">2단계 · 파닉스</div>
+                <div className="text-sm font-extrabold text-slate-900 truncate">
+                  {s2Unit?.title_kr || "장모음 A · ai / ay"}
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="px-3 py-3 rounded-2xl bg-white/55 border border-white/80 shrink-0 text-center">
+                <span className="storybook-font text-lg font-black text-rose-600">un-</span>
+                <span className="mx-1 text-slate-400 font-bold">+</span>
+                <span className="storybook-font text-lg font-black text-slate-900">happy</span>
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="text-xs font-bold text-sky-800">3단계 · 접두·접미사</div>
+                <div className="text-sm font-extrabold text-slate-900 truncate">
+                  {s3Unit?.title_kr || "접두어 un- (반대)"}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {todayVocabDone ? (
+        <button
+          type="button"
+          disabled
+          className="w-full py-3.5 px-5 rounded-2xl btn-clear-glass opacity-65 text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-not-allowed"
+        >
+          <CheckCircle2 className="w-5 h-5" />
+          탐험 완료!
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={onOpenVocab}
+          className="w-full py-3.5 px-5 rounded-2xl btn-water-glass text-base font-extrabold inline-flex items-center justify-center gap-2"
+        >
+          {vocabNeedsPronunciation
+            ? nextPronunciationIsSpeak
+              ? "직접 발음(Day 2) 마무리하기"
+              : "헷갈리는 발음 마무리하기"
+            : "단어 시작하기"}
+          <ArrowRight className="w-4 h-4" />
+        </button>
+      )}
+    </section>
+  );
+
+  const ageTrackCard = (
+    <section className="card-clear-glass rounded-3xl p-6 flex flex-col justify-between gap-5 overflow-hidden">
+      {effectiveTodayAgeDone && <PopoCompleteStamp />}
+
+      {isPhonicsTrack ? (
+        <>
+          <div className={`space-y-4 ${effectiveTodayAgeDone ? "opacity-45 pointer-events-none select-none" : ""}`}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-800 text-xs font-extrabold">
+                <Sparkles className="w-3.5 h-3.5 text-sky-700" />
+                01 · 파닉스 &amp; 사이트워드
+              </span>
+              <div className="flex items-center gap-1.5">
+                {!effectiveTodayAgeDone && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-100/90 border border-amber-300 text-amber-900 text-[11px] font-black">
+                    먼저 시작!
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-700 text-xs font-bold">
+                  {effectiveTodayAgeDone ? "탐험 완료" : `Step ${phonicsStepNum} · ${phonicsBookIdx}권`}
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-white/40 border border-white/75 backdrop-blur-sm p-4 flex items-center gap-4">
+              <div className="w-16 h-16 rounded-2xl surface-water-glass border border-sky-300 flex flex-col items-center justify-center shrink-0">
+                <span className="text-[10px] font-black text-sky-700">STEP</span>
+                <span className="storybook-font text-2xl font-black text-sky-900 leading-none">
+                  {phonicsStepNum}
+                </span>
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="text-xs font-bold text-sky-800">
+                  사이트워드 {phonicsState?.summary.masteredCount ?? 0}/{phonicsState?.summary.totalSightWords ?? 47} 마스터
+                </div>
+                <div className="text-sm font-extrabold text-slate-900 truncate">
+                  {phonicsStepMeta.titleKr}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {effectiveTodayAgeDone ? (
+            <button
+              type="button"
+              disabled
+              className="w-full py-3.5 px-5 rounded-2xl btn-clear-glass opacity-65 text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-not-allowed"
+            >
+              <CheckCircle2 className="w-5 h-5" />
+              탐험 완료!
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onOpenAgeTrack("phonics")}
+              className="w-full py-3.5 px-5 rounded-2xl btn-water-glass text-base font-extrabold inline-flex items-center justify-center gap-2"
+            >
+              파닉스 놀이 시작
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          )}
+        </>
+      ) : (
+        <>
+          <div className={`space-y-4 ${effectiveTodayAgeDone ? "opacity-45 pointer-events-none select-none" : ""}`}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-800 text-xs font-extrabold">
+                <Layers className="w-3.5 h-3.5 text-emerald-700" />
+                03 · 문장·문법 탐험
+              </span>
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-700 text-xs font-bold">
+                {effectiveTodayAgeDone ? "탐험 완료" : `Stage ${grammarStageNum}`}
+              </span>
+            </div>
+
+            <div className="rounded-2xl bg-white/40 border border-white/75 backdrop-blur-sm p-4 flex items-center gap-4">
+              <div className="w-16 h-16 rounded-2xl surface-water-glass border border-sky-300 flex flex-col items-center justify-center shrink-0">
+                <span className="text-[10px] font-black text-sky-700">STAGE</span>
+                <span className="storybook-font text-2xl font-black text-sky-900 leading-none">
+                  {grammarStageNum}
+                </span>
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="text-xs font-bold text-sky-800">
+                  {user.level} · Stage {grammarStageNum}
+                </div>
+                <div className="text-sm font-extrabold text-slate-900 truncate">
+                  {grammarStageMeta.titleKr}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {effectiveTodayAgeDone ? (
+            <button
+              type="button"
+              disabled
+              className="w-full py-3.5 px-5 rounded-2xl btn-clear-glass opacity-65 text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-not-allowed"
+            >
+              <CheckCircle2 className="w-5 h-5" />
+              탐험 완료!
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onOpenAgeTrack("grammar")}
+              className="w-full py-3.5 px-5 rounded-2xl btn-water-glass text-base font-extrabold inline-flex items-center justify-center gap-2"
+            >
+              문장 탐험 시작
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          )}
+        </>
+      )}
+    </section>
+  );
 
   return (
     <div className="space-y-7">
@@ -320,309 +642,21 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
         </button>
       </div>
 
-      {/* 3-Column Bento Mission Board (Clear Frosted Glass + Popo Stamp) */}
+      {/* 3-Column Bento Mission Board (Phonics-first order for phonics track; Clear Frosted Glass + Popo Stamp) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
-        {/* Card 1: Today's Storybook Reading */}
-        <section className="card-clear-glass rounded-3xl p-6 flex flex-col justify-between gap-5 overflow-hidden">
-          {todayBookDone && <PopoCompleteStamp />}
-
-          <div className={`space-y-4 ${todayBookDone ? "opacity-45 pointer-events-none select-none" : ""}`}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-800 text-xs font-extrabold">
-                <BookOpen className="w-3.5 h-3.5 text-sky-700" />
-                01 · 오늘의 원서
-              </span>
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/45 border border-white/75 text-slate-700 text-xs font-bold">
-                {todayBookDone ? (
-                  <>
-                    <CheckCircle2 className="w-3.5 h-3.5 text-sky-700" />
-                    탐험 완료!
-                  </>
-                ) : (
-                  `${activeWk}주차 · ${completedDays}/5일`
-                )}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-4">
-              <div className="shrink-0">
-                <BookCover
-                  book={book}
-                  size="sm"
-                  onClick={todayBookDone ? undefined : () => onStartWeek(activeWk)}
-                />
-              </div>
-              <div className="min-w-0 space-y-2">
-                <div>
-                  <div className="text-xs font-bold text-cyan-800">
-                    {phonicsBookMatch || isPhonicsDecodableBookId(book.id)
-                      ? `파닉스 Step ${phonicsBookMatch?.[1] || phonicsStepNum} · ${phonicsBookMatch?.[2] || phonicsBookIdx}권 · ${activeWk}주차`
-                      : `${activeWk}주차 · ${WEEK_SHORT_TITLE[activeWk]}`}
-                  </div>
-                  <h3 className="storybook-font text-base font-black text-slate-900 truncate">
-                    {book.title}
-                  </h3>
-                </div>
-                <div className="flex items-center gap-1.5" aria-label={`5일 중 ${completedDays}일 완료`}>
-                  {[0, 1, 2, 3, 4].map((dot) => (
-                    <span
-                      key={dot}
-                      className={`w-3.5 h-3.5 rounded-full border transition ${dot < completedDays
-                        ? "bg-sky-400 border-sky-500 shadow-xs"
-                        : "bg-white/45 border-white/80"
-                        }`}
-                    />
-                  ))}
-                  <span className="ml-1 text-[11px] font-bold text-slate-600">
-                    {completedDays}/5일
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {todayBookDone ? (
-            <button
-              type="button"
-              disabled
-              className="w-full py-3.5 px-5 rounded-2xl btn-clear-glass opacity-65 text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-not-allowed"
-            >
-              <CheckCircle2 className="w-5 h-5" />
-              탐험 완료!
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onStartWeek(activeWk)}
-              className="w-full py-3.5 px-5 rounded-2xl btn-water-glass text-base font-extrabold inline-flex items-center justify-center gap-2"
-            >
-              원서 펼치기
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          )}
-        </section>
-
-        {/* Card 2: 3-Stage Vocabulary */}
-        <section className="card-clear-glass rounded-3xl p-6 flex flex-col justify-between gap-5 overflow-hidden">
-          {todayVocabDone && <PopoCompleteStamp />}
-
-          <div className={`space-y-4 ${todayVocabDone ? "opacity-45 pointer-events-none select-none" : ""}`}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-800 text-xs font-extrabold">
-                <Award className="w-3.5 h-3.5 text-amber-700" />
-                02 · 영단어 학습
-              </span>
-              <span
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${monthReady && !todayVocabDone
-                  ? "bg-amber-100/80 text-amber-900 border border-amber-200"
-                  : "bg-white/45 border border-white/75 text-slate-700"
-                  }`}
-              >
-                {todayVocabDone ? (
-                  <>
-                    <CheckCircle2 className="w-3.5 h-3.5 text-sky-700" />
-                    탐험 완료!
-                  </>
-                ) : vocabNeedsPronunciation ? (
-                  "발음 마무리 남음"
-                ) : monthReady ? (
-                  "파이널 테스트 가능!"
-                ) : (
-                  `D+${daysElapsed + 1} · 30일`
-                )}
-              </span>
-            </div>
-
-            <div className="rounded-2xl bg-white/40 border border-white/75 backdrop-blur-sm p-4 flex items-center gap-4">
-              {currentVocabStage === 1 ? (
-                <>
-                  <div className="w-16 h-16 rounded-2xl surface-water-glass border border-sky-300 flex items-center justify-center shrink-0">
-                    <span className="storybook-font text-3xl font-black text-sky-900">
-                      {s1Unit?.unit_key || "A"}
-                    </span>
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="text-xs font-bold text-sky-800">
-                      1단계 · 알파벳 순서 {s1Unit ? `(${s1Unit.word_count}단어)` : ""}
-                    </div>
-                    <div className="text-sm font-extrabold text-slate-900 truncate">
-                      {s1Unit?.title_kr || "A 단어 · 첫소리"}
-                    </div>
-                    <div className="w-full h-2 rounded-full bg-white/55 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-sky-500 transition-all"
-                        style={{ width: `${Math.max(8, monthProgressPct)}%` }}
-                      />
-                    </div>
-                  </div>
-                </>
-              ) : currentVocabStage === 2 ? (
-                <>
-                  <div className="px-3.5 py-3 rounded-2xl bg-rose-50/80 border border-rose-200 shrink-0">
-                    <span className="storybook-font text-2xl font-black text-slate-900">
-                      tr
-                      <span className="text-rose-600 underline decoration-rose-400">ai</span>
-                      n
-                    </span>
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="text-xs font-bold text-rose-600">2단계 · 파닉스</div>
-                    <div className="text-sm font-extrabold text-slate-900 truncate">
-                      {s2Unit?.title_kr || "장모음 A · ai / ay"}
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="px-3 py-3 rounded-2xl bg-white/55 border border-white/80 shrink-0 text-center">
-                    <span className="storybook-font text-lg font-black text-rose-600">un-</span>
-                    <span className="mx-1 text-slate-400 font-bold">+</span>
-                    <span className="storybook-font text-lg font-black text-slate-900">happy</span>
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="text-xs font-bold text-sky-800">3단계 · 접두·접미사</div>
-                    <div className="text-sm font-extrabold text-slate-900 truncate">
-                      {s3Unit?.title_kr || "접두어 un- (반대)"}
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-
-          {todayVocabDone ? (
-            <button
-              type="button"
-              disabled
-              className="w-full py-3.5 px-5 rounded-2xl btn-clear-glass opacity-65 text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-not-allowed"
-            >
-              <CheckCircle2 className="w-5 h-5" />
-              탐험 완료!
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onOpenVocab}
-              className="w-full py-3.5 px-5 rounded-2xl btn-water-glass text-base font-extrabold inline-flex items-center justify-center gap-2"
-            >
-              {vocabNeedsPronunciation
-                ? nextPronunciationIsSpeak
-                  ? "직접 발음(Day 2) 마무리하기"
-                  : "헷갈리는 발음 마무리하기"
-                : "단어 시작하기"}
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          )}
-        </section>
-
-        {/* Card 3: Kindergarten Phonics+Sight Words OR 10-Stage Grammar */}
-        <section className="card-clear-glass rounded-3xl p-6 flex flex-col justify-between gap-5 overflow-hidden">
-          {effectiveTodayAgeDone && <PopoCompleteStamp />}
-
-          {isPhonicsTrack && phonicsState ? (
-            <>
-              <div className={`space-y-4 ${effectiveTodayAgeDone ? "opacity-45 pointer-events-none select-none" : ""}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-800 text-xs font-extrabold">
-                    <Sparkles className="w-3.5 h-3.5 text-sky-700" />
-                    03 · 파닉스 &amp; 사이트워드
-                  </span>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-700 text-xs font-bold">
-                    {effectiveTodayAgeDone ? "탐험 완료" : `Step ${phonicsStepNum} · ${phonicsBookIdx}권`}
-                  </span>
-                </div>
-
-                <div className="rounded-2xl bg-white/40 border border-white/75 backdrop-blur-sm p-4 flex items-center gap-4">
-                  <div className="w-16 h-16 rounded-2xl surface-water-glass border border-sky-300 flex flex-col items-center justify-center shrink-0">
-                    <span className="text-[10px] font-black text-sky-700">STEP</span>
-                    <span className="storybook-font text-2xl font-black text-sky-900 leading-none">
-                      {phonicsStepNum}
-                    </span>
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="text-xs font-bold text-sky-800">
-                      사이트워드 {phonicsState.summary.masteredCount}/{phonicsState.summary.totalSightWords} 마스터
-                    </div>
-                    <div className="text-sm font-extrabold text-slate-900 truncate">
-                      {phonicsStepMeta.titleKr}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {effectiveTodayAgeDone ? (
-                <button
-                  type="button"
-                  disabled
-                  className="w-full py-3.5 px-5 rounded-2xl btn-clear-glass opacity-65 text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-not-allowed"
-                >
-                  <CheckCircle2 className="w-5 h-5" />
-                  탐험 완료!
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onOpenAgeTrack("phonics")}
-                  className="w-full py-3.5 px-5 rounded-2xl btn-water-glass text-base font-extrabold inline-flex items-center justify-center gap-2"
-                >
-                  파닉스 놀이 시작
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              )}
-            </>
-          ) : (
-            <>
-              <div className={`space-y-4 ${effectiveTodayAgeDone ? "opacity-45 pointer-events-none select-none" : ""}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-800 text-xs font-extrabold">
-                    <Layers className="w-3.5 h-3.5 text-emerald-700" />
-                    03 · 문장·문법 탐험
-                  </span>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-700 text-xs font-bold">
-                    {effectiveTodayAgeDone ? "탐험 완료" : `Stage ${grammarStageNum}`}
-                  </span>
-                </div>
-
-                <div className="rounded-2xl bg-white/40 border border-white/75 backdrop-blur-sm p-4 flex items-center gap-4">
-                  <div className="w-16 h-16 rounded-2xl surface-water-glass border border-sky-300 flex flex-col items-center justify-center shrink-0">
-                    <span className="text-[10px] font-black text-sky-700">STAGE</span>
-                    <span className="storybook-font text-2xl font-black text-sky-900 leading-none">
-                      {grammarStageNum}
-                    </span>
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="text-xs font-bold text-sky-800">
-                      {user.level} · Stage {grammarStageNum}
-                    </div>
-                    <div className="text-sm font-extrabold text-slate-900 truncate">
-                      {grammarStageMeta.titleKr}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {effectiveTodayAgeDone ? (
-                <button
-                  type="button"
-                  disabled
-                  className="w-full py-3.5 px-5 rounded-2xl btn-clear-glass opacity-65 text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-not-allowed"
-                >
-                  <CheckCircle2 className="w-5 h-5" />
-                  탐험 완료!
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onOpenAgeTrack("grammar")}
-                  className="w-full py-3.5 px-5 rounded-2xl btn-water-glass text-base font-extrabold inline-flex items-center justify-center gap-2"
-                >
-                  문장 탐험 시작
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              )}
-            </>
-          )}
-        </section>
+        {isPhonicsTrack ? (
+          <>
+            {ageTrackCard}
+            {storybookCard}
+            {vocabCard}
+          </>
+        ) : (
+          <>
+            {storybookCard}
+            {vocabCard}
+            {ageTrackCard}
+          </>
+        )}
       </div>
 
       {/* Seasonal Bonus Special Banner (Optional, independent from 3 core daily missions) */}
