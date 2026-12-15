@@ -345,7 +345,7 @@ export async function speakPopoKorean(text: string): Promise<boolean> {
 }
 
 const PHONEME_TTS_MAP: Record<string, string> = {
-  a: "ah",
+  a: "aeh",
   b: "buh",
   c: "kuh",
   d: "duh",
@@ -383,14 +383,100 @@ const PHONEME_TTS_MAP: Record<string, string> = {
   wr: "ruh"
 };
 
+function runClipWithTimeout(
+  start: (done: () => void) => void,
+  timeoutMs = 2400
+): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    let timerId: number | null = null;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+        timerId = null;
+      }
+      resolve();
+    };
+    timerId = window.setTimeout(finish, timeoutMs);
+    start(finish);
+  });
+}
+
+async function playPhonemeSegment(
+  phoneme: string,
+  rate: number,
+  token: number
+): Promise<void> {
+  const clean = String(phoneme || "").trim().toLowerCase();
+  if (!clean || token !== playbackToken) return;
+
+  if (clean === "a") {
+    await runClipWithTimeout((done) => {
+      void playAudioFromServerTts(
+        { text: "aeh", persona: "phoneme_short_a", speed: 0.82 },
+        "v5_phoneme|short_a",
+        done,
+        token
+      ).then((played) => {
+        if (!played) {
+          if (token === playbackToken) {
+            speakWithBrowserStoryteller("aeh", rate, 1.08, done, token);
+          } else {
+            done();
+          }
+        }
+      });
+    });
+    return;
+  }
+
+  const spoken = PHONEME_TTS_MAP[clean] || clean;
+  await runClipWithTimeout((done) => {
+    void tryPlayServerNeuralTts(spoken, rate, done, token).then((played) => {
+      if (!played) {
+        if (token === playbackToken) {
+          speakWithBrowserStoryteller(spoken, rate, 1.08, done, token);
+        } else {
+          done();
+        }
+      }
+    });
+  });
+}
+
+async function playWordSegment(
+  word: string,
+  rate: number,
+  token: number
+): Promise<void> {
+  const spoken = formatTextForNaturalTts(word);
+  if (!spoken || token !== playbackToken) return;
+  await runClipWithTimeout((done) => {
+    void tryPlayServerNeuralTts(spoken, rate, done, token).then((played) => {
+      if (!played) {
+        if (token === playbackToken) {
+          speakWithBrowserStoryteller(spoken, rate, 1.06, done, token);
+        } else {
+          done();
+        }
+      }
+    });
+  }, 3000);
+}
+
 export function speakPhonemeSound(phoneme: string, onEnd: (() => void) | null = null): void {
   const clean = String(phoneme || "").trim().toLowerCase();
   if (!clean) {
     if (onEnd) onEnd();
     return;
   }
-  const spoken = PHONEME_TTS_MAP[clean] || clean;
-  speakEnglish(spoken, 0.82, 1.08, onEnd);
+  stopAllSpeech();
+  const token = playbackToken;
+  void playPhonemeSegment(clean, 0.82, token).then(() => {
+    if (token === playbackToken && onEnd) onEnd();
+  });
 }
 
 /**
@@ -430,43 +516,67 @@ export function speakPhonicsBlend(
 ): void {
   stopAllSpeech();
   const token = playbackToken;
-  const onsetSpoken = PHONEME_TTS_MAP[onset.toLowerCase()] || onset;
   const rimeSpoken = rime.replace(/^-/, "");
-
-  const playOne = (txt: string, rate: number) =>
-    new Promise<void>((resolve) => {
-      if (token !== playbackToken) {
-        resolve();
-        return;
-      }
-      void (async () => {
-        const played = await tryPlayServerNeuralTts(txt, rate, resolve, token);
-        if (!played && token === playbackToken) {
-          speakWithBrowserStoryteller(txt, rate, 1.08, resolve, token);
-        }
-      })();
-    });
-
   const waitMs = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 
   void (async () => {
     if (onset) {
       onStep?.("onset");
-      await playOne(onsetSpoken, 0.85);
+      await playPhonemeSegment(onset, 0.85, token);
       if (token !== playbackToken) return;
       await waitMs(110);
     }
     if (rimeSpoken) {
       onStep?.("rime");
-      await playOne(rimeSpoken, 0.85);
+      await playWordSegment(rimeSpoken, 0.85, token);
       if (token !== playbackToken) return;
       await waitMs(130);
     }
     onStep?.("word");
-    await playOne(wholeWord, 0.88);
+    await playWordSegment(wholeWord, 0.88, token);
     if (token === playbackToken) {
       onStep?.("done");
     }
+  })();
+}
+
+export type PhonicsTileBlendStep =
+  | { kind: "tile"; index: number }
+  | { kind: "word" }
+  | { kind: "done" };
+
+/**
+ * Plays each letter/grapheme sound tile in sequence ("t" -> "a" -> "p")
+ * and then speaks the blended whole word ("tap").
+ */
+export function speakPhonicsTilesBlend(
+  tiles: string[],
+  wholeWord: string,
+  onStep?: (step: PhonicsTileBlendStep) => void,
+  onDone?: () => void
+): void {
+  stopAllSpeech();
+  const token = playbackToken;
+  const waitMs = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
+  const cleanTiles = (tiles || []).map((t) => String(t || "").trim()).filter(Boolean);
+
+  void (async () => {
+    for (let i = 0; i < cleanTiles.length; i += 1) {
+      if (token !== playbackToken) return;
+      onStep?.({ kind: "tile", index: i });
+      await playPhonemeSegment(cleanTiles[i], 0.84, token);
+      if (token !== playbackToken) return;
+      await waitMs(130);
+    }
+    if (cleanTiles.length > 0) {
+      await waitMs(120);
+    }
+    if (token !== playbackToken) return;
+    onStep?.({ kind: "word" });
+    await playWordSegment(wholeWord, 0.85, token);
+    if (token !== playbackToken) return;
+    onStep?.({ kind: "done" });
+    onDone?.();
   })();
 }
 

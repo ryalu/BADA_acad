@@ -167,9 +167,10 @@ interface PageDraft {
 
 interface BuiltAnswerEntry {
   sectionTitle: string;
-  kind: "pairs" | "wordsearch";
+  kind: "pairs" | "wordsearch" | "test_table";
   rows?: Array<{ num: number; prompt: string; answer: string }>;
   wsResult?: WordSearchResult;
+  testPages?: PageDraft[];
 }
 
 function wrapSheetPage(
@@ -800,7 +801,7 @@ function renderTestPages(
     orderMode === "shuffled" ? `셔플 #${seed}` : "순서대로";
   const perPage = cols === 2 ? 40 : 20;
   const pages = chunkArray(orderedItems, perPage);
-  const answerRows: Array<{ num: number; prompt: string; answer: string }> = [];
+  const answerDrafts: PageDraft[] = [];
 
   const promptColLabel =
     testType === "meaning"
@@ -818,7 +819,8 @@ function renderTestPages(
   const renderTable = (
     rowsSlice: PrintableVocabItem[],
     firstNum: number,
-    compact: boolean
+    compact: boolean,
+    showAnswers: boolean
   ): string => {
     const tbodyHtml = rowsSlice
       .map((item, i) => {
@@ -826,16 +828,11 @@ function renderTestPages(
         const askSpelling =
           testType === "spelling" || (testType === "mixed" && num % 2 === 0);
         const promptText = askSpelling ? item.meaningKr : item.displayWord;
+        const answerText = askSpelling ? item.word : item.meaningKr;
         const thumb =
-          askSpelling && showPictures
+          !showAnswers && askSpelling && showPictures
             ? renderThumbImg(item.imageUrl, item.word, origin, compact ? 22 : 26)
             : "";
-
-        answerRows.push({
-          num,
-          prompt: promptText,
-          answer: askSpelling ? item.word : item.meaningKr
-        });
 
         return `
           <tr>
@@ -846,14 +843,20 @@ function renderTestPages(
                 <span class="${askSpelling ? "tt-kr" : "tt-en"}">${escHtml(promptText)}</span>
               </div>
             </td>
-            <td class="tt-ans"></td>
+            <td class="tt-ans">${
+              showAnswers
+                ? `<span class="${askSpelling ? "tt-ans-en" : "tt-ans-kr"}">${escHtml(answerText)}</span>`
+                : ""
+            }</td>
           </tr>
         `;
       })
       .join("");
 
     return `
-      <table class="test-table ${compact ? "test-table-compact" : ""}">
+      <table class="test-table ${compact ? "test-table-compact" : ""} ${
+        showAnswers ? "test-table-answer" : ""
+      }">
         <thead>
           <tr>
             <th class="tt-no">No</th>
@@ -866,21 +869,39 @@ function renderTestPages(
     `;
   };
 
-  const drafts = pages.map((slice, pIdx) => {
-    const startNum = pIdx * perPage;
-    let bodyHtml = "";
-
+  const buildBody = (
+    slice: PrintableVocabItem[],
+    startNum: number,
+    showAnswers: boolean
+  ): string => {
     if (cols === 2) {
       const half = Math.ceil(slice.length / 2);
       const leftSlice = slice.slice(0, half);
       const rightSlice = slice.slice(half);
-      const leftHtml = renderTable(leftSlice, startNum + 1, true);
+      const leftHtml = renderTable(leftSlice, startNum + 1, true, showAnswers);
       const rightHtml =
-        rightSlice.length > 0 ? renderTable(rightSlice, startNum + half + 1, true) : "";
-      bodyHtml = `<div class="test-table-two-col">${leftHtml}${rightHtml}</div>`;
-    } else {
-      bodyHtml = `<div class="test-table-one-col">${renderTable(slice, startNum + 1, false)}</div>`;
+        rightSlice.length > 0
+          ? renderTable(rightSlice, startNum + half + 1, true, showAnswers)
+          : "";
+      return `<div class="test-table-two-col">${leftHtml}${rightHtml}</div>`;
     }
+    return `<div class="test-table-one-col">${renderTable(
+      slice,
+      startNum + 1,
+      false,
+      showAnswers
+    )}</div>`;
+  };
+
+  const drafts = pages.map((slice, pIdx) => {
+    const startNum = pIdx * perPage;
+    const bodyHtml = buildBody(slice, startNum, false);
+
+    answerDrafts.push({
+      badgeText: "선생님 채점 정답지",
+      subtitleKr: `${typeLabel} (${orderTag}) 채점 정답지`,
+      bodyHtml: buildBody(slice, startNum, true)
+    });
 
     return {
       badgeText: `${typeLabel} · ${orderTag}`,
@@ -896,11 +917,11 @@ function renderTestPages(
     };
   });
 
-  if (answerRows.length > 0) {
+  if (answerDrafts.length > 0) {
     answers.push({
       sectionTitle: `${typeLabel} (${orderTag}) 채점 정답지`,
-      kind: "pairs",
-      rows: answerRows
+      kind: "test_table",
+      testPages: answerDrafts
     });
   }
   return drafts;
@@ -942,6 +963,8 @@ function renderAnswerKeyPages(answers: BuiltAnswerEntry[]): PageDraft[] {
           </div>
         `
       });
+    } else if (entry.kind === "test_table" && entry.testPages && entry.testPages.length > 0) {
+      drafts.push(...entry.testPages);
     } else if (entry.rows && entry.rows.length > 0) {
       const chunks = chunkArray(entry.rows, 36);
       chunks.forEach((slice) => {
@@ -1591,6 +1614,10 @@ function wrapFullPrintDocument(
   .tt-kr { font-size: 13.5px; font-weight: 700; color: #0f172a; line-height: 1.2; word-break: keep-all; }
   .test-table-compact .tt-en { font-size: 13.5px; }
   .test-table-compact .tt-kr { font-size: 11.5px; }
+  .tt-ans-en { font-family: "Andika", sans-serif; font-size: 14.5px; font-weight: 700; color: #0369a1; line-height: 1.15; word-break: break-word; }
+  .tt-ans-kr { font-size: 13px; font-weight: 700; color: #0369a1; line-height: 1.15; word-break: keep-all; }
+  .test-table-compact .tt-ans-en { font-size: 13px; }
+  .test-table-compact .tt-ans-kr { font-size: 11px; line-height: 1.12; }
 
   /* Grammar Forms Test Table */
   .forms-table { width: 100%; border-collapse: collapse; table-layout: fixed; }

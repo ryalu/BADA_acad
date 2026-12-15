@@ -1089,23 +1089,32 @@ function normalizeTextForTtsServer(rawText) {
       }
       const persona = String(body.persona || "default").trim();
       const isPopoKo = persona === "popo_ko";
-      const text = isPopoKo ? rawInputText : normalizeTextForTtsServer(rawInputText);
-      const isSingleWord = !isPopoKo && !/\s/.test(text);
+      const isPhonemeShortA = persona === "phoneme_short_a";
+      const text = isPopoKo
+        ? rawInputText
+        : isPhonemeShortA
+          ? "aeh"
+          : normalizeTextForTtsServer(rawInputText);
+      const isSingleWord = !isPopoKo && !isPhonemeShortA && !/\s/.test(text);
       const rawSpeed = Number(body.speed) || (isPopoKo ? 1.02 : 0.90);
       const speed = isPopoKo
         ? Math.min(1.15, Math.max(0.85, rawSpeed))
-        : isSingleWord
-          ? 0.85
-          : rawSpeed < 0.85
-            ? 0.80
-            : 0.90;
+        : isPhonemeShortA
+          ? Math.min(1.0, Math.max(0.75, rawSpeed || 0.82))
+          : isSingleWord
+            ? 0.85
+            : rawSpeed < 0.85
+              ? 0.80
+              : 0.90;
       const voice = isPopoKo
         ? String(body.voice || "coral")
         : String(body.voice || process.env.OPENAI_TTS_VOICE || "shimmer");
       const crypto = require("node:crypto");
       const rawKey = isPopoKo
         ? `v4_popo_ko|${voice}|${speed.toFixed(2)}|${text}`
-        : `v4|${voice}|${speed.toFixed(2)}|${text}`;
+        : isPhonemeShortA
+          ? `v5_phoneme_short_a|${voice}|${speed.toFixed(2)}`
+          : `v4|${voice}|${speed.toFixed(2)}|${text}`;
       const cacheKey = crypto.createHash("sha256").update(rawKey).digest("hex");
       if (!global.__badaTtsCache) global.__badaTtsCache = new Map();
       const cache = global.__badaTtsCache;
@@ -1136,9 +1145,11 @@ function normalizeTextForTtsServer(rawText) {
 
       const instructions = isPopoKo
         ? "You are Popo, an adorable, cheerful baby sea whale mascot talking in Korean to a 7-year-old child. Speak naturally with a bright, cute, warm cartoon-character voice, gentle playful intonation, and friendly energy—never stiff, formal, or robotic."
-        : isSingleWord
-          ? "Speak with a bright, sweet, youthful voice like a friendly young older-sister or teen storyteller. Pronounce this single English word clearly, crisply, and at a cheerful, confident volume so elementary phonics beginners can hear every sound distinctly. Always pronounce the word naturally as a spoken English word—never spell it out letter by letter unless the input is a single alphabet letter."
-          : "Read aloud with a bright, sweet, youthful voice like a friendly young storyteller reading a picture book to kids. Use lively natural melody, gentle pauses at commas, warm enthusiasm, and crisp articulation.";
+        : isPhonemeShortA
+          ? "You are a friendly American English phonics teacher. Pronounce ONLY the single isolated short-a vowel phoneme /æ/, exactly like the vowel sound in the words 'apple', 'ant', 'cat', and 'tap' (matching Korean '애' with the mouth opened wide). Do NOT say 'ah' (/ɑː/ as in 'father' or 'hot'), do NOT say the letter name 'ay' (/eɪ/), do NOT say 'uh' (/ə/), and do NOT say 'eh' or spell out any letters. Output ONLY that single crisp short /æ/ sound once."
+          : isSingleWord
+            ? "Speak with a bright, sweet, youthful voice like a friendly young older-sister or teen storyteller. Pronounce this single English word clearly, crisply, and at a cheerful, confident volume so elementary phonics beginners can hear every sound distinctly. Always pronounce the word naturally as a spoken English word—never spell it out letter by letter unless the input is a single alphabet letter."
+            : "Read aloud with a bright, sweet, youthful voice like a friendly young storyteller reading a picture book to kids. Use lively natural melody, gentle pauses at commas, warm enthusiasm, and crisp articulation.";
 
       let ttsRes = await fetch("https://api.openai.com/v1/audio/speech", {
         method: "POST",

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -26,7 +26,9 @@ import {
   playSoftTone,
   speakEnglish,
   speakPhonemeSound,
-  speakPhonicsBlend
+  speakPhonicsTilesBlend,
+  stopAllSpeech,
+  type PhonicsTileBlendStep
 } from "../../utils/speech";
 
 interface PhonicsStepTestPlayerProps {
@@ -214,6 +216,20 @@ export const PhonicsStepTestPlayer: React.FC<PhonicsStepTestPlayerProps> = ({
   const [selectedChoice, setSelectedChoice] = useState<string | null>(null);
   const [blendPickedIndices, setBlendPickedIndices] = useState<number[]>([]);
   const [blendLocked, setBlendLocked] = useState<"idle" | "correct" | "wrong">("idle");
+  const [blendAudioStep, setBlendAudioStep] = useState<PhonicsTileBlendStep | null>(null);
+  const blendTimersRef = useRef<number[]>([]);
+
+  const clearBlendTimers = useCallback(() => {
+    blendTimersRef.current.forEach((id) => window.clearTimeout(id));
+    blendTimersRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearBlendTimers();
+      stopAllSpeech();
+    };
+  }, [clearBlendTimers]);
 
   const [correctCount, setCorrectCount] = useState(0);
   const missedPhonemesRef = useRef<Set<string>>(new Set());
@@ -232,7 +248,9 @@ export const PhonicsStepTestPlayer: React.FC<PhonicsStepTestPlayerProps> = ({
     if (q.kind === "phoneme_listen") {
       speakPhonemeSound(q.target.symbol);
     } else if (q.kind === "blend_build") {
-      speakEnglish(q.wordSpec.word, 0.78, 1.06);
+      speakPhonicsTilesBlend(q.wordSpec.tiles, q.wordSpec.word, (st) => {
+        setBlendAudioStep(st.kind === "done" ? null : st);
+      });
     } else if (q.kind === "word_listen") {
       speakEnglish(q.target.word, 0.78, 1.06);
     } else {
@@ -245,11 +263,16 @@ export const PhonicsStepTestPlayer: React.FC<PhonicsStepTestPlayerProps> = ({
       const timer = window.setTimeout(() => {
         playCurrentPromptAudio(currentQ);
       }, 240);
-      return () => window.clearTimeout(timer);
+      return () => {
+        window.clearTimeout(timer);
+        setBlendAudioStep(null);
+      };
     }
   }, [qIdx, result, currentQ?.id]);
 
   const advanceOrSubmit = async (nextCorrectTotal: number) => {
+    clearBlendTimers();
+    setBlendAudioStep(null);
     if (qIdx + 1 < questions.length) {
       setQIdx((prev) => prev + 1);
       setSelectedChoice(null);
@@ -349,6 +372,7 @@ export const PhonicsStepTestPlayer: React.FC<PhonicsStepTestPlayerProps> = ({
     if (!currentQ || currentQ.kind !== "blend_build" || blendLocked !== "idle") return;
     if (blendPickedIndices.includes(bankIdx)) return;
 
+    setBlendAudioStep(null);
     const tile = currentQ.bankTiles[bankIdx];
     speakPhonemeSound(tile);
 
@@ -370,23 +394,33 @@ export const PhonicsStepTestPlayer: React.FC<PhonicsStepTestPlayerProps> = ({
       if (ok) {
         setCorrectCount(nextCorrect);
         playSoftTone(880, 0.18);
-        window.setTimeout(() => {
-          speakPhonicsBlend(
-            currentQ.wordSpec.onset,
-            currentQ.wordSpec.rime,
-            currentQ.wordSpec.word
-          );
-        }, 200);
       } else {
         playSoftTone(320, 0.22);
-        window.setTimeout(() => {
-          speakEnglish(currentQ.wordSpec.word, 0.78, 1.06);
-        }, 220);
       }
 
-      window.setTimeout(() => {
+      let advanced = false;
+      const advanceNow = () => {
+        if (advanced) return;
+        advanced = true;
+        clearBlendTimers();
+        setBlendAudioStep(null);
         void advanceOrSubmit(nextCorrect);
-      }, 1350);
+      };
+
+      clearBlendTimers();
+      const targetSpec = currentQ.wordSpec;
+      const startId = window.setTimeout(() => {
+        speakPhonicsTilesBlend(
+          targetSpec.tiles,
+          targetSpec.word,
+          (st) => setBlendAudioStep(st.kind === "done" ? null : st),
+          () => {
+            blendTimersRef.current.push(window.setTimeout(advanceNow, 450));
+          }
+        );
+      }, 450);
+      const fallbackId = window.setTimeout(advanceNow, 5500);
+      blendTimersRef.current.push(startId, fallbackId);
     }
   };
 
@@ -675,7 +709,7 @@ export const PhonicsStepTestPlayer: React.FC<PhonicsStepTestPlayerProps> = ({
             <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
               <button
                 type="button"
-                onClick={() => speakEnglish(currentQ.wordSpec.word, 0.78, 1.06)}
+                onClick={() => playCurrentPromptAudio(currentQ)}
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl btn-water-glass text-sm font-extrabold"
               >
                 <Volume2 className="w-5 h-5" />
@@ -692,6 +726,9 @@ export const PhonicsStepTestPlayer: React.FC<PhonicsStepTestPlayerProps> = ({
             {currentQ.wordSpec.tiles.map((_expected, slotIdx) => {
               const bankIdx = blendPickedIndices[slotIdx];
               const letter = bankIdx !== undefined ? currentQ.bankTiles[bankIdx] : "";
+              const isAudioActive =
+                blendAudioStep?.kind === "word" ||
+                (blendAudioStep?.kind === "tile" && blendAudioStep.index === slotIdx);
               let slotCls =
                 "bg-white/75 border-2 border-dashed border-sky-300 text-slate-400";
               if (letter) {
@@ -712,7 +749,9 @@ export const PhonicsStepTestPlayer: React.FC<PhonicsStepTestPlayerProps> = ({
                     if (blendLocked !== "idle" || bankIdx === undefined) return;
                     setBlendPickedIndices((prev) => prev.filter((_, i) => i !== slotIdx));
                   }}
-                  className={`w-20 h-24 rounded-2xl storybook-font text-4xl font-black flex items-center justify-center transition ${slotCls}`}
+                  className={`w-20 h-24 rounded-2xl storybook-font text-4xl font-black flex items-center justify-center transition ${slotCls} ${
+                    isAudioActive ? "ring-4 ring-amber-300 scale-105" : ""
+                  }`}
                 >
                   {letter || "?"}
                 </button>

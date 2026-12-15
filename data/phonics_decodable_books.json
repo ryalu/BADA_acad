@@ -27,7 +27,7 @@
       "goalKr": "s, a, t, p, i, n 음가 인지 및 조합, 사이트워드 a, the 완전 체화",
       "phonemes": [
         { "symbol": "s", "soundLabelKr": "스~ (뱀 소리)", "ipa": "/s/", "mouthTipKr": "윗니와 아랫니를 가볍게 다물고 바람을 '스~' 내보내요.", "ttsSound": "sss", "exampleWord": "sat", "exampleMeaningKr": "앉았다" },
-        { "symbol": "a", "soundLabelKr": "애! (짧은 애)", "ipa": "/æ/", "mouthTipKr": "입을 옆과 아래로 크게 벌려 짧고 밝게 '애!' 소리 내요.", "ttsSound": "ah", "exampleWord": "ant", "exampleMeaningKr": "개미" },
+        { "symbol": "a", "soundLabelKr": "애! (짧은 애)", "ipa": "/æ/", "mouthTipKr": "입을 옆과 아래로 크게 벌려 짧고 밝게 '애!' 소리 내요.", "ttsSound": "aeh", "exampleWord": "ant", "exampleMeaningKr": "개미" },
         { "symbol": "t", "soundLabelKr": "트! (톡톡 소리)", "ipa": "/t/", "mouthTipKr": "혀끝을 윗니 뒤 잇몸에 댔다가 톡 떼며 '트!' 해요.", "ttsSound": "tuh", "exampleWord": "tap", "exampleMeaningKr": "톡톡 두드리다" },
         { "symbol": "p", "soundLabelKr": "프! (입술 뻥)", "ipa": "/p/", "mouthTipKr": "두 입술을 꼭 다물었다가 바람과 함께 '프!' 터뜨려요.", "ttsSound": "puh", "exampleWord": "pan", "exampleMeaningKr": "냄비" },
         { "symbol": "i", "soundLabelKr": "이! (짧은 이)", "ipa": "/ɪ/", "mouthTipKr": "입에 힘을 빼고 가볍고 짧게 '이!' 소리 내요.", "ttsSound": "ih", "exampleWord": "in", "exampleMeaningKr": "~ 안에" },
