@@ -35,8 +35,11 @@ import {
   type VocabActivityId,
   type VocabOrderMode,
   type VocabTestColumns,
+  type VocabTestDuplexMode,
   type VocabTestType
 } from "./vocabWorksheetPrinter";
+
+const STORAGE_DUPLEX_MODE_KEY = "bada_vocab_test_duplex_mode";
 
 interface TeacherVocabWorksheetStudioProps {
   users: StudentUser[];
@@ -257,6 +260,30 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
   const [orderMode, setOrderMode] = useState<VocabOrderMode>("shuffled");
   const [shuffleSeed, setShuffleSeed] = useState<number>(1);
   const [testColumns, setTestColumns] = useState<VocabTestColumns>(2);
+  const [testDuplexMode, setTestDuplexMode] = useState<VocabTestDuplexMode>(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_DUPLEX_MODE_KEY);
+      if (
+        saved === "none" ||
+        saved === "same" ||
+        saved === "reshuffle" ||
+        saved === "swap_type"
+      ) {
+        return saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return "none";
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_DUPLEX_MODE_KEY, testDuplexMode);
+    } catch {
+      // ignore storage errors
+    }
+  }, [testDuplexMode]);
 
   // Multi-unit test selection state (for documentMode === "test")
   const [selectedTestUnitKeys, setSelectedTestUnitKeys] = useState<string[]>(["A"]);
@@ -643,6 +670,7 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
         blankMode: specialBlankMode,
         wordTestType: testType,
         testColumns,
+        duplexMode: testDuplexMode,
         includeAnswerKey,
         studentName: currentUser?.name || "학생",
         nameMode
@@ -683,6 +711,7 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
       orderMode,
       shuffleSeed,
       testColumns,
+      duplexMode: testDuplexMode,
       includeAnswerKey,
       studentName: currentUser?.name || "학생",
       nameMode
@@ -690,6 +719,7 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
   };
 
   const picturesSupported = tier !== "mid_high" && tier !== "mid_advanced" && stage !== 3;
+  const maxWordsPerTestPage = testColumns === 2 ? 40 : 20;
   const printDisabled =
     documentMode === "special"
       ? loadingSpecialDeck ||
@@ -880,7 +910,13 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div
+              className={
+                mergedSpecialDeck?.kind === "forms"
+                  ? "grid grid-cols-1 sm:grid-cols-3 gap-3"
+                  : "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
+              }
+            >
               {mergedSpecialDeck?.kind === "forms" ? (
                 <label className="space-y-1 text-xs sm:col-span-2">
                   <span className="font-bold text-slate-600 block">빈칸 출제 방식</span>
@@ -944,6 +980,27 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
                       <option value={2}>2단 테이블 (40문항/쪽)</option>
                       <option value={1}>1단 테이블 (20문항/쪽)</option>
                     </select>
+                  </label>
+
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold text-slate-600 block">양면 인쇄 (뒷면)</span>
+                    <select
+                      value={testDuplexMode}
+                      onChange={(e) => setTestDuplexMode(e.target.value as VocabTestDuplexMode)}
+                      className="w-full px-3 py-2 rounded-xl border border-[#e5dcc9] bg-white font-bold text-slate-800"
+                    >
+                      <option value="none">단면 (기본)</option>
+                      <option value="same">똑같이 한 번 더</option>
+                      <option value="reshuffle">다른 셔플 (2차 재시)</option>
+                      <option value="swap_type">유형 바꿔서 (뜻 ↔ 스펠링)</option>
+                    </select>
+                    {testDuplexMode !== "none" && (
+                      <span className="block text-[11px] font-semibold text-slate-500">
+                        {previewSpecialItems.length <= maxWordsPerTestPage
+                          ? "1쪽 분량 · 앞/뒤 1장 양면 자동 구성"
+                          : `${maxWordsPerTestPage}문항 초과(2쪽 이상) · 뒷면 자동 추가 생략`}
+                      </span>
+                    )}
                   </label>
                 </>
               )}
@@ -1571,7 +1628,7 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
             {/* Mode B: Clean Vocabulary Tests (Table Format) */}
             {documentMode === "test" && (
               <div className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <label className="space-y-1 text-xs">
                     <span className="font-bold text-slate-600 block">시험 유형</span>
                     <select
@@ -1633,6 +1690,27 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
                       <option value={2}>2단 테이블 (40단어/쪽)</option>
                       <option value={1}>1단 테이블 (20단어/쪽)</option>
                     </select>
+                  </label>
+
+                  <label className="space-y-1 text-xs">
+                    <span className="font-bold text-slate-600 block">양면 인쇄 (뒷면)</span>
+                    <select
+                      value={testDuplexMode}
+                      onChange={(e) => setTestDuplexMode(e.target.value as VocabTestDuplexMode)}
+                      className="w-full px-3 py-2 rounded-xl border border-[#e5dcc9] bg-white font-bold text-slate-800"
+                    >
+                      <option value="none">단면 (기본)</option>
+                      <option value="same">똑같이 한 번 더</option>
+                      <option value="reshuffle">다른 셔플 (2차 재시)</option>
+                      <option value="swap_type">유형 바꿔서 (뜻 ↔ 스펠링)</option>
+                    </select>
+                    {testDuplexMode !== "none" && (
+                      <span className="block text-[11px] font-semibold text-slate-500">
+                        {previewTestItems.length <= maxWordsPerTestPage
+                          ? "1쪽 분량 · 앞/뒤 1장 양면 자동 구성"
+                          : `${maxWordsPerTestPage}단어 초과(2쪽 이상) · 뒷면 자동 추가 생략`}
+                      </span>
+                    )}
                   </label>
                 </div>
 

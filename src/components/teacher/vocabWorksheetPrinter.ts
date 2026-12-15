@@ -36,6 +36,7 @@ export type VocabTestType = "meaning" | "spelling" | "mixed";
 export type VocabOrderMode = "sequential" | "shuffled";
 export type VocabTestLineStyle = "ruled4" | "single";
 export type VocabTestColumns = 1 | 2;
+export type VocabTestDuplexMode = "none" | "same" | "reshuffle" | "swap_type";
 export type SpecialFormBlankMode = "keep_first" | "random_blanks" | "all_blanks";
 
 export interface PrintSpecialFormsOptions {
@@ -46,6 +47,7 @@ export interface PrintSpecialFormsOptions {
   blankMode: SpecialFormBlankMode;
   wordTestType?: VocabTestType;
   testColumns?: VocabTestColumns;
+  duplexMode?: VocabTestDuplexMode;
   includeAnswerKey: boolean;
   studentName?: string;
   nameMode?: WorksheetNameMode;
@@ -69,6 +71,7 @@ export interface PrintVocabWorksheetOptions {
   shuffleSeed?: number;
   lineStyle?: VocabTestLineStyle;
   testColumns?: VocabTestColumns;
+  duplexMode?: VocabTestDuplexMode;
   includeAnswerKey?: boolean;
   studentName?: string;
   nameMode?: WorksheetNameMode;
@@ -163,6 +166,7 @@ interface PageDraft {
   bodyHtml: string;
   isTest?: boolean;
   testTotal?: number;
+  isBlankBack?: boolean;
 }
 
 interface BuiltAnswerEntry {
@@ -180,6 +184,9 @@ function wrapSheetPage(
   opts: SheetHeaderMetaOptions,
   origin: string
 ): string {
+  if (draft.isBlankBack) {
+    return `<section class="sheet-page sheet-page-blank"><div class="no-print blank-back-note">양면 인쇄 시 정답지가 시험지 뒷면에 찍히지 않도록 삽입된 빈 페이지입니다.</div></section>`;
+  }
   const popoUrl = resolveAssetUrl("/assets/popo-3d.jpg", origin);
   const headerTitle = [opts.unitTitleKr, opts.setLabelKr].filter(Boolean).join(" · ");
 
@@ -780,7 +787,12 @@ function renderFoldCheckPages(items: PrintableVocabItem[]): PageDraft[] {
 function renderTestPages(
   opts: PrintVocabWorksheetOptions,
   origin: string,
-  answers: BuiltAnswerEntry[]
+  answers: BuiltAnswerEntry[],
+  extra?: {
+    roundTag?: string;
+    answerSubtitleSuffix?: string;
+    invertMixed?: boolean;
+  }
 ): PageDraft[] {
   const testType = opts.testType || "meaning";
   const orderMode = opts.orderMode || "sequential";
@@ -799,6 +811,10 @@ function renderTestPages(
         : "뜻 · 스펠링 혼합 테스트";
   const orderTag =
     orderMode === "shuffled" ? `셔플 #${seed}` : "순서대로";
+  const roundPrefix = extra?.roundTag ? `${extra.roundTag} · ` : "";
+  const ansSubtitle = `${roundPrefix}${typeLabel} (${orderTag}) 채점 정답지${
+    extra?.answerSubtitleSuffix ? ` · ${extra.answerSubtitleSuffix}` : ""
+  }`;
   const perPage = cols === 2 ? 40 : 20;
   const pages = chunkArray(orderedItems, perPage);
   const answerDrafts: PageDraft[] = [];
@@ -826,7 +842,8 @@ function renderTestPages(
       .map((item, i) => {
         const num = firstNum + i;
         const askSpelling =
-          testType === "spelling" || (testType === "mixed" && num % 2 === 0);
+          testType === "spelling" ||
+          (testType === "mixed" && (extra?.invertMixed ? num % 2 === 1 : num % 2 === 0));
         const promptText = askSpelling ? item.meaningKr : item.displayWord;
         const answerText = askSpelling ? item.word : item.meaningKr;
         const thumb =
@@ -899,12 +916,12 @@ function renderTestPages(
 
     answerDrafts.push({
       badgeText: "선생님 채점 정답지",
-      subtitleKr: `${typeLabel} (${orderTag}) 채점 정답지`,
+      subtitleKr: ansSubtitle,
       bodyHtml: buildBody(slice, startNum, true)
     });
 
     return {
-      badgeText: `${typeLabel} · ${orderTag}`,
+      badgeText: `${roundPrefix}${typeLabel} · ${orderTag}`,
       subtitleKr:
         testType === "meaning"
           ? "영어 단어를 보고 알맞은 한글 뜻을 빈칸에 또박또박 적으세요."
@@ -919,7 +936,7 @@ function renderTestPages(
 
   if (answerDrafts.length > 0) {
     answers.push({
-      sectionTitle: `${typeLabel} (${orderTag}) 채점 정답지`,
+      sectionTitle: ansSubtitle,
       kind: "test_table",
       testPages: answerDrafts
     });
@@ -1004,8 +1021,74 @@ export function buildVocabWorksheetHtml(options: PrintVocabWorksheetOptions): st
   const answers: BuiltAnswerEntry[] = [];
   const drafts: PageDraft[] = [];
 
+  const duplexMode: VocabTestDuplexMode = options.duplexMode || "none";
+  const cols = options.testColumns || 2;
+  const perPage = cols === 2 ? 40 : 20;
+  const isSinglePageTest = items.length > 0 && items.length <= perPage;
+  const hasDuplexBack = options.documentMode === "test" && duplexMode !== "none" && isSinglePageTest;
+
   if (options.documentMode === "test") {
-    drafts.push(...renderTestPages(options, origin, answers));
+    if (duplexMode === "none" || !isSinglePageTest) {
+      drafts.push(...renderTestPages(options, origin, answers));
+    } else if (duplexMode === "same") {
+      drafts.push(
+        ...renderTestPages(options, origin, answers, {
+          roundTag: "1차 (앞면)",
+          answerSubtitleSuffix: "1·2차 공통"
+        })
+      );
+      const ignoredBackAnswers: BuiltAnswerEntry[] = [];
+      drafts.push(
+        ...renderTestPages(options, origin, ignoredBackAnswers, {
+          roundTag: "2차 (뒷면)"
+        })
+      );
+    } else if (duplexMode === "reshuffle") {
+      drafts.push(
+        ...renderTestPages(options, origin, answers, {
+          roundTag: "1차 (앞면)"
+        })
+      );
+      drafts.push(
+        ...renderTestPages(
+          {
+            ...options,
+            orderMode: "shuffled",
+            shuffleSeed: (options.shuffleSeed || 1) + 1
+          },
+          origin,
+          answers,
+          { roundTag: "2차 (뒷면)" }
+        )
+      );
+    } else {
+      const frontType = options.testType || "meaning";
+      const backType: VocabTestType =
+        frontType === "meaning"
+          ? "spelling"
+          : frontType === "spelling"
+            ? "meaning"
+            : "mixed";
+      drafts.push(
+        ...renderTestPages(options, origin, answers, {
+          roundTag: "1차 (앞면)"
+        })
+      );
+      drafts.push(
+        ...renderTestPages(
+          {
+            ...options,
+            testType: backType
+          },
+          origin,
+          answers,
+          {
+            roundTag: "2차 (뒷면)",
+            invertMixed: frontType === "mixed"
+          }
+        )
+      );
+    }
   } else {
     const selected = options.activities && options.activities.length > 0
       ? options.activities
@@ -1032,6 +1115,20 @@ export function buildVocabWorksheetHtml(options: PrintVocabWorksheetOptions): st
     }
   }
 
+  if (
+    options.documentMode === "test" &&
+    duplexMode !== "none" &&
+    options.includeAnswerKey &&
+    drafts.length % 2 === 1
+  ) {
+    drafts.push({
+      badgeText: "",
+      subtitleKr: "",
+      bodyHtml: "",
+      isBlankBack: true
+    });
+  }
+
   if (options.includeAnswerKey) {
     drafts.push(...renderAnswerKeyPages(answers));
   }
@@ -1051,7 +1148,7 @@ export function buildVocabWorksheetHtml(options: PrintVocabWorksheetOptions): st
   const titlePrefix = [options.unitTitleKr, options.setLabelKr].filter(Boolean).join(" · ");
   const docTitle = `${titlePrefix} - BADA 영단어 ${options.documentMode === "test" ? "테스트지" : "활동지"}`;
 
-  return wrapFullPrintDocument(docTitle, pagesHtml, totalPages);
+  return wrapFullPrintDocument(docTitle, pagesHtml, totalPages, hasDuplexBack);
 }
 
 function isSpecialFormItem(
@@ -1082,6 +1179,7 @@ export function buildSpecialFormsTestHtml(options: PrintSpecialFormsOptions): st
       orderMode,
       shuffleSeed,
       testColumns: options.testColumns || 2,
+      duplexMode: options.duplexMode,
       includeAnswerKey,
       studentName: options.studentName,
       nameMode: options.nameMode,
@@ -1264,7 +1362,8 @@ export function printSpecialFormsTestHtml(options: PrintSpecialFormsOptions): vo
 function wrapFullPrintDocument(
   docTitle: string,
   pagesHtml: string,
-  totalPages: number
+  totalPages: number,
+  duplexHint = false
 ): string {
   return `<!doctype html>
 <html lang="ko">
@@ -1678,6 +1777,9 @@ function wrapFullPrintDocument(
   .ans-arrow { color: #94a3b8; font-weight: 700; }
   .ans-val { font-family: "Andika", "Gowun Dodum", sans-serif; font-weight: 700; color: #0f172a; }
 
+  .sheet-page-blank { justify-content: center; align-items: center; }
+  .blank-back-note { font-size: 13px; font-weight: 700; color: #94a3b8; }
+
   @media print {
     body { background: #ffffff; }
     .no-print { display: none !important; }
@@ -1688,7 +1790,9 @@ function wrapFullPrintDocument(
 </head>
 <body>
   <div class="no-print print-toolbar">
-    <span>BADA 영단어 학습지 미리보기 (총 ${totalPages}페이지 · A4 세로 인쇄 또는 PDF 저장)</span>
+    <span>BADA 영단어 학습지 미리보기 (총 ${totalPages}페이지 · A4 세로 인쇄 또는 PDF 저장${
+      duplexHint ? " · 양면 인쇄(긴 쪽 넘김) 권장" : ""
+    })</span>
     <button type="button" class="print-btn" onclick="window.print()">인쇄 / PDF 저장</button>
   </div>
   ${pagesHtml}
