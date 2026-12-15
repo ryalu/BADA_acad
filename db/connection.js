@@ -343,6 +343,19 @@ function initSqliteDatabase() {
       total_stars INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS student_alphabet_progress (
+      user_id TEXT PRIMARY KEY,
+      current_island INTEGER NOT NULL DEFAULT 1,
+      mastered_letters_json TEXT NOT NULL DEFAULT '{}',
+      island_stars_json TEXT NOT NULL DEFAULT '{}',
+      final_challenge_passed INTEGER NOT NULL DEFAULT 0,
+      final_best_score INTEGER NOT NULL DEFAULT 0,
+      total_stars INTEGER NOT NULL DEFAULT 0,
+      last_studied_date TEXT,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
   `);
 
   const upsertPhonicsStmt = sqliteDb.prepare(`
@@ -390,7 +403,8 @@ function initSqliteDatabase() {
     "ALTER TABLE student_grammar_progress ADD COLUMN stage_boss_json TEXT NOT NULL DEFAULT '{}'",
     "ALTER TABLE books ADD COLUMN learning_goal TEXT NOT NULL DEFAULT 'story_comprehension'",
     "ALTER TABLE books ADD COLUMN pages_json TEXT NOT NULL DEFAULT '[]'",
-    "ALTER TABLE books ADD COLUMN art_direction_json TEXT NOT NULL DEFAULT '{}'"
+    "ALTER TABLE books ADD COLUMN art_direction_json TEXT NOT NULL DEFAULT '{}'",
+    "ALTER TABLE users ADD COLUMN alphabet_enabled INTEGER"
   ];
   for (const sql of alterStmts) {
     try {

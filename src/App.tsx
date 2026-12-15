@@ -12,6 +12,7 @@ import { CurriculumPlayground } from "./components/CurriculumPlayground";
 import { VocabStudio } from "./components/vocab/VocabStudio";
 import { VocabGradingPage } from "./components/vocab/VocabGradingPage";
 import { SeasonalSongStudio } from "./components/song/SeasonalSongStudio";
+import { AlphabetStudio } from "./components/alphabet/AlphabetStudio";
 import { TreasureBookshelf } from "./components/TreasureBookshelf";
 import { TeacherDashboard, type TeacherTab } from "./components/TeacherDashboard";
 import { OceanBackdrop } from "./components/OceanBackdrop";
@@ -358,11 +359,13 @@ export default function App() {
       ? "vocab"
       : route.includes("/song")
         ? "song"
-        : route.includes("/curriculum")
-          ? "curriculum"
-          : route.includes("/treasure")
-            ? "treasure"
-            : "home";
+        : route.includes("/alphabet")
+          ? "alphabet"
+          : route.includes("/curriculum")
+            ? "curriculum"
+            : route.includes("/treasure")
+              ? "treasure"
+              : "home";
 
   return (
     <div className="min-h-screen bg-transparent flex flex-col">
@@ -463,6 +466,14 @@ export default function App() {
               if (songId) setSelectedSongId(songId);
               navigate("/student/song");
             }}
+            onOpenAlphabet={() => navigate("/student/alphabet")}
+          />
+        )}
+
+        {studentPage === "alphabet" && (
+          <AlphabetStudio
+            user={currentUser}
+            onBackHome={() => navigate("/student")}
           />
         )}
 

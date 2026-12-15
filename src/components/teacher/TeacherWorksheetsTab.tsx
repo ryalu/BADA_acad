@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { BookOpen, Layers, RefreshCw, Search } from "lucide-react";
+import { BookOpen, Layers, PenTool, RefreshCw, Search } from "lucide-react";
 import type { Book, StudentUser } from "../../types";
 import { ALL_BADA_LEVELS } from "../../utils/bookHelpers";
 import { getBookLevelRank } from "./worksheetThemes";
@@ -9,6 +9,7 @@ import {
   type WorksheetPrintMode
 } from "./worksheetPrinter";
 import { TeacherVocabWorksheetStudio } from "./TeacherVocabWorksheetStudio";
+import { TeacherAlphabetWorksheetStudio } from "./TeacherAlphabetWorksheetStudio";
 
 interface TeacherWorksheetsTabProps {
   users: StudentUser[];
@@ -46,7 +47,7 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
   onSelectStudent,
   onDataUpdated
 }) => {
-  const [activeSection, setActiveSection] = useState<"books" | "vocab">("books");
+  const [activeSection, setActiveSection] = useState<"books" | "vocab" | "alphabet">("books");
   const [bookLevelFilter, setBookLevelFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [nameMode, setNameMode] = useState<WorksheetNameMode>("none");
@@ -215,10 +216,29 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
           <Layers className="w-3.5 h-3.5" />
           영단어 활동지 · 테스트지
         </button>
+        <button
+          type="button"
+          onClick={() => setActiveSection("alphabet")}
+          className={`px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 transition ${
+            activeSection === "alphabet"
+              ? "btn-slate-glass"
+              : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
+          }`}
+        >
+          <PenTool className="w-3.5 h-3.5" />
+          알파벳 획순 학습지
+        </button>
       </div>
 
       {activeSection === "vocab" ? (
         <TeacherVocabWorksheetStudio
+          users={users}
+          currentUser={currentUser}
+          nameMode={nameMode}
+          onSelectStudent={onSelectStudent}
+        />
+      ) : activeSection === "alphabet" ? (
+        <TeacherAlphabetWorksheetStudio
           users={users}
           currentUser={currentUser}
           nameMode={nameMode}

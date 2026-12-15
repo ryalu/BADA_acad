@@ -13,12 +13,14 @@ import {
 import type {
   Book,
   SeasonalSong,
+  StudentAlphabetProgress,
   StudentGrammarState,
   StudentPhonicsState,
   StudentSongProgress,
   StudentUser,
   StudentVocabState
 } from "../types";
+import { ALPHABET_ISLANDS } from "../data/alphabetCurriculum";
 import { getStudentCurrentWeek } from "../utils/bookHelpers";
 import { GRAMMAR_STAGES } from "../data/grammarCurriculum";
 import { getPhonicsStep, isPhonicsDecodableBookId } from "../data/phonicsKindergarten";
@@ -97,6 +99,7 @@ interface StudentHomeProps {
   onOpenVocab: () => void;
   onOpenAgeTrack: (mode?: "phonics" | "grammar") => void;
   onOpenSeasonalSong?: (songId?: string) => void;
+  onOpenAlphabet?: () => void;
 }
 
 const PopoCompleteStamp: React.FC = () => (
@@ -127,7 +130,8 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
   onStartWeek,
   onOpenVocab,
   onOpenAgeTrack,
-  onOpenSeasonalSong
+  onOpenSeasonalSong,
+  onOpenAlphabet
 }) => {
   const activeWk = getStudentCurrentWeek(user);
   const activeWeekProg = Number(user[`progress_w${activeWk}` as keyof StudentUser] || 0);
@@ -152,6 +156,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
   const [songProgressMap, setSongProgressMap] = useState<Record<string, StudentSongProgress>>({});
   const [grammarState, setGrammarState] = useState<StudentGrammarState | null>(null);
   const [phonicsState, setPhonicsState] = useState<StudentPhonicsState | null>(null);
+  const [alphabetProgress, setAlphabetProgress] = useState<StudentAlphabetProgress | null>(null);
   const [showTreasureModal, setShowTreasureModal] = useState(false);
   const [animPearls, setAnimPearls] = useState(0);
 
@@ -223,14 +228,31 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
         // ignore
       }
     };
+    const loadAlphabet = async () => {
+      if (!user.alphabet_enabled) {
+        if (active) setAlphabetProgress(null);
+        return;
+      }
+      try {
+        const res = await fetch(`/api/alphabet/progress?userId=${encodeURIComponent(user.id)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active && data.ok && data.progress) {
+          setAlphabetProgress(data.progress as StudentAlphabetProgress);
+        }
+      } catch {
+        // ignore
+      }
+    };
     void loadVocab();
     void loadSongs();
     void loadGrammar();
     void loadPhonics();
+    void loadAlphabet();
     return () => {
       active = false;
     };
-  }, [user.id, book.id, user.current_book_id]);
+  }, [user.id, book.id, user.current_book_id, user.alphabet_enabled]);
 
   useEffect(() => {
     if (!showTreasureModal) return;
@@ -658,6 +680,49 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
           </>
         )}
       </div>
+
+      {/* Standalone Alphabet A-Z Banner (Teacher ON/OFF controlled per student) */}
+      {user.alphabet_enabled && onOpenAlphabet && (
+        <section className="card-clear-glass rounded-3xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <img
+              src="/assets/popo-3d.jpg"
+              alt="포포"
+              className="w-14 h-14 rounded-2xl object-cover border-2 border-amber-200 shadow-xs shrink-0"
+            />
+            <h3 className="text-lg md:text-xl font-black text-slate-900">알파벳 A–Z</h3>
+          </div>
+
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {ALPHABET_ISLANDS.map((isl) => {
+                const done = Number(alphabetProgress?.island_stars?.[String(isl.id)] || 0) > 0;
+                return (
+                  <span
+                    key={isl.id}
+                    className={`px-2.5 py-1 rounded-full text-xs font-extrabold border ${
+                      done
+                        ? "bg-sky-50 border-sky-200 text-sky-700"
+                        : "bg-[#fdfaf2] border-[#e5dcc9] text-slate-600"
+                    }`}
+                  >
+                    {isl.rangeLabel}
+                  </span>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenAlphabet}
+              className="btn-water-glass px-5 py-3 rounded-2xl text-sm font-extrabold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+            >
+              <span>시작하기</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Seasonal Bonus Special Banner (Optional, independent from 3 core daily missions) */}
       {(() => {

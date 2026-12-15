@@ -393,6 +393,35 @@ export function speakPhonemeSound(phoneme: string, onEnd: (() => void) | null = 
   speakEnglish(spoken, 0.82, 1.08, onEnd);
 }
 
+/**
+ * Speaks the English alphabet letter NAME ("A"-"Z"), intentionally bypassing
+ * formatTextForNaturalTts so "a" is never converted to indefinite-article "uh".
+ */
+export function speakAlphabetLetterName(
+  letter: string,
+  onEnd: (() => void) | null = null
+): void {
+  const upper = String(letter || "").trim().slice(0, 1).toUpperCase();
+  if (!/^[A-Z]$/.test(upper)) {
+    if (onEnd) onEnd();
+    return;
+  }
+  stopAllSpeech();
+  const token = playbackToken;
+  const spoken = `${upper}.`;
+
+  void playAudioFromServerTts(
+    { text: spoken, speed: 0.78 },
+    `alpha_name|${upper}`,
+    onEnd,
+    token
+  ).then((ok) => {
+    if (!ok && token === playbackToken) {
+      speakWithBrowserStoryteller(spoken, 0.85, 1.06, onEnd, token);
+    }
+  });
+}
+
 export function speakPhonicsBlend(
   onset: string,
   rime: string,

@@ -11,6 +11,32 @@ const {
 } = require("./connection");
 const { mapGradeLabelToGroupAndAge, mapLevelToDefaultClasscard } = require("./seeds");
 
+function resolveAlphabetEnabled(u) {
+  if (
+    u?.alphabet_enabled === true ||
+    u?.alphabet_enabled === 1 ||
+    u?.alphabet_enabled === "1" ||
+    u?.alphabet_enabled === "true"
+  ) {
+    return true;
+  }
+  if (
+    u?.alphabet_enabled === false ||
+    u?.alphabet_enabled === 0 ||
+    u?.alphabet_enabled === "0" ||
+    u?.alphabet_enabled === "false"
+  ) {
+    return false;
+  }
+  const age = Number(u?.age);
+  const grade = String(u?.grade_label || "");
+  const level = String(u?.level || "");
+  return (
+    (Number.isFinite(age) && age > 0 && age <= 7) ||
+    /유치|5세|6세|7세|미취학|Pre-Level/i.test(`${grade} ${level}`)
+  );
+}
+
 function formatUserRow(u) {
   const rawCompleted = parseJsonField(u.completed_books_json, []);
   const completedSet = new Set(Array.isArray(rawCompleted) ? rawCompleted : []);
@@ -23,6 +49,7 @@ function formatUserRow(u) {
     teacher_id: u.teacher_id || "tch_director",
     classcard_level: Number(u.classcard_level) || mapLevelToDefaultClasscard(u.level),
     classcard_mode: u.classcard_mode || "both",
+    alphabet_enabled: resolveAlphabetEnabled(u),
     completed_books: Array.from(completedSet),
     daily_study_dates: parseJsonField(u.daily_study_dates_json, {}),
     strengths: parseJsonField(u.strengths_json, []),
@@ -102,6 +129,10 @@ async function createStudent(payload) {
   const pin_code = String(payload.pin_code || "1234").replace(/[^0-9]/g, "").slice(0, 4) || "1234";
   const teacher_id = String(payload.teacher_id || "tch_director").trim();
   const classcard_level = Math.min(26, Math.max(1, Number(payload.classcard_level) || mapLevelToDefaultClasscard(level)));
+  const initialAlphabet =
+    payload.alphabet_enabled === undefined || payload.alphabet_enabled === null
+      ? null
+      : Boolean(payload.alphabet_enabled);
 
   const id = `stu_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const defaultStrengths = [{ tag: "신규 배정 (1주차 문장 쉐도잉 시작)", count: 1, type: "chunk" }];
@@ -114,14 +145,14 @@ async function createStudent(payload) {
     await pgPool.query(
       `INSERT INTO users (
          id, name, grade_label, grade_group, age, level, current_book_id,
-         pin_code, teacher_id, classcard_level,
+         pin_code, teacher_id, classcard_level, alphabet_enabled,
          progress_w1, progress_w2, progress_w3, progress_w4,
          audio_w1_url, audio_w4_url, w1_wpm, w4_wpm, w1_accuracy, w4_accuracy,
          strengths_json, weaknesses_json, daily_study_dates_json
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, 0,0,0,0, $11,$12, 36,90,65,95, $13::jsonb,$14::jsonb, '{}'::jsonb)`,
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, 0,0,0,0, $12,$13, 36,90,65,95, $14::jsonb,$15::jsonb, '{}'::jsonb)`,
       [
         id, name, grade_label, grade_group, age, level, current_book_id,
-        pin_code, teacher_id, classcard_level,
+        pin_code, teacher_id, classcard_level, initialAlphabet,
         audioW1, audioW4,
         JSON.stringify(defaultStrengths), JSON.stringify(defaultWeaknesses)
       ]
@@ -134,14 +165,14 @@ async function createStudent(payload) {
   sqliteDb.prepare(`
     INSERT INTO users (
       id, name, grade_label, grade_group, age, level, current_book_id,
-      pin_code, teacher_id, classcard_level,
+      pin_code, teacher_id, classcard_level, alphabet_enabled,
       progress_w1, progress_w2, progress_w3, progress_w4,
       audio_w1_url, audio_w4_url, w1_wpm, w4_wpm, w1_accuracy, w4_accuracy,
       strengths_json, weaknesses_json, daily_study_dates_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, 36, 90, 65, 95, ?, ?, '{}')
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, 36, 90, 65, 95, ?, ?, '{}')
   `).run(
     id, name, grade_label, grade_group, age, level, current_book_id,
-    pin_code, teacher_id, classcard_level,
+    pin_code, teacher_id, classcard_level, initialAlphabet === null ? null : initialAlphabet ? 1 : 0,
     audioW1, audioW4,
     JSON.stringify(defaultStrengths), JSON.stringify(defaultWeaknesses)
   );
@@ -180,6 +211,14 @@ async function updateStudentAssignment(payload) {
     const nextClasscardMode = ["both", "phonics_only", "book_only"].includes(payload.classcard_mode)
       ? payload.classcard_mode
       : (prev.classcard_mode || "both");
+    const prevAlpha =
+      prev.alphabet_enabled === undefined || prev.alphabet_enabled === null
+        ? null
+        : Boolean(prev.alphabet_enabled);
+    const nextAlphabetEnabled =
+      payload.alphabet_enabled === undefined || payload.alphabet_enabled === null
+        ? prevAlpha
+        : Boolean(payload.alphabet_enabled);
 
     const bookChanged = nextBookId !== prev.current_book_id;
     const shouldResetWeek1 = bookChanged || Boolean(payload.resetProgress);
@@ -209,13 +248,15 @@ async function updateStudentAssignment(payload) {
       `UPDATE users
        SET grade_label = $1, grade_group = $2, age = $3, level = $4, current_book_id = $5,
            pin_code = $6, teacher_id = $7, classcard_level = $8, classcard_mode = $9,
-           progress_w1 = $10, progress_w2 = $11, progress_w3 = $12, progress_w4 = $13,
-           completed_books_json = $14::jsonb,
-           daily_study_dates_json = $15::jsonb
-       WHERE id = $16`,
+           alphabet_enabled = $10,
+           progress_w1 = $11, progress_w2 = $12, progress_w3 = $13, progress_w4 = $14,
+           completed_books_json = $15::jsonb,
+           daily_study_dates_json = $16::jsonb
+       WHERE id = $17`,
       [
         nextGradeLabel, grade_group, age, nextLevel, nextBookId,
         nextPin, nextTeacherId, nextClasscard, nextClasscardMode,
+        nextAlphabetEnabled,
         w1, w2, w3, w4,
         JSON.stringify(Array.from(nextCompletedSet)),
         JSON.stringify(nextDailyDates),
@@ -251,6 +292,14 @@ async function updateStudentAssignment(payload) {
   const nextClasscardMode = ["both", "phonics_only", "book_only"].includes(payload.classcard_mode)
     ? payload.classcard_mode
     : (prev.classcard_mode || "both");
+  const prevAlphaSqlite =
+    prev.alphabet_enabled === undefined || prev.alphabet_enabled === null
+      ? null
+      : Number(prev.alphabet_enabled) ? 1 : 0;
+  const nextAlphabetSqlite =
+    payload.alphabet_enabled === undefined || payload.alphabet_enabled === null
+      ? prevAlphaSqlite
+      : payload.alphabet_enabled ? 1 : 0;
 
   const bookChanged = nextBookId !== prev.current_book_id;
   const shouldResetWeek1 = bookChanged || Boolean(payload.resetProgress);
@@ -280,6 +329,7 @@ async function updateStudentAssignment(payload) {
     UPDATE users
     SET grade_label = ?, grade_group = ?, age = ?, level = ?, current_book_id = ?,
         pin_code = ?, teacher_id = ?, classcard_level = ?, classcard_mode = ?,
+        alphabet_enabled = ?,
         progress_w1 = ?, progress_w2 = ?, progress_w3 = ?, progress_w4 = ?,
         completed_books_json = ?,
         daily_study_dates_json = ?
@@ -287,6 +337,7 @@ async function updateStudentAssignment(payload) {
   `).run(
     nextGradeLabel, grade_group, age, nextLevel, nextBookId,
     nextPin, nextTeacherId, nextClasscard, nextClasscardMode,
+    nextAlphabetSqlite,
     w1, w2, w3, w4,
     JSON.stringify(Array.from(nextCompletedSet)),
     JSON.stringify(nextDailyDates),

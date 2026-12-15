@@ -64,7 +64,9 @@ const {
   completePhonicsDailySession,
   recordSightWordReview,
   submitPhonicsStepTest,
-  updateStudentPhonicsSettings
+  updateStudentPhonicsSettings,
+  getStudentAlphabetProgress,
+  saveStudentAlphabetProgress
 } = require("./db");
 const {
   planBookPagesWithLLM,
@@ -952,6 +954,28 @@ const server = http.createServer(async (req, res) => {
           resetWeakItems: Boolean(body.resetWeakItems)
         });
         return sendJson(res, 200, { ok: true, ...result });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    // 4-F. Standalone Alphabet A-Z Session Progress APIs
+    if (pathname === "/api/alphabet/progress" && req.method === "GET") {
+      try {
+        const userId = String(urlObj.searchParams.get("userId") || "").trim();
+        if (!userId) return sendJson(res, 400, { ok: false, error: "학생 ID가 필요합니다." });
+        const progress = await getStudentAlphabetProgress(userId);
+        return sendJson(res, 200, { ok: true, progress });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/alphabet/progress" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const progress = await saveStudentAlphabetProgress(body || {});
+        return sendJson(res, 200, { ok: true, progress });
       } catch (err) {
         return sendJson(res, 400, { ok: false, error: err.message });
       }

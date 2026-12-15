@@ -18,6 +18,7 @@ export interface StudentUser {
   teacher_id?: string;
   classcard_level?: number;
   classcard_mode?: "both" | "phonics_only" | "book_only";
+  alphabet_enabled?: boolean;
   completed_books?: string[];
   daily_study_dates?: Record<string, string>;
   progress_w1: number;
@@ -824,6 +825,23 @@ export interface PhonicsStepTestResult {
   missedSightWords: string[];
   state: StudentPhonicsState;
   user: StudentUser;
+}
+
+export interface AlphabetLetterMastery {
+  upper: boolean;
+  lower: boolean;
+}
+
+export interface StudentAlphabetProgress {
+  user_id: string;
+  current_island: number;
+  mastered_letters: Record<string, AlphabetLetterMastery>;
+  island_stars: Record<string, number>;
+  final_challenge_passed: boolean;
+  final_best_score: number;
+  total_stars: number;
+  last_studied_date: string | null;
+  updated_at?: string;
 }
 
 

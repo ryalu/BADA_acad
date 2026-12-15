@@ -13,6 +13,7 @@ const songsMod = require("./db/songs");
 const grammarMod = require("./db/grammar");
 const phonicsBooksMod = require("./db/phonicsBooks");
 const phonicsMod = require("./db/phonics");
+const alphabetMod = require("./db/alphabet");
 
 const {
   getPgPool,
@@ -285,5 +286,7 @@ module.exports = {
   completePhonicsDailySession: phonicsMod.completePhonicsDailySession,
   recordSightWordReview: phonicsMod.recordSightWordReview,
   submitPhonicsStepTest: phonicsMod.submitPhonicsStepTest,
-  updateStudentPhonicsSettings: phonicsMod.updateStudentPhonicsSettings
+  updateStudentPhonicsSettings: phonicsMod.updateStudentPhonicsSettings,
+  getStudentAlphabetProgress: alphabetMod.getStudentAlphabetProgress,
+  saveStudentAlphabetProgress: alphabetMod.saveStudentAlphabetProgress
 };

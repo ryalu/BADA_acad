@@ -71,6 +71,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS classcard_level INTEGER NOT NULL DEFA
 ALTER TABLE users ADD COLUMN IF NOT EXISTS classcard_mode VARCHAR(30) NOT NULL DEFAULT 'both';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS completed_books_json JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS daily_study_dates_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS alphabet_enabled BOOLEAN;
 ALTER TABLE vocab_chunks ADD COLUMN IF NOT EXISTS sentence_translations_json JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE vocab_chunks ADD COLUMN IF NOT EXISTS speaking_questions_json JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE vocab_chunks ADD COLUMN IF NOT EXISTS page_illustrations_json JSONB NOT NULL DEFAULT '[]'::jsonb;
@@ -300,5 +301,17 @@ CREATE TABLE IF NOT EXISTS student_phonics_progress (
   step_passed_json JSONB NOT NULL DEFAULT '{}'::jsonb,
   graduated_to_grammar BOOLEAN NOT NULL DEFAULT FALSE,
   total_stars INTEGER NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS student_alphabet_progress (
+  user_id VARCHAR(50) PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  current_island INTEGER NOT NULL DEFAULT 1,
+  mastered_letters_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  island_stars_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  final_challenge_passed BOOLEAN NOT NULL DEFAULT FALSE,
+  final_best_score INTEGER NOT NULL DEFAULT 0,
+  total_stars INTEGER NOT NULL DEFAULT 0,
+  last_studied_date VARCHAR(20),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

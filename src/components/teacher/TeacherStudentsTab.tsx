@@ -70,6 +70,7 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
   >({});
 
   const [showNewStudentForm, setShowNewStudentForm] = useState(false);
+  const [togglingAlphabetId, setTogglingAlphabetId] = useState<string | null>(null);
   const [showTeacherSettings, setShowTeacherSettings] = useState(false);
   const [studentSearch, setStudentSearch] = useState("");
   const [studentLevelFilter, setStudentLevelFilter] = useState("ALL");
@@ -172,6 +173,31 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
           : `'${u.name}' 학생 정보가 저장되었습니다.`
       );
       playSoftTone(760, 0.14);
+    }
+  };
+
+  const handleToggleAlphabet = async (u: StudentUser) => {
+    const nextVal = !Boolean(u.alphabet_enabled);
+    setTogglingAlphabetId(u.id);
+    try {
+      const res = await fetch("/api/students/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: u.id,
+          alphabet_enabled: nextVal
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        onDataUpdated({ users: data.users });
+        setStuMsg(
+          `'${u.name}' 학생의 알파벳 기초 세션이 ${nextVal ? "ON" : "OFF"} 상태로 변경되었습니다.`
+        );
+        playSoftTone(760, 0.12);
+      }
+    } finally {
+      setTogglingAlphabetId(null);
     }
   };
 
@@ -665,6 +691,7 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
               <th className="py-3 px-2">배정 원서</th>
               <th className="py-3 px-2">클카</th>
               <th className="py-3 px-2">클카 구성</th>
+              <th className="py-3 px-2 text-center whitespace-nowrap">알파벳</th>
               <th className="py-3 px-2">담당 선생님</th>
               <th className="py-3 px-2">PIN</th>
               <th className="py-3 px-2">진도</th>
@@ -786,6 +813,20 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
                           원서
                         </label>
                       </div>
+                    </td>
+                    <td className="py-3 px-2 text-center whitespace-nowrap">
+                      <button
+                        type="button"
+                        disabled={togglingAlphabetId === u.id}
+                        onClick={() => void handleToggleAlphabet(u)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold transition cursor-pointer disabled:opacity-50 ${
+                          u.alphabet_enabled
+                            ? "bg-sky-600 text-white hover:bg-sky-700"
+                            : "bg-[#f2ece1] text-slate-600 hover:bg-[#e8dfd1]"
+                        }`}
+                      >
+                        {u.alphabet_enabled ? "ON" : "OFF"}
+                      </button>
                     </td>
                     <td className="py-3 px-2">
                       <select
