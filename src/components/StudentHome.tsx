@@ -93,13 +93,14 @@ function getKstTodayDateString(): string {
 
 interface StudentHomeProps {
   user: StudentUser;
-  book: Book;
+  book?: Book;
   seasonalSongs?: SeasonalSong[];
   onStartWeek: (weekNum: 1 | 2 | 3 | 4) => void;
   onOpenVocab: () => void;
   onOpenAgeTrack: (mode?: "phonics" | "grammar") => void;
   onOpenSeasonalSong?: (songId?: string) => void;
   onOpenAlphabet?: () => void;
+  onOpenSettings?: () => void;
 }
 
 const PopoCompleteStamp: React.FC = () => (
@@ -131,7 +132,8 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
   onOpenVocab,
   onOpenAgeTrack,
   onOpenSeasonalSong,
-  onOpenAlphabet
+  onOpenAlphabet,
+  onOpenSettings
 }) => {
   const activeWk = getStudentCurrentWeek(user);
   const activeWeekProg = Number(user[`progress_w${activeWk}` as keyof StudentUser] || 0);
@@ -195,7 +197,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
       try {
         const res = await fetch(
           `/api/grammar/state?userId=${encodeURIComponent(user.id)}&bookId=${encodeURIComponent(
-            book.id || user.current_book_id || ""
+            book?.id || user.current_book_id || ""
           )}`
         );
         if (!res.ok) return;
@@ -252,7 +254,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
     return () => {
       active = false;
     };
-  }, [user.id, book.id, user.current_book_id, user.alphabet_enabled]);
+  }, [user.id, book?.id, user.current_book_id, user.alphabet_enabled]);
 
   useEffect(() => {
     if (!showTreasureModal) return;
@@ -276,7 +278,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
   const grammarStageMeta =
     GRAMMAR_STAGES.find((s) => s.stage === grammarStageNum) || GRAMMAR_STAGES[0];
   const initialIsPhonicsHint =
-    isPhonicsDecodableBookId(book.id) ||
+    isPhonicsDecodableBookId(book?.id) ||
     isPhonicsDecodableBookId(user.current_book_id) ||
     Number(user.age || 0) <= 7 ||
     /유치|7세|6세|미취학|Pre-Level/i.test(`${user.grade_label || ""} ${user.level || ""}`);
@@ -286,7 +288,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
   const phonicsStepNum = phonicsState?.progress.current_step || 1;
   const phonicsBookIdx = phonicsState?.progress.current_book_idx || 1;
   const phonicsStepMeta = getPhonicsStep(phonicsStepNum);
-  const phonicsBookMatch = /^ph_s([1-4])_b([1-3])$/.exec(book.id || "");
+  const phonicsBookMatch = /^ph_s([1-4])_b([1-3])$/.exec(book?.id || "");
   const effectiveTodayAgeDone = todayAgeDone || Boolean(phonicsState?.dailyDoneToday);
 
   const currentVocabStage = vocabState?.progress.current_stage || 1;
@@ -313,7 +315,45 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
   const storybookStepNum = isPhonicsTrack ? "02" : "01";
   const vocabStepNum = isPhonicsTrack ? "03" : "02";
 
-  const storybookCard = (
+  const storybookCard = !book ? (
+    <section className="card-clear-glass rounded-3xl p-6 flex flex-col justify-between gap-5 overflow-hidden">
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-800 text-xs font-extrabold">
+            <BookOpen className="w-3.5 h-3.5 text-sky-700" />
+            {storybookStepNum} · 오늘의 원서
+          </span>
+        </div>
+        <div className="rounded-2xl bg-white/40 border border-white/75 p-5 text-center space-y-1.5">
+          <p className="text-sm font-bold text-slate-800">선택된 원서가 없습니다</p>
+          <p className="text-xs text-slate-500">
+            {user.account_type === "personal"
+              ? "설정에서 학습할 원서를 고를 수 있어요."
+              : "선생님이 원서를 배정하면 여기에 표시됩니다."}
+          </p>
+        </div>
+      </div>
+
+      {user.account_type === "personal" && onOpenSettings ? (
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="w-full py-3.5 px-5 rounded-2xl btn-water-glass text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+        >
+          원서 고르기
+          <ArrowRight className="w-4 h-4" />
+        </button>
+      ) : (
+        <button
+          type="button"
+          disabled
+          className="w-full py-3.5 px-5 rounded-2xl btn-clear-glass opacity-65 text-sm font-bold cursor-not-allowed"
+        >
+          선생님 배정 대기 중
+        </button>
+      )}
+    </section>
+  ) : (
     <section className="card-clear-glass rounded-3xl p-6 flex flex-col justify-between gap-5 overflow-hidden">
       {todayBookDone && <PopoCompleteStamp />}
 

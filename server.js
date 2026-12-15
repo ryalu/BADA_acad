@@ -1,27 +1,61 @@
 /**
- * BADA 영어 Web Service Server (Production & Security Hardened)
- * Serves the 3D Kid-Friendly Student App (/student), Teacher SaaS Backoffice (/teacher),
- * and PostgreSQL/SQLite Dual-Engine REST APIs.
+ * BADA 영어 Web Service Server (Production, Multi-Academy Auth & Security Hardened)
+ * Serves the Student App (/student), Teacher SaaS Backoffice (/teacher),
+ * Isolated Vocab Grading (/vocab-check), and PostgreSQL/SQLite Dual-Engine REST APIs.
  */
 
 const http = require("node:http");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const {
+  DEFAULT_ACADEMY_ID,
   initPostgresPoolIfConfigured,
   getDbEngineInfo,
   getAllBootstrapData,
   cleanupOrphanVocabChunks,
+  // Auth & sessions
+  createSession,
+  revokeSession,
+  getSessionContext,
+  verifyEmailLogin,
+  verifyAcademyStudentPinLogin,
+  registerPersonalStudent,
+  applyAcademy,
+  updatePersonalSelfSettings,
+  changeOwnPassword,
+  detachStudentFromAcademy,
+  deletePersonalAccount,
+  adminResetPassword,
+  // Academies & visibility
+  getAcademyById,
+  getAcademyByJoinCode,
+  listAllAcademies,
+  updateAcademyStatus,
+  updateAcademyAiEnabled,
+  regenerateAcademyJoinCode,
+  listContentVisibility,
+  setContentVisibility,
+  getAllowedVocabTiers,
+  setBookVisibility,
+  setSongVisibility,
+  getPendingJoinRequestForUser,
+  createJoinRequest,
+  cancelJoinRequest,
+  listJoinRequestsForAcademy,
+  resolveJoinRequest,
+  // Users & teachers
+  getUserRawById,
   updateUserProgress,
   markAgeTrackCompleteToday,
-  verifyStudentPin,
-  verifyTeacherLogin,
   createStudent,
   updateStudentAssignment,
   deleteStudent,
   createTeacher,
   updateTeacher,
   deleteTeacher,
+  // Books & media
+  getBookMetaById,
   createBook,
   updateBook,
   getBookIllustrations,
@@ -36,9 +70,11 @@ const {
   getCachedTtsAudio,
   saveCachedTtsAudio,
   getOrCreateBookWorksheets,
+  // Vocabulary
   seedVocabIfEmpty,
   getStudentVocabState,
   getPublicVocabCatalog,
+  filterCatalogByTiers,
   getVocabUnitContent,
   getSpecialVocabDeck,
   buildVocabQuiz,
@@ -46,6 +82,8 @@ const {
   updateStudentVocabSettings,
   getPronunciationFocusForStudent,
   completePronunciationFocusToday,
+  // Songs
+  getSongMetaById,
   seedSeasonalSongsIfEmpty,
   listSeasonalSongs,
   getSeasonalSongAudio,
@@ -54,6 +92,7 @@ const {
   deleteSeasonalSong,
   listStudentSongProgress,
   updateStudentSongProgress,
+  // Grammar, Phonics & Alphabet
   getStudentGrammarState,
   completeGrammarWarmup,
   completeGrammarUnit,
@@ -97,7 +136,6 @@ const MIME_TYPES = {
   ".woff2": "font/woff2"
 };
 
-// Security Headers applied to every response
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "SAMEORIGIN",
@@ -105,32 +143,107 @@ const SECURITY_HEADERS = {
   "Permissions-Policy": "microphone=(self), camera=(), geolocation=()"
 };
 
-// Lightweight per-IP rate limiter for write/compute endpoints (60 POST requests / minute)
+// Lightweight write/compute rate limiter keyed by authenticated actor or IP
 const rateLimitMap = new Map();
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
-const RATE_LIMIT_MAX_POST = 60;
+const RATE_LIMIT_MAX_ANON = 60;
+const RATE_LIMIT_MAX_AUTH = 180;
 
-function checkRateLimit(req) {
+// Failed login brute-force protection: 10 attempts per 5 minutes per IP + identifier
+const failedLoginMap = new Map();
+const LOGIN_FAIL_WINDOW_MS = 5 * 60 * 1000;
+const LOGIN_FAIL_MAX = 10;
+
+function getClientIp(req) {
   const forwarded = req.headers["x-forwarded-for"];
-  const ip = (typeof forwarded === "string" ? forwarded.split(",")[0].trim() : req.socket.remoteAddress) || "unknown";
+  return (typeof forwarded === "string" ? forwarded.split(",")[0].trim() : req.socket?.remoteAddress) || "unknown";
+}
+
+function checkRateLimit(req, auth) {
+  const key = auth ? `${auth.actorType}:${auth.actorId}` : getClientIp(req);
+  const limit = auth ? RATE_LIMIT_MAX_AUTH : RATE_LIMIT_MAX_ANON;
   const now = Date.now();
-  const entry = rateLimitMap.get(ip);
+  const entry = rateLimitMap.get(key);
   if (!entry || now - entry.start > RATE_LIMIT_WINDOW_MS) {
-    rateLimitMap.set(ip, { start: now, count: 1 });
+    rateLimitMap.set(key, { start: now, count: 1 });
     return true;
   }
   entry.count += 1;
-  return entry.count <= RATE_LIMIT_MAX_POST;
+  return entry.count <= limit;
 }
 
-function sendJson(res, statusCode, payload, extraHeaders = {}) {
-  const allowedOrigin = process.env.ALLOWED_ORIGIN || "*";
+function isLoginThrottled(req, identifier) {
+  const key = `${getClientIp(req)}:${String(identifier || "").trim().toLowerCase()}`;
+  const entry = failedLoginMap.get(key);
+  if (!entry) return false;
+  if (Date.now() - entry.start > LOGIN_FAIL_WINDOW_MS) {
+    failedLoginMap.delete(key);
+    return false;
+  }
+  return entry.count >= LOGIN_FAIL_MAX;
+}
+
+function recordLoginFailure(req, identifier) {
+  const key = `${getClientIp(req)}:${String(identifier || "").trim().toLowerCase()}`;
+  const now = Date.now();
+  const entry = failedLoginMap.get(key);
+  if (!entry || now - entry.start > LOGIN_FAIL_WINDOW_MS) {
+    failedLoginMap.set(key, { start: now, count: 1 });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function clearLoginFailure(req, identifier) {
+  const key = `${getClientIp(req)}:${String(identifier || "").trim().toLowerCase()}`;
+  failedLoginMap.delete(key);
+}
+
+function getCorsHeaders(req) {
+  const rawAllowed = String(process.env.ALLOWED_ORIGIN || "").trim();
+  const reqOrigin = String(req?.headers?.origin || "").trim();
+  const host = String(req?.headers?.host || "").trim();
+
+  if (rawAllowed && rawAllowed !== "*") {
+    const allowedList = rawAllowed.split(",").map((s) => s.trim()).filter(Boolean);
+    if (reqOrigin && allowedList.includes(reqOrigin)) {
+      return {
+        "Access-Control-Allow-Origin": reqOrigin,
+        "Access-Control-Allow-Credentials": "true",
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization",
+        Vary: "Origin"
+      };
+    }
+    return {
+      "Access-Control-Allow-Origin": allowedList[0] || "*",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization"
+    };
+  }
+
+  if (reqOrigin && host && (reqOrigin === `http://${host}` || reqOrigin === `https://${host}`)) {
+    return {
+      "Access-Control-Allow-Origin": reqOrigin,
+      "Access-Control-Allow-Credentials": "true",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+      Vary: "Origin"
+    };
+  }
+
+  return {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization"
+  };
+}
+
+function sendJson(res, statusCode, payload, extraHeaders = {}, req = null) {
   res.writeHead(statusCode, {
     ...SECURITY_HEADERS,
+    ...getCorsHeaders(req),
     "Content-Type": "application/json; charset=utf-8",
-    "Access-Control-Allow-Origin": allowedOrigin,
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
     ...extraHeaders
   });
   res.end(JSON.stringify(payload, null, 2));
@@ -150,7 +263,7 @@ function parseJsonBody(req, maxBytes = 100 * 1024) {
       if (!raw) return resolve({});
       try {
         resolve(JSON.parse(raw));
-      } catch (err) {
+      } catch (_) {
         reject(new Error("Invalid JSON body"));
       }
     });
@@ -158,896 +271,141 @@ function parseJsonBody(req, maxBytes = 100 * 1024) {
   });
 }
 
-const server = http.createServer(async (req, res) => {
-  try {
-    if (req.method === "OPTIONS") {
-      return sendJson(res, 200, { ok: true });
-    }
-
-    if (req.method === "POST" && !checkRateLimit(req)) {
-      return sendJson(res, 429, { error: "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요." });
-    }
-
-    const urlObj = new URL(req.url, `http://${req.headers.host || "localhost"}`);
-    let pathname = "/";
+function parseCookies(req) {
+  const header = req?.headers?.cookie;
+  const out = {};
+  if (!header) return out;
+  for (const part of String(header).split(";")) {
+    const eqIdx = part.indexOf("=");
+    if (eqIdx === -1) continue;
+    const key = part.slice(0, eqIdx).trim();
+    const val = part.slice(eqIdx + 1).trim();
+    if (!key) continue;
     try {
-      pathname = decodeURIComponent(urlObj.pathname);
+      out[key] = decodeURIComponent(val);
     } catch (_) {
-      return sendJson(res, 400, { error: "Bad Request" });
+      out[key] = val;
     }
+  }
+  return out;
+}
 
-    // 0. Health check endpoint for cloud deployment (Railway / Render / Docker)
-    if (pathname === "/api/health" && req.method === "GET") {
-      return sendJson(res, 200, {
-        status: "ok",
-        service: "bada-english-platform",
-        ...getDbEngineInfo(),
-        timestamp: new Date().toISOString()
-      });
-    }
+function extractBearerOrCookieToken(req) {
+  const authHeader = String(req?.headers?.authorization || "").trim();
+  if (/^Bearer\s+/i.test(authHeader)) {
+    return authHeader.replace(/^Bearer\s+/i, "").trim();
+  }
+  const cookies = parseCookies(req);
+  return cookies.bada_session ? String(cookies.bada_session).trim() : "";
+}
 
-    // 1. Bootstrap endpoint (lightweight; page illustrations & worksheets loaded on demand)
-    if (pathname === "/api/bootstrap" && req.method === "GET") {
-      const data = await getAllBootstrapData();
-      return sendJson(res, 200, data);
-    }
+function isHttpsRequest(req) {
+  return (
+    String(req?.headers?.["x-forwarded-proto"] || "").toLowerCase().includes("https") ||
+    Boolean(req?.socket?.encrypted)
+  );
+}
 
-    // 1-A. Student PIN Authentication
-    if (pathname === "/api/auth/student" && req.method === "POST") {
-      const body = await parseJsonBody(req);
-      const userId = String(body.userId || "").trim();
-      const pinCode = String(body.pinCode || "").trim();
-      const authRes = await verifyStudentPin(userId, pinCode);
-      if (!authRes.ok) {
-        return sendJson(res, 401, { ok: false, error: authRes.error });
-      }
-      return sendJson(res, 200, { ok: true, user: authRes.user });
-    }
+function buildSessionCookie(req, token, maxAgeSec = 30 * 24 * 60 * 60) {
+  const parts = [
+    `bada_session=${encodeURIComponent(token || "")}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    `Max-Age=${Math.max(0, Number(maxAgeSec) || 0)}`
+  ];
+  if (isHttpsRequest(req)) {
+    parts.push("Secure");
+  }
+  return parts.join("; ");
+}
 
-    // 1-B. Teacher / Director Password Authentication
-    if (pathname === "/api/auth/teacher" && req.method === "POST") {
-      const body = await parseJsonBody(req);
-      const teacherId = String(body.teacherId || "").trim();
-      const password = String(body.password || "").trim();
-      const authRes = await verifyTeacherLogin(teacherId, password);
-      if (!authRes.ok) {
-        return sendJson(res, 401, { ok: false, error: authRes.error });
-      }
-      return sendJson(res, 200, { ok: true, teacher: authRes.teacher });
-    }
+function canUseAiGeneration(auth) {
+  return Boolean(auth?.isSuperAdmin || auth?.academy?.ai_generation_enabled);
+}
 
-    // 1-C. Student Registration & Assignment CRUD
-    if (pathname === "/api/students/create" && req.method === "POST") {
-      const body = await parseJsonBody(req);
-      try {
-        const student = await createStudent(body);
-        const bootstrap = await getAllBootstrapData();
-        return sendJson(res, 200, { ok: true, student, users: bootstrap.users });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
+function canAccessBook(bookMeta, auth) {
+  if (!bookMeta) return false;
+  if (bookMeta.visibility === "public") return true;
+  if (!auth) return false;
+  if (auth.isSuperAdmin) return true;
+  return Boolean(auth.academyId && bookMeta.academy_id === auth.academyId);
+}
 
-    if (pathname === "/api/students/update" && req.method === "POST") {
-      const body = await parseJsonBody(req);
-      try {
-        const result = await updateStudentAssignment(body);
-        const bootstrap = await getAllBootstrapData();
-        return sendJson(res, 200, {
-          ok: true,
-          ...result,
-          users: bootstrap.users
-        });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
+function canEditBook(bookMeta, auth) {
+  if (!bookMeta || !auth || auth.actorType !== "teacher") return false;
+  if (auth.isSuperAdmin) return true;
+  return bookMeta.academy_id === auth.academyId;
+}
 
-    if (pathname === "/api/students/delete" && req.method === "POST") {
-      const body = await parseJsonBody(req);
-      try {
-        await deleteStudent(body.userId);
-        const bootstrap = await getAllBootstrapData();
-        return sendJson(res, 200, { ok: true, users: bootstrap.users });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
+function canAccessSong(songMeta, auth) {
+  if (!songMeta) return false;
+  if (songMeta.visibility === "public") return true;
+  if (!auth) return false;
+  if (auth.isSuperAdmin) return true;
+  return Boolean(auth.academyId && songMeta.academy_id === auth.academyId);
+}
 
-    // 1-D. Director Teacher Registration & Management CRUD
-    if (pathname === "/api/teachers/create" && req.method === "POST") {
-      const body = await parseJsonBody(req);
-      try {
-        const teacher = await createTeacher(body);
-        const bootstrap = await getAllBootstrapData();
-        return sendJson(res, 200, { ok: true, teacher, teachers: bootstrap.teachers });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
+async function resolveTargetStudentId(auth, requestedUserId) {
+  if (!auth) {
+    return { error: { status: 401, message: "로그인이 필요합니다." } };
+  }
+  const reqUid = String(requestedUserId || "").trim();
+  if (auth.actorType === "student") {
+    if (reqUid && reqUid !== auth.actorId) {
+      return { error: { status: 403, message: "본인 학습 정보만 이용할 수 있습니다." } };
     }
+    return { userId: auth.actorId };
+  }
+  if (auth.actorType === "teacher") {
+    if (!reqUid) {
+      return { error: { status: 400, message: "학생 ID가 필요합니다." } };
+    }
+    const target = await getUserRawById(reqUid);
+    if (!target) {
+      return { error: { status: 404, message: "학생을 찾을 수 없습니다." } };
+    }
+    if ((target.account_type || "academy") !== "academy" || target.academy_id !== auth.academyId) {
+      return { error: { status: 403, message: "소속 학원 학생 정보만 접근할 수 있습니다." } };
+    }
+    return { userId: target.id, targetRow: target };
+  }
+  return { error: { status: 403, message: "접근 권한이 없습니다." } };
+}
 
-    if (pathname === "/api/teachers/update" && req.method === "POST") {
-      const body = await parseJsonBody(req);
-      try {
-        const teacher = await updateTeacher(body);
-        const bootstrap = await getAllBootstrapData();
-        return sendJson(res, 200, { ok: true, teacher, teachers: bootstrap.teachers });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
+async function resolveVocabReadScope(urlObj, auth) {
+  const rawCode = String(urlObj.searchParams.get("academyCode") || "").trim().toUpperCase();
+  if (rawCode) {
+    const acad = await getAcademyByJoinCode(rawCode);
+    const allowedTiers = await getAllowedVocabTiers(acad ? acad.id : null, false);
+    return {
+      academyCodeApplied: rawCode,
+      academyValid: Boolean(acad),
+      academyName: acad ? acad.name : null,
+      allowedTiers
+    };
+  }
+  const allowedTiers = await getAllowedVocabTiers(auth?.academyId || null, Boolean(auth?.isSuperAdmin));
+  return {
+    academyCodeApplied: "",
+    academyValid: null,
+    academyName: auth?.academy?.name || null,
+    allowedTiers
+  };
+}
 
-    if (pathname === "/api/teachers/delete" && req.method === "POST") {
-      const body = await parseJsonBody(req);
-      try {
-        await deleteTeacher(body.teacherId);
-        const bootstrap = await getAllBootstrapData();
-        return sendJson(res, 200, { ok: true, teachers: bootstrap.teachers });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    // 2. Lazy-load page illustrations for a single book
-    if (pathname === "/api/books/illustrations" && req.method === "GET") {
-      const bookId = String(urlObj.searchParams.get("bookId") || "").trim();
-      if (!bookId) {
-        return sendJson(res, 400, { ok: false, error: "bookId is required." });
-      }
-      const page_illustrations = await getBookIllustrations(bookId);
-      return sendJson(
-        res,
-        200,
-        { ok: true, bookId, page_illustrations },
-        { "Cache-Control": "private, max-age=60" }
-      );
-    }
-
-    if (pathname === "/api/books/cover" && req.method === "GET") {
-      const bookId = String(urlObj.searchParams.get("bookId") || "").trim();
-      if (!bookId) {
-        return sendJson(res, 400, { ok: false, error: "bookId is required." });
-      }
-      const cover = await getBookCoverBuffer(bookId);
-      if (!cover) {
-        return sendJson(res, 404, { ok: false, error: "Custom cover not found." });
-      }
-      res.writeHead(200, {
-        "Content-Type": cover.mimeType,
-        "Content-Length": cover.buffer.length,
-        "Cache-Control": "public, max-age=3600"
-      });
-      res.end(cover.buffer);
-      return;
-    }
-
-    if (pathname === "/api/books/illustrations/regenerate" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const bookId = String(body.bookId || "").trim();
-        if (!bookId) throw new Error("bookId is required.");
-        const onlyIllustrations = body.fullReanalyze ? false : true;
-        if (body.async) {
-          ensureBookIllustrations(bookId, { force: true, onlyIllustrations })
-            .then(() => {
-              if (body.fullReanalyze) {
-                return getOrCreateBookWorksheets(bookId, true).catch(() => {});
-              }
-            })
-            .catch(() => {});
-          return sendJson(res, 200, { ok: true, status: "started", bookId });
-        }
-        const result = await ensureBookIllustrations(bookId, { force: true, onlyIllustrations });
-        if (body.fullReanalyze) {
-          await getOrCreateBookWorksheets(bookId, true).catch(() => {});
-          const updatedBootstrap = await getAllBootstrapData();
-          return sendJson(res, 200, {
-            ok: true,
-            bookId,
-            ...result,
-            books: updatedBootstrap.books
-          });
-        }
-        return sendJson(res, 200, { ok: true, bookId, ...result });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/books/illustrations/status" && req.method === "GET") {
-      const bookId = String(urlObj.searchParams.get("bookId") || "").trim();
-      if (!bookId) {
-        return sendJson(res, 400, { ok: false, error: "bookId is required." });
-      }
-      const status = await getIllustrationJobStatus(bookId);
-      return sendJson(res, 200, { ok: true, ...status });
-    }
-
-    if (pathname === "/api/books/illustrations/upload" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req, 6 * 1024 * 1024);
-        const result = await uploadBookIllustration(body);
-        const updatedBootstrap = await getAllBootstrapData();
-        return sendJson(res, 200, {
-          ok: true,
-          bookId: body.bookId,
-          ...result,
-          books: updatedBootstrap.books
-        });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/books/illustrations/regenerate-page" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const result = await regenerateSingleBookIllustration(body);
-        const updatedBootstrap = await getAllBootstrapData();
-        return sendJson(res, 200, {
-          ok: true,
-          bookId: body.bookId,
-          ...result,
-          books: updatedBootstrap.books
-        });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/books/plan-pages" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const pages = await planBookPagesWithLLM(body);
-        return sendJson(res, 200, { ok: true, pages });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    // 2-B. Register New Book into DB (so it appears in Student Assignment Dropdown)
-    if (pathname === "/api/books/create" && req.method === "POST") {
-      const body = await parseJsonBody(req);
-      try {
-        const created = await createBook(body);
-        const updatedBootstrap = await getAllBootstrapData();
-        if (!body.skipAutoIllustrations) {
-          ensureBookIllustrations(created.book.id, { onlyIllustrations: true }).catch(() => {});
-        }
-        getOrCreateBookWorksheets(created.book.id, false).catch(() => {});
-        return sendJson(res, 200, {
-          ok: true,
-          book: created.book,
-          analysis: created.analysis,
-          books: updatedBootstrap.books
-        });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    // 2.55 Update existing storybook
-    if (pathname === "/api/books/update" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const updated = await updateBook(body);
-        const updatedBootstrap = await getAllBootstrapData();
-        if (!body.skipAutoIllustrations) {
-          ensureBookIllustrations(updated.book.id).catch(() => {});
-        }
-        getOrCreateBookWorksheets(updated.book.id, true).catch(() => {});
-        return sendJson(res, 200, {
-          ok: true,
-          book: updated.book,
-          analysis: updated.analysis,
-          books: updatedBootstrap.books
-        });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    // 2.7 Generate or fetch cached offline printable worksheets for a storybook (O(1) single-book payload)
-    if (pathname === "/api/books/worksheets" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const cleanBookId = String(body.bookId || "").trim();
-        const [worksheets, page_illustrations] = await Promise.all([
-          getOrCreateBookWorksheets(cleanBookId, Boolean(body.force)),
-          getBookIllustrations(cleanBookId).catch(() => [])
-        ]);
-        return sendJson(res, 200, {
-          ok: true,
-          bookId: cleanBookId,
-          has_worksheets: true,
-          worksheets,
-          page_illustrations
-        });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    // 3. Week 3 Popo Speaking Feedback endpoint
-    if (pathname === "/api/popo/feedback" && req.method === "POST") {
-      const body = await parseJsonBody(req);
-      const feedback = evaluatePopoSpeech({
-        transcript: String(body.transcript || "").slice(0, 300),
-        bookId: String(body.bookId || "").slice(0, 80),
-        targetChunk: String(body.targetChunk || "").slice(0, 120),
-        popoQuestion: String(body.popoQuestion || "").slice(0, 300)
-      });
-      return sendJson(res, 200, feedback);
-    }
-
-    // 4. Student weekly progress & audio URL update endpoint
-    if (pathname === "/api/users/progress" && req.method === "POST") {
-      const body = await parseJsonBody(req);
-      const safeUserId = String(body.userId || "stu_hajun").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 60);
-      const safeWeek = Math.min(4, Math.max(1, Number(body.week) || 1));
-      const safeProgress = Math.min(100, Math.max(0, Number(body.progress) || 100));
-      let safeAudioUrl = null;
-      if (typeof body.audioUrl === "string" && /^(storage:\/\/bada-audio\/|https:\/\/)[a-zA-Z0-9/_.-]+$/.test(body.audioUrl)) {
-        safeAudioUrl = body.audioUrl.slice(0, 250);
-      }
-      const result = await updateUserProgress(safeUserId, safeWeek, safeProgress, safeAudioUrl, {
-        enforceDailyLimit: Boolean(body.enforceDailyLimit)
-      });
-      return sendJson(res, 200, { ok: true, ...result });
-    }
-
-    if (pathname === "/api/users/age-track-complete" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const safeUserId = String(body.userId || "stu_hajun").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 60);
-        const result = await markAgeTrackCompleteToday(safeUserId);
-        return sendJson(res, 200, { ok: true, ...result });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    // 4-B. 3-Stage Vocabulary Learning APIs
-    if (pathname === "/api/vocab/state" && req.method === "GET") {
-      try {
-        const userId = String(urlObj.searchParams.get("userId") || "stu_hajun").trim();
-        const state = await getStudentVocabState(userId);
-        return sendJson(res, 200, { ok: true, ...state });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/vocab/catalog" && req.method === "GET") {
-      try {
-        const catalog = await getPublicVocabCatalog();
-        return sendJson(
-          res,
-          200,
-          { ok: true, ...catalog },
-          { "Cache-Control": "public, max-age=300" }
-        );
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/vocab/unit" && req.method === "GET") {
-      try {
-        const tier = String(urlObj.searchParams.get("tier") || "all").trim();
-        const stage = Number(urlObj.searchParams.get("stage")) || 1;
-        const unitKey = String(urlObj.searchParams.get("unitKey") || "A").trim();
-        const content = await getVocabUnitContent({ tier, stage, unitKey });
-        return sendJson(
-          res,
-          200,
-          { ok: true, ...content },
-          stage === 1 ? { "Cache-Control": "public, max-age=300" } : {}
-        );
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/vocab/special-deck" && req.method === "GET") {
-      try {
-        const deckId = String(urlObj.searchParams.get("deckId") || "").trim();
-        const payload = getSpecialVocabDeck(deckId);
-        return sendJson(
-          res,
-          200,
-          { ok: true, ...payload },
-          { "Cache-Control": "public, max-age=300" }
-        );
-      } catch (err) {
-        return sendJson(res, 404, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/vocab/quiz" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const quiz = await buildVocabQuiz({
-          userId: String(body.userId || "").trim(),
-          tier: body.tier ? String(body.tier).trim() : undefined,
-          stage: Number(body.stage) || 1,
-          unitKey: String(body.unitKey || "A").trim(),
-          attemptType: body.attemptType === "final_test" ? "final_test" : "daily_quiz",
-          quizMode: body.quizMode ? String(body.quizMode).trim() : undefined
-        });
-        return sendJson(res, 200, { ok: true, ...quiz });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/vocab/attempt" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const result = await submitVocabAttempt({
-          userId: String(body.userId || "").trim(),
-          tier: body.tier ? String(body.tier).trim() : undefined,
-          stage: Number(body.stage) || 1,
-          unitKey: String(body.unitKey || "A").trim(),
-          attemptType: body.attemptType === "final_test" ? "final_test" : "daily_quiz",
-          totalCount: Number(body.totalCount) || 0,
-          correctCount: Number(body.correctCount) || 0,
-          wrongWordIds: Array.isArray(body.wrongWordIds) ? body.wrongWordIds : []
-        });
-        return sendJson(res, 200, { ok: true, ...result });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/vocab/settings" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const state = await updateStudentVocabSettings(body);
-        return sendJson(res, 200, { ok: true, ...state });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/vocab/pronunciation-focus" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const focus = await getPronunciationFocusForStudent({
-          userId: String(body.userId || "").trim(),
-          stage: Number(body.stage) || 1,
-          unitKey: String(body.unitKey || "A").trim(),
-          tier: body.tier ? String(body.tier).trim() : undefined,
-          forceMode: body.forceMode ? String(body.forceMode).trim() : undefined,
-          quizWordIds: Array.isArray(body.quizWordIds) ? body.quizWordIds : [],
-          wrongWordIds: Array.isArray(body.wrongWordIds) ? body.wrongWordIds : []
-        });
-        return sendJson(res, 200, { ok: true, ...focus });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/vocab/pronunciation-eval" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req, 4 * 1024 * 1024);
-        const result = await evaluateWordPronunciationWithAI({
-          targetWord: String(body.targetWord || "").trim(),
-          phonicsLabel: String(body.phonicsLabel || "").trim(),
-          mouthTipKr: String(body.mouthTipKr || "").trim(),
-          audioDataUrl: String(body.audioDataUrl || ""),
-          attemptNumber: Number(body.attemptNumber) || 1
-        });
-        return sendJson(res, 200, result);
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/vocab/pronunciation-complete" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const state = await completePronunciationFocusToday({
-          userId: String(body.userId || "").trim(),
-          completedMode: body.completedMode ? String(body.completedMode).trim() : "day1_listen",
-          stage: body.stage ? Number(body.stage) : undefined,
-          unitKey: body.unitKey ? String(body.unitKey).trim() : undefined,
-          tier: body.tier ? String(body.tier).trim() : undefined,
-          words: Array.isArray(body.words) ? body.words : []
-        });
-        return sendJson(res, 200, { ok: true, ...state });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    // 4-C. Seasonal Bonus Songs APIs (Christmas Carols / Pop Songs + HTTP Range Audio Streaming)
-    if (pathname === "/api/songs" && req.method === "GET") {
-      try {
-        const activeOnly = urlObj.searchParams.get("activeOnly") === "1";
-        const songs = await listSeasonalSongs({ activeOnly });
-        return sendJson(res, 200, { ok: true, songs });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/songs/audio" && req.method === "GET") {
-      try {
-        const songId = String(urlObj.searchParams.get("songId") || "").trim();
-        const audio = await getSeasonalSongAudio(songId);
-        if (!audio || !audio.buffer || audio.buffer.length === 0) {
-          return sendJson(res, 404, { ok: false, error: "Audio not found" });
-        }
-        const total = audio.buffer.length;
-        const rangeHeader = req.headers.range;
-        if (rangeHeader && /^bytes=\d*-\d*$/i.test(rangeHeader.trim())) {
-          const m = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
-          const start = m[1] ? Math.min(total - 1, Number(m[1])) : 0;
-          const end = m[2] ? Math.min(total - 1, Number(m[2])) : total - 1;
-          if (start > end || start >= total) {
-            res.writeHead(416, {
-              ...SECURITY_HEADERS,
-              "Content-Range": `bytes */${total}`
-            });
-            res.end();
-            return;
-          }
-          const chunk = audio.buffer.subarray(start, end + 1);
-          res.writeHead(206, {
-            ...SECURITY_HEADERS,
-            "Content-Type": audio.mimeType || "audio/mpeg",
-            "Content-Range": `bytes ${start}-${end}/${total}`,
-            "Accept-Ranges": "bytes",
-            "Content-Length": chunk.length,
-            "Cache-Control": "public, max-age=3600"
-          });
-          res.end(chunk);
-          return;
-        }
-        res.writeHead(200, {
-          ...SECURITY_HEADERS,
-          "Content-Type": audio.mimeType || "audio/mpeg",
-          "Content-Length": total,
-          "Accept-Ranges": "bytes",
-          "Cache-Control": "public, max-age=3600"
-        });
-        res.end(audio.buffer);
-        return;
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/songs/analyze" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const analysis = await analyzeSongLyricsWithLLM({
-          title: String(body.title || "").trim(),
-          rawLyrics: String(body.rawLyrics || body.raw_lyrics || "").trim(),
-          track: body.track === "senior" ? "senior" : "junior"
-        });
-        return sendJson(res, 200, { ok: true, ...analysis });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/songs/save" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req, 18 * 1024 * 1024);
-        const song = await saveSeasonalSong(body);
-        const songs = await listSeasonalSongs();
-        return sendJson(res, 200, { ok: true, song, songs });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/songs/toggle" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const songs = await toggleSeasonalSong({
-          songId: body.songId || "",
-          isActive: body.isActive,
-          seasonKey: body.seasonKey || ""
-        });
-        return sendJson(res, 200, { ok: true, songs });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/songs/delete" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const songs = await deleteSeasonalSong(body.songId);
-        return sendJson(res, 200, { ok: true, songs });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/songs/progress" && req.method === "GET") {
-      try {
-        const userId = urlObj.searchParams.get("userId") || null;
-        const progress = await listStudentSongProgress(userId);
-        return sendJson(res, 200, { ok: true, progress });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/songs/progress" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const resData = await updateStudentSongProgress({
-          userId: body.userId,
-          songId: body.songId,
-          week1Done: Boolean(body.week1Done),
-          week2Done: Boolean(body.week2Done),
-          week3Done: Boolean(body.week3Done),
-          week4Done: Boolean(body.week4Done),
-          quizScore: Number(body.quizScore) || 0,
-          recordingId: body.recordingId || ""
-        });
-        return sendJson(res, 200, { ok: true, ...resData });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    // 4-D. 10-Stage Storybook Grammar & Daily 5-Minute Gym APIs
-    if (pathname === "/api/grammar/state" && req.method === "GET") {
-      try {
-        const userId = String(urlObj.searchParams.get("userId") || "stu_hajun").trim();
-        const bookId = String(urlObj.searchParams.get("bookId") || "").trim();
-        const state = await getStudentGrammarState(userId, bookId);
-        return sendJson(res, 200, { ok: true, ...state });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/grammar/warmup-complete" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const state = await completeGrammarWarmup({
-          userId: String(body.userId || "").trim(),
-          weakTags: Array.isArray(body.weakTags) ? body.weakTags : [],
-          cleanTags: Array.isArray(body.cleanTags) ? body.cleanTags : [],
-          earnedStars: Number(body.earnedStars) || 5
-        });
-        return sendJson(res, 200, { ok: true, ...state });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/grammar/unit-complete" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const result = await completeGrammarUnit({
-          userId: String(body.userId || "").trim(),
-          unitId: String(body.unitId || "").trim(),
-          firstTryCorrect:
-            body.firstTryCorrect !== undefined && body.firstTryCorrect !== null
-              ? Number(body.firstTryCorrect)
-              : null,
-          totalRounds:
-            body.totalRounds !== undefined && body.totalRounds !== null
-              ? Number(body.totalRounds)
-              : null,
-          weakTags: Array.isArray(body.weakTags) ? body.weakTags : [],
-          earnedStars: Number(body.earnedStars) || 10
-        });
-        return sendJson(res, 200, { ok: true, ...result });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/grammar/stage-boss-complete" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const result = await completeGrammarStageBoss({
-          userId: String(body.userId || "").trim(),
-          stage: Number(body.stage) || 1,
-          firstTryCorrect: Number(body.firstTryCorrect) || 0,
-          totalRounds: Number(body.totalRounds) || 8,
-          weakTags: Array.isArray(body.weakTags) ? body.weakTags : [],
-          earnedStars: Number(body.earnedStars) || 20
-        });
-        return sendJson(res, 200, { ok: true, ...result });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/grammar/settings" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const state = await updateStudentGrammarSettings({
-          userId: String(body.userId || "").trim(),
-          currentStage: Number(body.currentStage) || 1,
-          currentUnitId: String(body.currentUnitId || "").trim(),
-          resetWeakTags: Boolean(body.resetWeakTags),
-          resetTodayLesson: Boolean(body.resetTodayLesson),
-          resetCurrentUnitDay: Boolean(body.resetCurrentUnitDay),
-          markCurrentUnitMastered: Boolean(body.markCurrentUnitMastered)
-        });
-        return sendJson(res, 200, { ok: true, ...state });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    // 4-E. Kindergarten Pre-Grammar Phonics & Dolch Sight Words APIs
-    if (pathname === "/api/phonics/state" && req.method === "GET") {
-      try {
-        const userId = String(urlObj.searchParams.get("userId") || "stu_hajun").trim();
-        const state = await getStudentPhonicsState(userId);
-        return sendJson(res, 200, { ok: true, ...state });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/phonics/session-complete" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const result = await completePhonicsDailySession({
-          userId: String(body.userId || "").trim(),
-          phonemeResults: Array.isArray(body.phonemeResults) ? body.phonemeResults : [],
-          sightWordResults: Array.isArray(body.sightWordResults) ? body.sightWordResults : [],
-          earnedStars: Number(body.earnedStars) || 10
-        });
-        return sendJson(res, 200, { ok: true, ...result });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/phonics/sight-review" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const result = await recordSightWordReview({
-          userId: String(body.userId || "").trim(),
-          results: Array.isArray(body.results) ? body.results : []
-        });
-        return sendJson(res, 200, { ok: true, ...result });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/phonics/step-test-submit" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const result = await submitPhonicsStepTest({
-          userId: String(body.userId || "").trim(),
-          step: body.step !== undefined ? Number(body.step) : undefined,
-          bookIdx: body.bookIdx !== undefined ? Number(body.bookIdx) : undefined,
-          correctCount: Number(body.correctCount) || 0,
-          totalCount: Number(body.totalCount) || 10,
-          missedPhonemes: Array.isArray(body.missedPhonemes) ? body.missedPhonemes : [],
-          cleanPhonemes: Array.isArray(body.cleanPhonemes) ? body.cleanPhonemes : [],
-          missedSightWords: Array.isArray(body.missedSightWords) ? body.missedSightWords : [],
-          cleanSightWords: Array.isArray(body.cleanSightWords) ? body.cleanSightWords : []
-        });
-        return sendJson(res, 200, { ok: true, ...result });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/phonics/settings" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const result = await updateStudentPhonicsSettings({
-          userId: String(body.userId || "").trim(),
-          trackMode: body.trackMode,
-          currentStep: body.currentStep !== undefined ? Number(body.currentStep) : undefined,
-          currentBookIdx: body.currentBookIdx !== undefined ? Number(body.currentBookIdx) : undefined,
-          syncBook: body.syncBook !== undefined ? Boolean(body.syncBook) : true,
-          resetTodayDone: Boolean(body.resetTodayDone),
-          resetWeakItems: Boolean(body.resetWeakItems)
-        });
-        return sendJson(res, 200, { ok: true, ...result });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    // 4-F. Standalone Alphabet A-Z Session Progress APIs
-    if (pathname === "/api/alphabet/progress" && req.method === "GET") {
-      try {
-        const userId = String(urlObj.searchParams.get("userId") || "").trim();
-        if (!userId) return sendJson(res, 400, { ok: false, error: "학생 ID가 필요합니다." });
-        const progress = await getStudentAlphabetProgress(userId);
-        return sendJson(res, 200, { ok: true, progress });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    if (pathname === "/api/alphabet/progress" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req);
-        const progress = await saveStudentAlphabetProgress(body || {});
-        return sendJson(res, 200, { ok: true, progress });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
-
-    // 5. Teacher SaaS 4th-Week AI Recommended Questions endpoint
-    if (pathname === "/api/teacher/questions" && req.method === "POST") {
-      const body = await parseJsonBody(req);
-      const questions = generateTeacherQuestions({
-        studentName: String(body.studentName || "김하준").slice(0, 40),
-        bookTitle: String(body.bookTitle || "Popo and the Ocean Friends").slice(0, 120),
-        weakPoints: Array.isArray(body.weakPoints) ? body.weakPoints.slice(0, 10) : [],
-        strongPoints: Array.isArray(body.strongPoints) ? body.strongPoints.slice(0, 10) : [],
-        coreExpressions: Array.isArray(body.coreExpressions) ? body.coreExpressions.slice(0, 8) : []
-      });
-      return sendJson(res, 200, { questions });
-    }
-
-    // 5.2 AI Parent Feedback Message Generator
-    if (pathname === "/api/teacher/parent-feedback" && req.method === "POST") {
-      const body = await parseJsonBody(req);
-      const userId = String(body.userId || "").trim();
-      const recs = userId ? await listStudentRecordings(userId) : [];
-      const message = await generateParentFeedbackMessage({
-        studentName: String(body.studentName || "학생").slice(0, 40),
-        level: String(body.level || "Level 2").slice(0, 40),
-        bookTitle: String(body.bookTitle || "").slice(0, 120),
-        weeklyProgress: body.weeklyProgress || {},
-        recordingsSummary: recs.slice(0, 5).map((r) => ({
-          week_num: r.week_num,
-          weak_words: r.ai_feedback?.weak_words || [],
-          pronunciation_tip_kr: r.ai_feedback?.pronunciation_tip_kr || ""
-        }))
-      });
-      return sendJson(res, 200, { ok: true, message });
-    }
-
-    // 5.5 Student Voice Recordings (list & upload with AI pronunciation feedback)
-    if (pathname === "/api/recordings" && req.method === "GET") {
-      const userId = urlObj.searchParams.get("userId") || "";
-      const recordings = await listStudentRecordings(userId || null);
-      return sendJson(res, 200, { ok: true, recordings });
-    }
-
-    if (pathname === "/api/recordings" && req.method === "POST") {
-      try {
-        const body = await parseJsonBody(req, 8 * 1024 * 1024);
-        const userId = String(body.userId || "").trim();
-        const bookId = String(body.bookId || "").trim();
-        const rawAudio = String(body.audioDataUrl || "");
-        const audioDataUrl =
-          rawAudio.startsWith("data:audio/") || rawAudio.startsWith("data:video/")
-            ? rawAudio
-            : "";
-        if (!userId || !bookId) {
-          return sendJson(res, 400, { ok: false, error: "userId and bookId are required." });
-        }
-        const saved = await saveStudentRecording({
-          userId,
-          bookId,
-          weekNum: Number(body.weekNum) || 1,
-          repeatNum: Number(body.repeatNum) || 1,
-          transcript: String(body.transcript || ""),
-          audioDataUrl,
-          expectedText: String(body.expectedText || ""),
-          level: String(body.level || "Level 2")
-        });
-        return sendJson(res, 200, { ok: true, recording: saved });
-      } catch (err) {
-        return sendJson(res, 400, { ok: false, error: err.message });
-      }
-    }
+function isVocabTierAllowed(allowedTiers, tier, stage = 1) {
+  const allowedSet = new Set(Array.isArray(allowedTiers) ? allowedTiers : []);
+  const numStage = Number(stage) || 1;
+  if (numStage === 2 || numStage === 3) {
+    return ["elem_800", "mid_high", "all"].some((t) => allowedSet.has(t));
+  }
+  const cleanTier = String(tier || "all").trim();
+  if (cleanTier === "mid_advanced") return allowedSet.has("mid_advanced");
+  if (cleanTier === "essential_forms") return allowedSet.has("essential_forms");
+  const normalized = ["elem_800", "mid_high", "all"].includes(cleanTier) ? cleanTier : "all";
+  return allowedSet.has(normalized);
+}
 
 const SERVER_TTS_SPELLING_ACRONYMS = new Set([
   "OK", "TV", "ID", "AI", "AM", "PM", "CD", "DVD", "PC", "USA", "UK", "EU", "UN",
@@ -1074,18 +432,1526 @@ function normalizeTextForTtsServer(rawText) {
   });
 }
 
-    // 6. Natural Storyteller TTS endpoint (OpenAI gpt-4o-mini-tts / tts-1-hd when OPENAI_API_KEY is set; 204 otherwise)
+const server = http.createServer(async (req, res) => {
+  const reply = (statusCode, payload, extraHeaders = {}) =>
+    sendJson(res, statusCode, payload, extraHeaders, req);
+
+  const requireAuth = (auth) => {
+    if (!auth) {
+      reply(401, { ok: false, error: "로그인이 필요합니다." });
+      return false;
+    }
+    return true;
+  };
+
+  const requireTeacher = (auth) => {
+    if (!requireAuth(auth)) return false;
+    if (auth.actorType !== "teacher") {
+      reply(403, { ok: false, error: "선생님 권한이 필요합니다." });
+      return false;
+    }
+    return true;
+  };
+
+  const requireDirector = (auth) => {
+    if (!requireTeacher(auth)) return false;
+    if (auth.teacher.role !== "director" && !auth.isSuperAdmin) {
+      reply(403, { ok: false, error: "원장님 권한이 필요합니다." });
+      return false;
+    }
+    return true;
+  };
+
+  const requireSuperAdmin = (auth) => {
+    if (!requireTeacher(auth)) return false;
+    if (!auth.isSuperAdmin) {
+      reply(403, { ok: false, error: "최고 관리자 권한이 필요합니다." });
+      return false;
+    }
+    return true;
+  };
+
+  try {
+    if (req.method === "OPTIONS") {
+      return reply(200, { ok: true });
+    }
+
+    const urlObj = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+    let pathname = "/";
+    try {
+      pathname = decodeURIComponent(urlObj.pathname);
+    } catch (_) {
+      return reply(400, { error: "Bad Request" });
+    }
+
+    const auth = pathname.startsWith("/api/")
+      ? await getSessionContext(extractBearerOrCookieToken(req))
+      : null;
+
+    if (req.method === "POST" && !checkRateLimit(req, auth)) {
+      return reply(429, { error: "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요." });
+    }
+
+    // 0. Health check
+    if (pathname === "/api/health" && req.method === "GET") {
+      return reply(200, {
+        status: "ok",
+        service: "bada-english-platform",
+        ...getDbEngineInfo(),
+        timestamp: new Date().toISOString()
+      });
+    }
+
+    // 1. Scoped Bootstrap endpoint
+    if (pathname === "/api/bootstrap" && req.method === "GET") {
+      if (!auth) {
+        return reply(
+          200,
+          { authenticated: false, ...getDbEngineInfo() },
+          { "Cache-Control": "no-store" }
+        );
+      }
+      const data = await getAllBootstrapData(auth);
+      if (auth.actorType === "teacher") {
+        const joinRequests = await listJoinRequestsForAcademy(auth.academyId);
+        const vocabVisibility = auth.isSuperAdmin ? await listContentVisibility() : undefined;
+        return reply(
+          200,
+          {
+            authenticated: true,
+            actorType: "teacher",
+            academy: auth.academy,
+            loggedTeacher: auth.teacher,
+            joinRequests,
+            ...(vocabVisibility ? { vocabVisibility } : {}),
+            ...data
+          },
+          { "Cache-Control": "no-store" }
+        );
+      }
+
+      const pendingJoinRequest =
+        auth.user.account_type === "personal"
+          ? await getPendingJoinRequestForUser(auth.actorId)
+          : null;
+      return reply(
+        200,
+        {
+          authenticated: true,
+          actorType: "student",
+          academy: auth.academy,
+          currentUser: auth.user,
+          pendingJoinRequest,
+          ...data
+        },
+        { "Cache-Control": "no-store" }
+      );
+    }
+
+    // 1-A. Deprecated insecure dropdown endpoints
+    if (
+      (pathname === "/api/auth/student" || pathname === "/api/auth/teacher") &&
+      req.method === "POST"
+    ) {
+      return reply(410, {
+        ok: false,
+        error: "이 로그인 방식은 더 이상 지원되지 않습니다. 새로고침 후 다시 로그인해 주세요."
+      });
+    }
+
+    // 1-B. Unified Email + Password Login (personal / middle-school / teacher / director)
+    if (pathname === "/api/auth/login" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      const email = String(body.email || "").trim().toLowerCase();
+      const password = String(body.password || "").trim();
+      if (isLoginThrottled(req, `email:${email}`)) {
+        return reply(429, { ok: false, error: "로그인 시도가 너무 많습니다. 5분 뒤 다시 시도해 주세요." });
+      }
+      const authRes = await verifyEmailLogin(email, password);
+      if (!authRes.ok) {
+        recordLoginFailure(req, `email:${email}`);
+        return reply(401, { ok: false, error: authRes.error });
+      }
+      clearLoginFailure(req, `email:${email}`);
+      const actorId = authRes.actorType === "teacher" ? authRes.teacher.id : authRes.user.id;
+      const { token } = await createSession(authRes.actorType, actorId, authRes.academyId || null);
+      return reply(
+        200,
+        {
+          ok: true,
+          token,
+          actorType: authRes.actorType,
+          ...(authRes.teacher ? { teacher: authRes.teacher } : { user: authRes.user })
+        },
+        { "Set-Cookie": buildSessionCookie(req, token) }
+      );
+    }
+
+    // 1-C. Academy Student Login (6-char Academy Code + Name/login_id + 4-digit PIN)
+    if (pathname === "/api/auth/student-pin" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      const academyCode = String(body.academyCode || "").trim().toUpperCase();
+      const identifier = String(body.identifier || "").trim();
+      const pinCode = String(body.pinCode || "").trim();
+      const throttleKey = `pin:${academyCode}:${identifier}`;
+      if (isLoginThrottled(req, throttleKey)) {
+        return reply(429, { ok: false, error: "로그인 시도가 너무 많습니다. 5분 뒤 다시 시도해 주세요." });
+      }
+      const authRes = await verifyAcademyStudentPinLogin(academyCode, identifier, pinCode);
+      if (!authRes.ok) {
+        recordLoginFailure(req, throttleKey);
+        return reply(401, { ok: false, error: authRes.error });
+      }
+      clearLoginFailure(req, throttleKey);
+      const { token } = await createSession("student", authRes.user.id, authRes.academyId);
+      return reply(
+        200,
+        { ok: true, token, actorType: "student", user: authRes.user },
+        { "Set-Cookie": buildSessionCookie(req, token) }
+      );
+    }
+
+    // 1-D. Personal Member Signup
+    if (pathname === "/api/auth/register-personal" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const user = await registerPersonalStudent(body);
+        const { token } = await createSession("student", user.id, null);
+        return reply(
+          200,
+          { ok: true, token, actorType: "student", user },
+          { "Set-Cookie": buildSessionCookie(req, token) }
+        );
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    // 1-E. External Academy Application (Pending until super_admin approves)
+    if (pathname === "/api/auth/academy-apply" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const result = await applyAcademy(body);
+        return reply(200, { ok: true, ...result });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    // 1-F. Logout
+    if (pathname === "/api/auth/logout" && req.method === "POST") {
+      const token = extractBearerOrCookieToken(req);
+      if (token) {
+        await revokeSession(token).catch(() => {});
+      }
+      return reply(200, { ok: true }, { "Set-Cookie": buildSessionCookie(req, "", 0) });
+    }
+
+    // 1-G. Personal Account Self Settings, Password Change, Deletion & Join Requests
+    if (pathname === "/api/account/self-update" && req.method === "POST") {
+      if (!requireAuth(auth)) return;
+      if (auth.actorType !== "student") {
+        return reply(403, { ok: false, error: "학생/개인 회원만 이용할 수 있습니다." });
+      }
+      try {
+        const body = await parseJsonBody(req);
+        const user = await updatePersonalSelfSettings(auth.actorId, body);
+        return reply(200, { ok: true, user });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/account/change-password" && req.method === "POST") {
+      if (!requireAuth(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        await changeOwnPassword(auth.actorType, auth.actorId, body.currentPassword, body.newPassword);
+        return reply(200, { ok: true });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/account/delete" && req.method === "POST") {
+      if (!requireAuth(auth)) return;
+      if (auth.actorType !== "student") {
+        return reply(403, { ok: false, error: "학생/개인 회원만 직접 탈퇴할 수 있습니다." });
+      }
+      try {
+        const body = await parseJsonBody(req);
+        await deletePersonalAccount(auth.actorId, body.password);
+        return reply(200, { ok: true }, { "Set-Cookie": buildSessionCookie(req, "", 0) });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/academy/join-request" && req.method === "POST") {
+      if (!requireAuth(auth)) return;
+      if (auth.actorType !== "student") {
+        return reply(403, { ok: false, error: "개인 회원만 학원 가입 요청을 보낼 수 있습니다." });
+      }
+      try {
+        const body = await parseJsonBody(req);
+        const pendingJoinRequest = await createJoinRequest(auth.actorId, body.academyCode);
+        return reply(200, { ok: true, pendingJoinRequest });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/academy/join-request/cancel" && req.method === "POST") {
+      if (!requireAuth(auth)) return;
+      if (auth.actorType !== "student") {
+        return reply(403, { ok: false, error: "권한이 없습니다." });
+      }
+      try {
+        await cancelJoinRequest(auth.actorId);
+        return reply(200, { ok: true });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/academy/join-requests/resolve" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        await resolveJoinRequest(body.requestId, auth.academyId, auth.actorId, body.decision);
+        const [bootstrap, joinRequests] = await Promise.all([
+          getAllBootstrapData(auth),
+          listJoinRequestsForAcademy(auth.academyId)
+        ]);
+        return reply(200, { ok: true, users: bootstrap.users, joinRequests });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/academy/regenerate-code" && req.method === "POST") {
+      if (!requireDirector(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const targetId =
+          auth.isSuperAdmin && body.academyId
+            ? String(body.academyId).trim()
+            : auth.academyId;
+        const academy = await regenerateAcademyJoinCode(targetId);
+        return reply(200, { ok: true, academy });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    // 1-H. Super Admin Platform Management APIs
+    if (pathname === "/api/admin/academies" && req.method === "GET") {
+      if (!requireSuperAdmin(auth)) return;
+      try {
+        const [academies, vocabVisibility] = await Promise.all([
+          listAllAcademies(),
+          listContentVisibility()
+        ]);
+        return reply(200, { ok: true, academies, vocabVisibility });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/admin/academies/status" && req.method === "POST") {
+      if (!requireSuperAdmin(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const academy = await updateAcademyStatus(body.academyId, body.status);
+        const academies = await listAllAcademies();
+        return reply(200, { ok: true, academy, academies });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/admin/academies/ai-toggle" && req.method === "POST") {
+      if (!requireSuperAdmin(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const academy = await updateAcademyAiEnabled(body.academyId, body.enabled);
+        const academies = await listAllAcademies();
+        return reply(200, { ok: true, academy, academies });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/admin/content-visibility" && req.method === "POST") {
+      if (!requireSuperAdmin(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const vocabVisibility = await setContentVisibility(body.tierKey, body.visibility);
+        return reply(200, { ok: true, vocabVisibility });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/admin/books/visibility" && req.method === "POST") {
+      if (!requireSuperAdmin(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const updated = await setBookVisibility(body.bookId, body.visibility);
+        const bootstrap = await getAllBootstrapData(auth);
+        return reply(200, { ok: true, updated, books: bootstrap.books });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/admin/songs/visibility" && req.method === "POST") {
+      if (!requireSuperAdmin(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const updated = await setSongVisibility(body.songId, body.visibility);
+        const songs = await listSeasonalSongs({ academyId: auth.academyId, isSuperAdmin: auth.isSuperAdmin });
+        return reply(200, { ok: true, updated, songs });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/admin/reset-password" && req.method === "POST") {
+      if (!requireSuperAdmin(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const result = await adminResetPassword(body);
+        return reply(200, result);
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    // 1-I. Student Registration & Assignment CRUD (Teacher Scoped)
+    if (pathname === "/api/students/create" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      const body = await parseJsonBody(req);
+      try {
+        if (body.current_book_id) {
+          const bookMeta = await getBookMetaById(body.current_book_id);
+          if (!canAccessBook(bookMeta, auth)) {
+            return reply(403, { ok: false, error: "접근 권한이 없는 원서입니다." });
+          }
+        }
+        const student = await createStudent(body, {
+          academyId: auth.academyId,
+          fallbackTeacherId: auth.actorId
+        });
+        const bootstrap = await getAllBootstrapData(auth);
+        return reply(200, { ok: true, student, users: bootstrap.users });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/students/update" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      const body = await parseJsonBody(req);
+      try {
+        if (body.current_book_id) {
+          const bookMeta = await getBookMetaById(body.current_book_id);
+          if (!canAccessBook(bookMeta, auth)) {
+            return reply(403, { ok: false, error: "접근 권한이 없는 원서입니다." });
+          }
+        }
+        const result = await updateStudentAssignment(body, {
+          academyId: auth.academyId,
+          isSuperAdmin: auth.isSuperAdmin
+        });
+        const bootstrap = await getAllBootstrapData(auth);
+        return reply(200, {
+          ok: true,
+          ...result,
+          users: bootstrap.users
+        });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/students/detach" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      const body = await parseJsonBody(req);
+      try {
+        await detachStudentFromAcademy(body.userId, auth.academyId);
+        const bootstrap = await getAllBootstrapData(auth);
+        return reply(200, { ok: true, users: bootstrap.users });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/students/delete" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      const body = await parseJsonBody(req);
+      try {
+        await deleteStudent(body.userId, {
+          academyId: auth.academyId,
+          isSuperAdmin: auth.isSuperAdmin
+        });
+        const bootstrap = await getAllBootstrapData(auth);
+        return reply(200, { ok: true, users: bootstrap.users });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    // 1-J. Director Teacher Registration & Management CRUD (Academy Scoped)
+    if (pathname === "/api/teachers/create" && req.method === "POST") {
+      if (!requireDirector(auth)) return;
+      const body = await parseJsonBody(req);
+      try {
+        const teacher = await createTeacher(body, { academyId: auth.academyId });
+        const bootstrap = await getAllBootstrapData(auth);
+        return reply(200, { ok: true, teacher, teachers: bootstrap.teachers });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/teachers/update" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      const body = await parseJsonBody(req);
+      const targetTid = String(body.teacherId || body.id || "").trim();
+      const isSelfUpdate = targetTid && targetTid === auth.actorId;
+      const isDirectorOrAdmin = auth.teacher.role === "director" || auth.isSuperAdmin;
+      if (!isSelfUpdate && !isDirectorOrAdmin) {
+        return reply(403, { ok: false, error: "본인 계정 또는 원장님 권한만 수정할 수 있습니다." });
+      }
+      try {
+        const teacher = await updateTeacher(body, {
+          academyId: auth.academyId,
+          isSuperAdmin: auth.isSuperAdmin
+        });
+        const bootstrap = await getAllBootstrapData(auth);
+        return reply(200, { ok: true, teacher, teachers: bootstrap.teachers });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/teachers/delete" && req.method === "POST") {
+      if (!requireDirector(auth)) return;
+      const body = await parseJsonBody(req);
+      try {
+        await deleteTeacher(body.teacherId, {
+          academyId: auth.academyId,
+          isSuperAdmin: auth.isSuperAdmin,
+          callerTeacherId: auth.actorId
+        });
+        const bootstrap = await getAllBootstrapData(auth);
+        return reply(200, { ok: true, teachers: bootstrap.teachers });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    // 2. Book Illustrations & Media (Tenant + Public Visibility Guarded)
+    if (pathname === "/api/books/illustrations" && req.method === "GET") {
+      const bookId = String(urlObj.searchParams.get("bookId") || "").trim();
+      if (!bookId) return reply(400, { ok: false, error: "bookId is required." });
+      const meta = await getBookMetaById(bookId);
+      if (!meta) return reply(404, { ok: false, error: "Book not found." });
+      if (!canAccessBook(meta, auth)) {
+        return reply(auth ? 403 : 401, { ok: false, error: "원서 접근 권한이 없습니다." });
+      }
+      const page_illustrations = await getBookIllustrations(bookId);
+      return reply(
+        200,
+        { ok: true, bookId, page_illustrations },
+        { "Cache-Control": "private, max-age=60" }
+      );
+    }
+
+    if (pathname === "/api/books/cover" && req.method === "GET") {
+      const bookId = String(urlObj.searchParams.get("bookId") || "").trim();
+      if (!bookId) return reply(400, { ok: false, error: "bookId is required." });
+      const meta = await getBookMetaById(bookId);
+      if (!meta) return reply(404, { ok: false, error: "Book not found." });
+      if (!canAccessBook(meta, auth)) {
+        return reply(auth ? 403 : 401, { ok: false, error: "표지 접근 권한이 없습니다." });
+      }
+      const cover = await getBookCoverBuffer(bookId);
+      if (!cover) {
+        return reply(404, { ok: false, error: "Custom cover not found." });
+      }
+      res.writeHead(200, {
+        ...SECURITY_HEADERS,
+        ...getCorsHeaders(req),
+        "Content-Type": cover.mimeType,
+        "Content-Length": cover.buffer.length,
+        "Cache-Control": "private, max-age=3600"
+      });
+      res.end(cover.buffer);
+      return;
+    }
+
+    if (pathname === "/api/books/illustrations/regenerate" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const bookId = String(body.bookId || "").trim();
+        if (!bookId) throw new Error("bookId is required.");
+        const meta = await getBookMetaById(bookId);
+        if (!meta) return reply(404, { ok: false, error: "교재를 찾을 수 없습니다." });
+        if (!canEditBook(meta, auth)) {
+          return reply(403, { ok: false, error: "소속 학원 교재만 수정할 수 있습니다." });
+        }
+        if (!canUseAiGeneration(auth)) {
+          return reply(403, { ok: false, error: "이 학원은 AI 삽화 생성 기능이 비활성화되어 있습니다." });
+        }
+
+        const onlyIllustrations = body.fullReanalyze ? false : true;
+        if (body.async) {
+          ensureBookIllustrations(bookId, { force: true, onlyIllustrations })
+            .then(() => {
+              if (body.fullReanalyze) {
+                return getOrCreateBookWorksheets(bookId, true, { allowAiGeneration: true }).catch(() => {});
+              }
+            })
+            .catch(() => {});
+          return reply(200, { ok: true, status: "started", bookId });
+        }
+        const result = await ensureBookIllustrations(bookId, { force: true, onlyIllustrations });
+        if (body.fullReanalyze) {
+          await getOrCreateBookWorksheets(bookId, true, { allowAiGeneration: true }).catch(() => {});
+          const updatedBootstrap = await getAllBootstrapData(auth);
+          return reply(200, {
+            ok: true,
+            bookId,
+            ...result,
+            books: updatedBootstrap.books
+          });
+        }
+        return reply(200, { ok: true, bookId, ...result });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/books/illustrations/status" && req.method === "GET") {
+      if (!requireAuth(auth)) return;
+      const bookId = String(urlObj.searchParams.get("bookId") || "").trim();
+      if (!bookId) return reply(400, { ok: false, error: "bookId is required." });
+      const meta = await getBookMetaById(bookId);
+      if (!meta) return reply(404, { ok: false, error: "Book not found." });
+      if (!canAccessBook(meta, auth)) {
+        return reply(403, { ok: false, error: "접근 권한이 없습니다." });
+      }
+      const status = await getIllustrationJobStatus(bookId);
+      return reply(200, { ok: true, ...status });
+    }
+
+    if (pathname === "/api/books/illustrations/upload" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      try {
+        const body = await parseJsonBody(req, 6 * 1024 * 1024);
+        const meta = await getBookMetaById(body.bookId);
+        if (!meta) return reply(404, { ok: false, error: "교재를 찾을 수 없습니다." });
+        if (!canEditBook(meta, auth)) {
+          return reply(403, { ok: false, error: "소속 학원 교재에만 삽화를 업로드할 수 있습니다." });
+        }
+        const result = await uploadBookIllustration(body);
+        const updatedBootstrap = await getAllBootstrapData(auth);
+        return reply(200, {
+          ok: true,
+          bookId: body.bookId,
+          ...result,
+          books: updatedBootstrap.books
+        });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/books/illustrations/regenerate-page" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const meta = await getBookMetaById(body.bookId);
+        if (!meta) return reply(404, { ok: false, error: "교재를 찾을 수 없습니다." });
+        if (!canEditBook(meta, auth)) {
+          return reply(403, { ok: false, error: "소속 학원 교재만 수정할 수 있습니다." });
+        }
+        if (!canUseAiGeneration(auth)) {
+          return reply(403, { ok: false, error: "이 학원은 AI 삽화 생성 기능이 비활성화되어 있습니다." });
+        }
+        const result = await regenerateSingleBookIllustration(body);
+        const updatedBootstrap = await getAllBootstrapData(auth);
+        return reply(200, {
+          ok: true,
+          bookId: body.bookId,
+          ...result,
+          books: updatedBootstrap.books
+        });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/books/plan-pages" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      if (!canUseAiGeneration(auth)) {
+        return reply(403, { ok: false, error: "이 학원은 AI 페이지 분할 기능이 비활성화되어 있습니다." });
+      }
+      try {
+        const body = await parseJsonBody(req);
+        const pages = await planBookPagesWithLLM(body);
+        return reply(200, { ok: true, pages });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/books/create" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      const body = await parseJsonBody(req);
+      const allowAi = canUseAiGeneration(auth);
+      try {
+        const created = await createBook(body, {
+          academyId: auth.academyId,
+          isSuperAdmin: auth.isSuperAdmin,
+          allowExternalLlm: allowAi
+        });
+        const updatedBootstrap = await getAllBootstrapData(auth);
+        if (allowAi && !body.skipAutoIllustrations) {
+          ensureBookIllustrations(created.book.id, { onlyIllustrations: true }).catch(() => {});
+        }
+        if (allowAi) {
+          getOrCreateBookWorksheets(created.book.id, false, { allowAiGeneration: true }).catch(() => {});
+        }
+        return reply(200, {
+          ok: true,
+          book: created.book,
+          analysis: created.analysis,
+          books: updatedBootstrap.books
+        });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/books/update" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      const body = await parseJsonBody(req);
+      const allowAi = canUseAiGeneration(auth);
+      try {
+        const meta = await getBookMetaById(body.id);
+        if (!meta) return reply(404, { ok: false, error: "교재를 찾을 수 없습니다." });
+        if (!canEditBook(meta, auth)) {
+          return reply(403, { ok: false, error: "소속 학원 교재만 수정할 수 있습니다." });
+        }
+        const updated = await updateBook(body, {
+          academyId: auth.academyId,
+          isSuperAdmin: auth.isSuperAdmin,
+          allowExternalLlm: allowAi
+        });
+        const updatedBootstrap = await getAllBootstrapData(auth);
+        if (allowAi && !body.skipAutoIllustrations) {
+          ensureBookIllustrations(updated.book.id).catch(() => {});
+        }
+        if (allowAi) {
+          getOrCreateBookWorksheets(updated.book.id, true, { allowAiGeneration: true }).catch(() => {});
+        }
+        return reply(200, {
+          ok: true,
+          book: updated.book,
+          analysis: updated.analysis,
+          books: updatedBootstrap.books
+        });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/books/worksheets" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const cleanBookId = String(body.bookId || "").trim();
+        const meta = await getBookMetaById(cleanBookId);
+        if (!meta) return reply(404, { ok: false, error: "해당 원서를 찾을 수 없습니다." });
+        if (!canAccessBook(meta, auth)) {
+          return reply(403, { ok: false, error: "원서 접근 권한이 없습니다." });
+        }
+        const allowAi = canUseAiGeneration(auth);
+        if (body.force && !allowAi) {
+          return reply(403, { ok: false, error: "이 학원은 AI 학습지 생성 기능이 비활성화되어 있습니다." });
+        }
+        const [worksheets, page_illustrations] = await Promise.all([
+          getOrCreateBookWorksheets(cleanBookId, Boolean(body.force), { allowAiGeneration: allowAi }),
+          getBookIllustrations(cleanBookId).catch(() => [])
+        ]);
+        return reply(200, {
+          ok: true,
+          bookId: cleanBookId,
+          has_worksheets: true,
+          worksheets,
+          page_illustrations
+        });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    // 3. Week 3 Popo Speaking Feedback endpoint
+    if (pathname === "/api/popo/feedback" && req.method === "POST") {
+      if (!requireAuth(auth)) return;
+      const body = await parseJsonBody(req);
+      const feedback = evaluatePopoSpeech({
+        transcript: String(body.transcript || "").slice(0, 300),
+        bookId: String(body.bookId || "").slice(0, 80),
+        targetChunk: String(body.targetChunk || "").slice(0, 120),
+        popoQuestion: String(body.popoQuestion || "").slice(0, 300)
+      });
+      return reply(200, feedback);
+    }
+
+    // 4. Student weekly progress & daily track endpoints
+    if (pathname === "/api/users/progress" && req.method === "POST") {
+      const body = await parseJsonBody(req);
+      const resolved = await resolveTargetStudentId(auth, body.userId);
+      if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+      const safeWeek = Math.min(4, Math.max(1, Number(body.week) || 1));
+      const safeProgress = Math.min(100, Math.max(0, Number(body.progress) || 100));
+      let safeAudioUrl = null;
+      if (typeof body.audioUrl === "string" && /^(storage:\/\/bada-audio\/|https:\/\/)[a-zA-Z0-9/_.-]+$/.test(body.audioUrl)) {
+        safeAudioUrl = body.audioUrl.slice(0, 250);
+      }
+      const result = await updateUserProgress(resolved.userId, safeWeek, safeProgress, safeAudioUrl, {
+        enforceDailyLimit: Boolean(body.enforceDailyLimit)
+      });
+      return reply(200, { ok: true, ...result });
+    }
+
+    if (pathname === "/api/users/age-track-complete" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const result = await markAgeTrackCompleteToday(resolved.userId);
+        return reply(200, { ok: true, ...result });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    // 4-B. 3-Stage Vocabulary Learning & Public Offline Grading APIs
+    if (pathname === "/api/vocab/state" && req.method === "GET") {
+      try {
+        const resolved = await resolveTargetStudentId(auth, urlObj.searchParams.get("userId"));
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const allowedTiers = await getAllowedVocabTiers(auth.academyId, auth.isSuperAdmin);
+        const state = await getStudentVocabState(resolved.userId, { allowedTiers });
+        return reply(200, { ok: true, ...state });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/vocab/catalog" && req.method === "GET") {
+      try {
+        const scope = await resolveVocabReadScope(urlObj, auth);
+        const rawCatalog = await getPublicVocabCatalog();
+        const filtered = filterCatalogByTiers(rawCatalog, scope.allowedTiers);
+        return reply(
+          200,
+          {
+            ok: true,
+            academyValid: scope.academyValid,
+            academyName: scope.academyName,
+            ...filtered
+          },
+          { "Cache-Control": "private, no-store" }
+        );
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/vocab/unit" && req.method === "GET") {
+      try {
+        const tier = String(urlObj.searchParams.get("tier") || "all").trim();
+        const stage = Number(urlObj.searchParams.get("stage")) || 1;
+        const unitKey = String(urlObj.searchParams.get("unitKey") || "A").trim();
+        const scope = await resolveVocabReadScope(urlObj, auth);
+        if (!isVocabTierAllowed(scope.allowedTiers, tier, stage)) {
+          return reply(403, { ok: false, error: "공개되지 않은 어휘 과정입니다. 학원 코드를 입력해 주세요." });
+        }
+        const content = await getVocabUnitContent({ tier, stage, unitKey });
+        return reply(
+          200,
+          { ok: true, ...content },
+          stage === 1 ? { "Cache-Control": "private, max-age=120" } : {}
+        );
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/vocab/special-deck" && req.method === "GET") {
+      try {
+        const deckId = String(urlObj.searchParams.get("deckId") || "").trim();
+        const scope = await resolveVocabReadScope(urlObj, auth);
+        if (!isVocabTierAllowed(scope.allowedTiers, "essential_forms", 1)) {
+          return reply(403, { ok: false, error: "공개되지 않은 어휘 과정입니다. 학원 코드를 입력해 주세요." });
+        }
+        const payload = getSpecialVocabDeck(deckId);
+        return reply(
+          200,
+          { ok: true, ...payload },
+          { "Cache-Control": "private, max-age=120" }
+        );
+      } catch (err) {
+        return reply(404, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/vocab/quiz" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const allowedTiers = await getAllowedVocabTiers(auth.academyId, auth.isSuperAdmin);
+        const stage = Number(body.stage) || 1;
+        if (body.tier && !isVocabTierAllowed(allowedTiers, body.tier, stage)) {
+          return reply(403, { ok: false, error: "이용 권한이 없는 어휘 과정입니다." });
+        }
+        if (stage > 1 && !isVocabTierAllowed(allowedTiers, "all", stage)) {
+          return reply(403, { ok: false, error: "이용 권한이 없는 어휘 단계입니다." });
+        }
+        const quiz = await buildVocabQuiz({
+          userId: resolved.userId,
+          tier: body.tier ? String(body.tier).trim() : undefined,
+          stage,
+          unitKey: String(body.unitKey || "A").trim(),
+          attemptType: body.attemptType === "final_test" ? "final_test" : "daily_quiz",
+          quizMode: body.quizMode ? String(body.quizMode).trim() : undefined,
+          allowedTiers
+        });
+        return reply(200, { ok: true, ...quiz });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/vocab/attempt" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const allowedTiers = await getAllowedVocabTiers(auth.academyId, auth.isSuperAdmin);
+        const stage = Number(body.stage) || 1;
+        if (body.tier && !isVocabTierAllowed(allowedTiers, body.tier, stage)) {
+          return reply(403, { ok: false, error: "이용 권한이 없는 어휘 과정입니다." });
+        }
+        const result = await submitVocabAttempt({
+          userId: resolved.userId,
+          tier: body.tier ? String(body.tier).trim() : undefined,
+          stage,
+          unitKey: String(body.unitKey || "A").trim(),
+          attemptType: body.attemptType === "final_test" ? "final_test" : "daily_quiz",
+          totalCount: Number(body.totalCount) || 0,
+          correctCount: Number(body.correctCount) || 0,
+          wrongWordIds: Array.isArray(body.wrongWordIds) ? body.wrongWordIds : [],
+          allowedTiers
+        });
+        return reply(200, { ok: true, ...result });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/vocab/settings" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const allowedTiers = await getAllowedVocabTiers(auth.academyId, auth.isSuperAdmin);
+        if (body.vocab_tier && !isVocabTierAllowed(allowedTiers, body.vocab_tier, 1)) {
+          return reply(403, { ok: false, error: "공개되지 않은 어휘 과정입니다." });
+        }
+        const state = await updateStudentVocabSettings(
+          { ...body, userId: resolved.userId },
+          { allowedTiers }
+        );
+        return reply(200, { ok: true, ...state });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/vocab/pronunciation-focus" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const allowedTiers = await getAllowedVocabTiers(auth.academyId, auth.isSuperAdmin);
+        const focus = await getPronunciationFocusForStudent({
+          userId: resolved.userId,
+          stage: Number(body.stage) || 1,
+          unitKey: String(body.unitKey || "A").trim(),
+          tier: body.tier ? String(body.tier).trim() : undefined,
+          forceMode: body.forceMode ? String(body.forceMode).trim() : undefined,
+          quizWordIds: Array.isArray(body.quizWordIds) ? body.quizWordIds : [],
+          wrongWordIds: Array.isArray(body.wrongWordIds) ? body.wrongWordIds : [],
+          allowedTiers
+        });
+        return reply(200, { ok: true, ...focus });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/vocab/pronunciation-eval" && req.method === "POST") {
+      if (!requireAuth(auth)) return;
+      try {
+        const body = await parseJsonBody(req, 4 * 1024 * 1024);
+        const result = await evaluateWordPronunciationWithAI({
+          targetWord: String(body.targetWord || "").trim(),
+          phonicsLabel: String(body.phonicsLabel || "").trim(),
+          mouthTipKr: String(body.mouthTipKr || "").trim(),
+          audioDataUrl: String(body.audioDataUrl || ""),
+          attemptNumber: Number(body.attemptNumber) || 1
+        });
+        return reply(200, result);
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/vocab/pronunciation-complete" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const allowedTiers = await getAllowedVocabTiers(auth.academyId, auth.isSuperAdmin);
+        const state = await completePronunciationFocusToday(
+          {
+            userId: resolved.userId,
+            completedMode: body.completedMode ? String(body.completedMode).trim() : "day1_listen",
+            stage: body.stage ? Number(body.stage) : undefined,
+            unitKey: body.unitKey ? String(body.unitKey).trim() : undefined,
+            tier: body.tier ? String(body.tier).trim() : undefined,
+            words: Array.isArray(body.words) ? body.words : []
+          },
+          { allowedTiers }
+        );
+        return reply(200, { ok: true, ...state });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    // 4-C. Seasonal Bonus Songs APIs (Tenant + Public Visibility Scoped)
+    if (pathname === "/api/songs" && req.method === "GET") {
+      try {
+        const activeOnly = urlObj.searchParams.get("activeOnly") === "1";
+        const songs = await listSeasonalSongs({
+          activeOnly,
+          academyId: auth?.academyId || null,
+          isSuperAdmin: Boolean(auth?.isSuperAdmin)
+        });
+        return reply(200, { ok: true, songs }, { "Cache-Control": "private, no-store" });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/songs/audio" && req.method === "GET") {
+      try {
+        const songId = String(urlObj.searchParams.get("songId") || "").trim();
+        const meta = await getSongMetaById(songId);
+        if (!meta) return reply(404, { ok: false, error: "Audio not found" });
+        if (!canAccessSong(meta, auth)) {
+          return reply(auth ? 403 : 401, { ok: false, error: "음원 접근 권한이 없습니다." });
+        }
+        const audio = await getSeasonalSongAudio(songId);
+        if (!audio || !audio.buffer || audio.buffer.length === 0) {
+          return reply(404, { ok: false, error: "Audio not found" });
+        }
+        const total = audio.buffer.length;
+        const rangeHeader = req.headers.range;
+        if (rangeHeader && /^bytes=\d*-\d*$/i.test(rangeHeader.trim())) {
+          const m = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+          const start = m[1] ? Math.min(total - 1, Number(m[1])) : 0;
+          const end = m[2] ? Math.min(total - 1, Number(m[2])) : total - 1;
+          if (start > end || start >= total) {
+            res.writeHead(416, {
+              ...SECURITY_HEADERS,
+              ...getCorsHeaders(req),
+              "Content-Range": `bytes */${total}`
+            });
+            res.end();
+            return;
+          }
+          const chunk = audio.buffer.subarray(start, end + 1);
+          res.writeHead(206, {
+            ...SECURITY_HEADERS,
+            ...getCorsHeaders(req),
+            "Content-Type": audio.mimeType || "audio/mpeg",
+            "Content-Range": `bytes ${start}-${end}/${total}`,
+            "Accept-Ranges": "bytes",
+            "Content-Length": chunk.length,
+            "Cache-Control": "private, max-age=3600"
+          });
+          res.end(chunk);
+          return;
+        }
+        res.writeHead(200, {
+          ...SECURITY_HEADERS,
+          ...getCorsHeaders(req),
+          "Content-Type": audio.mimeType || "audio/mpeg",
+          "Content-Length": total,
+          "Accept-Ranges": "bytes",
+          "Cache-Control": "private, max-age=3600"
+        });
+        res.end(audio.buffer);
+        return;
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/songs/analyze" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      if (!canUseAiGeneration(auth)) {
+        return reply(403, { ok: false, error: "이 학원은 AI 가사 분석 기능이 비활성화되어 있습니다." });
+      }
+      try {
+        const body = await parseJsonBody(req);
+        const analysis = await analyzeSongLyricsWithLLM({
+          title: String(body.title || "").trim(),
+          rawLyrics: String(body.rawLyrics || body.raw_lyrics || "").trim(),
+          track: body.track === "senior" ? "senior" : "junior"
+        });
+        return reply(200, { ok: true, ...analysis });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/songs/save" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      try {
+        const body = await parseJsonBody(req, 18 * 1024 * 1024);
+        const song = await saveSeasonalSong(body, {
+          academyId: auth.academyId,
+          isSuperAdmin: auth.isSuperAdmin,
+          allowAiGeneration: canUseAiGeneration(auth)
+        });
+        const songs = await listSeasonalSongs({
+          academyId: auth.academyId,
+          isSuperAdmin: auth.isSuperAdmin
+        });
+        return reply(200, { ok: true, song, songs });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/songs/toggle" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const songs = await toggleSeasonalSong(
+          {
+            songId: body.songId || "",
+            isActive: body.isActive,
+            seasonKey: body.seasonKey || ""
+          },
+          { academyId: auth.academyId, isSuperAdmin: auth.isSuperAdmin }
+        );
+        return reply(200, { ok: true, songs });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/songs/delete" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const songs = await deleteSeasonalSong(body.songId, {
+          academyId: auth.academyId,
+          isSuperAdmin: auth.isSuperAdmin
+        });
+        return reply(200, { ok: true, songs });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/songs/progress" && req.method === "GET") {
+      try {
+        const requestedUid = urlObj.searchParams.get("userId");
+        if (requestedUid) {
+          const resolved = await resolveTargetStudentId(auth, requestedUid);
+          if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+          const progress = await listStudentSongProgress(resolved.userId);
+          return reply(200, { ok: true, progress });
+        }
+        if (!requireTeacher(auth)) return;
+        const progress = await listStudentSongProgress(null, { academyId: auth.academyId });
+        return reply(200, { ok: true, progress });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/songs/progress" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const songMeta = await getSongMetaById(body.songId);
+        if (!songMeta) return reply(404, { ok: false, error: "시즌송을 찾을 수 없습니다." });
+        if (!canAccessSong(songMeta, auth)) {
+          return reply(403, { ok: false, error: "시즌송 접근 권한이 없습니다." });
+        }
+        const resData = await updateStudentSongProgress({
+          userId: resolved.userId,
+          songId: body.songId,
+          week1Done: Boolean(body.week1Done),
+          week2Done: Boolean(body.week2Done),
+          week3Done: Boolean(body.week3Done),
+          week4Done: Boolean(body.week4Done),
+          quizScore: Number(body.quizScore) || 0,
+          recordingId: body.recordingId || ""
+        });
+        return reply(200, { ok: true, ...resData });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    // 4-D. 10-Stage Storybook Grammar & Daily 5-Minute Gym APIs
+    if (pathname === "/api/grammar/state" && req.method === "GET") {
+      try {
+        const resolved = await resolveTargetStudentId(auth, urlObj.searchParams.get("userId"));
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const bookId = String(urlObj.searchParams.get("bookId") || "").trim();
+        if (bookId) {
+          const meta = await getBookMetaById(bookId);
+          if (meta && !canAccessBook(meta, auth)) {
+            return reply(403, { ok: false, error: "원서 접근 권한이 없습니다." });
+          }
+        }
+        const state = await getStudentGrammarState(resolved.userId, bookId);
+        return reply(200, { ok: true, ...state });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/grammar/warmup-complete" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const state = await completeGrammarWarmup({
+          userId: resolved.userId,
+          weakTags: Array.isArray(body.weakTags) ? body.weakTags : [],
+          cleanTags: Array.isArray(body.cleanTags) ? body.cleanTags : [],
+          earnedStars: Number(body.earnedStars) || 5
+        });
+        return reply(200, { ok: true, ...state });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/grammar/unit-complete" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const result = await completeGrammarUnit({
+          userId: resolved.userId,
+          unitId: String(body.unitId || "").trim(),
+          firstTryCorrect:
+            body.firstTryCorrect !== undefined && body.firstTryCorrect !== null
+              ? Number(body.firstTryCorrect)
+              : null,
+          totalRounds:
+            body.totalRounds !== undefined && body.totalRounds !== null
+              ? Number(body.totalRounds)
+              : null,
+          weakTags: Array.isArray(body.weakTags) ? body.weakTags : [],
+          earnedStars: Number(body.earnedStars) || 10
+        });
+        return reply(200, { ok: true, ...result });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/grammar/stage-boss-complete" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const result = await completeGrammarStageBoss({
+          userId: resolved.userId,
+          stage: Number(body.stage) || 1,
+          firstTryCorrect: Number(body.firstTryCorrect) || 0,
+          totalRounds: Number(body.totalRounds) || 8,
+          weakTags: Array.isArray(body.weakTags) ? body.weakTags : [],
+          earnedStars: Number(body.earnedStars) || 20
+        });
+        return reply(200, { ok: true, ...result });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/grammar/settings" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const state = await updateStudentGrammarSettings({
+          userId: resolved.userId,
+          currentStage: Number(body.currentStage) || 1,
+          currentUnitId: String(body.currentUnitId || "").trim(),
+          resetWeakTags: Boolean(body.resetWeakTags),
+          resetTodayLesson: Boolean(body.resetTodayLesson),
+          resetCurrentUnitDay: Boolean(body.resetCurrentUnitDay),
+          markCurrentUnitMastered: Boolean(body.markCurrentUnitMastered)
+        });
+        return reply(200, { ok: true, ...state });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    // 4-E. Kindergarten Pre-Grammar Phonics & Dolch Sight Words APIs
+    if (pathname === "/api/phonics/state" && req.method === "GET") {
+      try {
+        const resolved = await resolveTargetStudentId(auth, urlObj.searchParams.get("userId"));
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const state = await getStudentPhonicsState(resolved.userId);
+        return reply(200, { ok: true, ...state });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/phonics/session-complete" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const result = await completePhonicsDailySession({
+          userId: resolved.userId,
+          phonemeResults: Array.isArray(body.phonemeResults) ? body.phonemeResults : [],
+          sightWordResults: Array.isArray(body.sightWordResults) ? body.sightWordResults : [],
+          earnedStars: Number(body.earnedStars) || 10
+        });
+        return reply(200, { ok: true, ...result });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/phonics/sight-review" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const result = await recordSightWordReview({
+          userId: resolved.userId,
+          results: Array.isArray(body.results) ? body.results : []
+        });
+        return reply(200, { ok: true, ...result });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/phonics/step-test-submit" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const result = await submitPhonicsStepTest({
+          userId: resolved.userId,
+          step: body.step !== undefined ? Number(body.step) : undefined,
+          bookIdx: body.bookIdx !== undefined ? Number(body.bookIdx) : undefined,
+          correctCount: Number(body.correctCount) || 0,
+          totalCount: Number(body.totalCount) || 10,
+          missedPhonemes: Array.isArray(body.missedPhonemes) ? body.missedPhonemes : [],
+          cleanPhonemes: Array.isArray(body.cleanPhonemes) ? body.cleanPhonemes : [],
+          missedSightWords: Array.isArray(body.missedSightWords) ? body.missedSightWords : [],
+          cleanSightWords: Array.isArray(body.cleanSightWords) ? body.cleanSightWords : []
+        });
+        return reply(200, { ok: true, ...result });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/phonics/settings" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const result = await updateStudentPhonicsSettings({
+          userId: resolved.userId,
+          trackMode: body.trackMode,
+          currentStep: body.currentStep !== undefined ? Number(body.currentStep) : undefined,
+          currentBookIdx: body.currentBookIdx !== undefined ? Number(body.currentBookIdx) : undefined,
+          syncBook: body.syncBook !== undefined ? Boolean(body.syncBook) : true,
+          resetTodayDone: Boolean(body.resetTodayDone),
+          resetWeakItems: Boolean(body.resetWeakItems)
+        });
+        return reply(200, { ok: true, ...result });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    // 4-F. Standalone Alphabet A-Z Session Progress APIs
+    if (pathname === "/api/alphabet/progress" && req.method === "GET") {
+      try {
+        const resolved = await resolveTargetStudentId(auth, urlObj.searchParams.get("userId"));
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const progress = await getStudentAlphabetProgress(resolved.userId);
+        return reply(200, { ok: true, progress });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/alphabet/progress" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body?.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const progress = await saveStudentAlphabetProgress({ ...(body || {}), userId: resolved.userId });
+        return reply(200, { ok: true, progress });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    // 5. Teacher SaaS 4th-Week AI Recommended Questions & Parent Feedback (AI Guarded)
+    if (pathname === "/api/teacher/questions" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      if (!canUseAiGeneration(auth)) {
+        return reply(403, { ok: false, error: "이 학원은 AI 코칭 질문 생성 기능이 비활성화되어 있습니다." });
+      }
+      const body = await parseJsonBody(req);
+      const questions = generateTeacherQuestions({
+        studentName: String(body.studentName || "김하준").slice(0, 40),
+        bookTitle: String(body.bookTitle || "Popo and the Ocean Friends").slice(0, 120),
+        weakPoints: Array.isArray(body.weakPoints) ? body.weakPoints.slice(0, 10) : [],
+        strongPoints: Array.isArray(body.strongPoints) ? body.strongPoints.slice(0, 10) : [],
+        coreExpressions: Array.isArray(body.coreExpressions) ? body.coreExpressions.slice(0, 8) : []
+      });
+      return reply(200, { questions });
+    }
+
+    if (pathname === "/api/teacher/parent-feedback" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      if (!canUseAiGeneration(auth)) {
+        return reply(403, { ok: false, error: "이 학원은 AI 학부모 피드백 생성 기능이 비활성화되어 있습니다." });
+      }
+      const body = await parseJsonBody(req);
+      let resolvedUid = "";
+      if (body.userId) {
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        resolvedUid = resolved.userId;
+      }
+      const recs = resolvedUid ? await listStudentRecordings(resolvedUid) : [];
+      const message = await generateParentFeedbackMessage({
+        studentName: String(body.studentName || "학생").slice(0, 40),
+        level: String(body.level || "Level 2").slice(0, 40),
+        bookTitle: String(body.bookTitle || "").slice(0, 120),
+        weeklyProgress: body.weeklyProgress || {},
+        recordingsSummary: recs.slice(0, 5).map((r) => ({
+          week_num: r.week_num,
+          weak_words: r.ai_feedback?.weak_words || [],
+          pronunciation_tip_kr: r.ai_feedback?.pronunciation_tip_kr || ""
+        }))
+      });
+      return reply(200, { ok: true, message });
+    }
+
+    // 5.5 Student Voice Recordings (Tenant + Self Scoped)
+    if (pathname === "/api/recordings" && req.method === "GET") {
+      const requestedUid = urlObj.searchParams.get("userId");
+      if (requestedUid) {
+        const resolved = await resolveTargetStudentId(auth, requestedUid);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const recordings = await listStudentRecordings(resolved.userId);
+        return reply(200, { ok: true, recordings });
+      }
+      if (!requireTeacher(auth)) return;
+      const recordings = await listStudentRecordings(null, { academyId: auth.academyId });
+      return reply(200, { ok: true, recordings });
+    }
+
+    if (pathname === "/api/recordings" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req, 8 * 1024 * 1024);
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const bookId = String(body.bookId || "").trim();
+        if (!bookId) {
+          return reply(400, { ok: false, error: "bookId is required." });
+        }
+        if (bookId.startsWith("song:")) {
+          const songMeta = await getSongMetaById(bookId.slice(5));
+          if (!songMeta || !canAccessSong(songMeta, auth)) {
+            return reply(403, { ok: false, error: "시즌송 접근 권한이 없습니다." });
+          }
+        } else {
+          const bookMeta = await getBookMetaById(bookId);
+          if (!bookMeta || !canAccessBook(bookMeta, auth)) {
+            return reply(403, { ok: false, error: "원서 접근 권한이 없습니다." });
+          }
+        }
+        const rawAudio = String(body.audioDataUrl || "");
+        const audioDataUrl =
+          rawAudio.startsWith("data:audio/") || rawAudio.startsWith("data:video/")
+            ? rawAudio
+            : "";
+        const saved = await saveStudentRecording({
+          userId: resolved.userId,
+          bookId,
+          weekNum: Number(body.weekNum) || 1,
+          repeatNum: Number(body.repeatNum) || 1,
+          transcript: String(body.transcript || ""),
+          audioDataUrl,
+          expectedText: String(body.expectedText || ""),
+          level: String(body.level || "Level 2")
+        });
+        return reply(200, { ok: true, recording: saved });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    // 6. Natural Storyteller TTS endpoint (Public + Shared Audio Cache so /vocab-check works without login)
     if (pathname === "/api/tts" && req.method === "POST") {
       const apiKey = process.env.OPENAI_API_KEY;
       if (!apiKey) {
-        res.writeHead(204, SECURITY_HEADERS);
+        res.writeHead(204, { ...SECURITY_HEADERS, ...getCorsHeaders(req) });
         res.end();
         return;
       }
       const body = await parseJsonBody(req);
       const rawInputText = String(body.text || "").trim().slice(0, 1500);
       if (!rawInputText) {
-        return sendJson(res, 400, { error: "text is required" });
+        return reply(400, { error: "text is required" });
       }
       const persona = String(body.persona || "default").trim();
       const isPopoKo = persona === "popo_ko";
@@ -1096,7 +1962,7 @@ function normalizeTextForTtsServer(rawText) {
           ? "aeh"
           : normalizeTextForTtsServer(rawInputText);
       const isSingleWord = !isPopoKo && !isPhonemeShortA && !/\s/.test(text);
-      const rawSpeed = Number(body.speed) || (isPopoKo ? 1.02 : 0.90);
+      const rawSpeed = Number(body.speed) || (isPopoKo ? 1.02 : 0.9);
       const speed = isPopoKo
         ? Math.min(1.15, Math.max(0.85, rawSpeed))
         : isPhonemeShortA
@@ -1104,12 +1970,11 @@ function normalizeTextForTtsServer(rawText) {
           : isSingleWord
             ? 0.85
             : rawSpeed < 0.85
-              ? 0.80
-              : 0.90;
+              ? 0.8
+              : 0.9;
       const voice = isPopoKo
         ? String(body.voice || "coral")
         : String(body.voice || process.env.OPENAI_TTS_VOICE || "shimmer");
-      const crypto = require("node:crypto");
       const rawKey = isPopoKo
         ? `v4_popo_ko|${voice}|${speed.toFixed(2)}|${text}`
         : isPhonemeShortA
@@ -1122,6 +1987,7 @@ function normalizeTextForTtsServer(rawText) {
       if (cache.has(cacheKey)) {
         res.writeHead(200, {
           ...SECURITY_HEADERS,
+          ...getCorsHeaders(req),
           "Content-Type": "audio/mpeg",
           "Cache-Control": "public, max-age=86400"
         });
@@ -1129,13 +1995,13 @@ function normalizeTextForTtsServer(rawText) {
         return;
       }
 
-      // Check permanent PostgreSQL / SQLite TTS cache before calling OpenAI
       const dbAudio = await getCachedTtsAudio(cacheKey);
       if (dbAudio) {
         if (cache.size >= 1200) cache.delete(cache.keys().next().value);
         cache.set(cacheKey, dbAudio);
         res.writeHead(200, {
           ...SECURITY_HEADERS,
+          ...getCorsHeaders(req),
           "Content-Type": "audio/mpeg",
           "Cache-Control": "public, max-age=86400"
         });
@@ -1183,7 +2049,7 @@ function normalizeTextForTtsServer(rawText) {
       }
 
       if (!ttsRes.ok) {
-        res.writeHead(204, SECURITY_HEADERS);
+        res.writeHead(204, { ...SECURITY_HEADERS, ...getCorsHeaders(req) });
         res.end();
         return;
       }
@@ -1198,6 +2064,7 @@ function normalizeTextForTtsServer(rawText) {
 
       res.writeHead(200, {
         ...SECURITY_HEADERS,
+        ...getCorsHeaders(req),
         "Content-Type": "audio/mpeg",
         "Cache-Control": "public, max-age=86400"
       });
@@ -1229,7 +2096,6 @@ function normalizeTextForTtsServer(rawText) {
       return;
     }
 
-    // Do not serve SPA index.html for missing static assets/API files (prevents CSS/JS MIME errors)
     if (
       pathname.startsWith("/assets/") ||
       pathname.startsWith("/vocab-images/") ||
@@ -1241,7 +2107,7 @@ function normalizeTextForTtsServer(rawText) {
       return;
     }
 
-    // Fallback to index.html for SPA routes (/student, /student/learn, /student/curriculum, /teacher/*)
+    // Fallback to index.html for SPA routes
     const indexPath = path.join(SERVE_DIR, "index.html");
     if (fs.existsSync(indexPath)) {
       res.writeHead(200, {
@@ -1257,7 +2123,7 @@ function normalizeTextForTtsServer(rawText) {
     res.end("Not Found");
   } catch (err) {
     console.error("Server error:", err);
-    sendJson(res, 500, { error: "Internal Server Error" });
+    reply(500, { error: "Internal Server Error" });
   }
 });
 
@@ -1300,8 +2166,6 @@ async function startServer() {
     console.log(`🌊 BADA 영어 웹 서비스가 실행되었습니다: http://localhost:${PORT} (DB Engine: ${info.engine.toUpperCase()})`);
   });
 
-  // Automatically upgrade any un-analyzed / fallback-analyzed books in DB using configured external LLM
-  // Guarded so booting/redeploying never auto-generates illustrations without explicit opt-in.
   if (process.env.AUTO_ILLUSTRATE_ON_BOOT === "true") {
     reanalyzeAllBooksWithLLM({ force: false })
       .then((res) => {

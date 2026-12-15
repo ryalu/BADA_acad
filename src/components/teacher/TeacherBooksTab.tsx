@@ -3,7 +3,8 @@ import type {
   Book,
   BookArtStylePreset,
   BookLearningGoal,
-  BookPageBlueprint
+  BookPageBlueprint,
+  TeacherAccount
 } from "../../types";
 import { ALL_BADA_LEVELS, getBookSentences } from "../../utils/bookHelpers";
 import { playSoftTone } from "../../utils/speech";
@@ -13,6 +14,8 @@ import { BookPageStudioPanel } from "./BookPageStudioPanel";
 
 interface TeacherBooksTabProps {
   books: Book[];
+  loggedTeacher?: TeacherAccount;
+  canUseAi?: boolean;
   onDataUpdated: (payload: { books?: Book[] }) => void;
 }
 
@@ -34,7 +37,12 @@ const STYLE_PRESET_OPTIONS: { value: BookArtStylePreset; label: string }[] = [
   { value: "cinematic_digital", label: "영화 같은 시네마틱 페인팅" }
 ];
 
-export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataUpdated }) => {
+export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({
+  books,
+  loggedTeacher,
+  canUseAi = true,
+  onDataUpdated
+}) => {
   const [editingBookId, setEditingBookId] = useState<string | null>(null);
   const [bookLevelFilter, setBookLevelFilter] = useState<string>("ALL");
   const [bookTitle, setBookTitle] = useState("");
@@ -46,14 +54,23 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
   const [inheritFromBookId, setInheritFromBookId] = useState("");
   const [characterNote, setCharacterNote] = useState("");
   const [pagesDraft, setPagesDraft] = useState<BookPageBlueprint[]>([]);
-  const [skipAutoIllustrations, setSkipAutoIllustrations] = useState(false);
+  const [skipAutoIllustrations, setSkipAutoIllustrations] = useState(!canUseAi);
   const [bookEnText, setBookEnText] = useState("");
   const [bookKrText, setBookKrText] = useState("");
   const [bookResultMsg, setBookResultMsg] = useState("");
   const [bookSaving, setBookSaving] = useState(false);
   const [bookRegenerating, setBookRegenerating] = useState(false);
+  const [togglingVisId, setTogglingVisId] = useState<string | null>(null);
   const [illusRefreshKey, setIllusRefreshKey] = useState(0);
   const mountedRef = useRef(true);
+
+  const editingBook = editingBookId ? books.find((b) => b.id === editingBookId) || null : null;
+  const isBookEditable =
+    !editingBook ||
+    !loggedTeacher ||
+    Boolean(loggedTeacher.is_super_admin) ||
+    !editingBook.academy_id ||
+    editingBook.academy_id === loggedTeacher.academy_id;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -71,6 +88,7 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
     setBookResultMsg("");
     try {
       const endpoint = editingBookId ? "/api/books/update" : "/api/books/create";
+      const effectiveSkipAuto = !canUseAi || skipAutoIllustrations;
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -87,7 +105,7 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
             inherit_from_book_id: inheritFromBookId || "",
             character_note: characterNote.trim()
           },
-          skipAutoIllustrations,
+          skipAutoIllustrations: effectiveSkipAuto,
           full_text: bookEnText.trim(),
           korean_text: bookKrText.trim()
         })
@@ -103,7 +121,7 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
           setInheritFromBookId("");
           setCharacterNote("");
           setPagesDraft([]);
-          setSkipAutoIllustrations(false);
+          setSkipAutoIllustrations(!canUseAi);
           setBookEnText("");
           setBookKrText("");
         }
@@ -112,7 +130,7 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
             (data.book.vocab || []).length
           }개, 문장 해석 ${(data.book.sentence_translations || []).length}개, 스피킹 질문 ${
             (data.book.speaking_questions || []).length
-          }개가 저장되었습니다.${!editingBookId && !skipAutoIllustrations ? " (표지·삽화가 백그라운드에서 자동 생성됩니다)" : ""}`
+          }개가 저장되었습니다.${!editingBookId && !effectiveSkipAuto ? " (표지·삽화가 백그라운드에서 자동 생성됩니다)" : ""}`
         );
         playSoftTone(820, 0.18);
       } else {
@@ -210,12 +228,36 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
     setInheritFromBookId(b.art_direction?.inherit_from_book_id || "");
     setCharacterNote(b.art_direction?.character_note || "");
     setPagesDraft(Array.isArray(b.pages) ? b.pages : []);
-    setSkipAutoIllustrations(Boolean(b.art_direction?.has_prepared_art));
+    setSkipAutoIllustrations(!canUseAi || Boolean(b.art_direction?.has_prepared_art));
     setBookEnText(b.full_text || "");
     setBookKrText((b.sentence_translations || []).map((st) => st.kr).join("\n"));
     setIllusRefreshKey((k) => k + 1);
     setBookResultMsg(`《${b.title}》 교재를 수정 모드로 불러왔습니다.`);
     playSoftTone(600, 0.1);
+  };
+
+  const handleToggleBookVisibility = async (b: Book) => {
+    if (!loggedTeacher?.is_super_admin || togglingVisId) return;
+    const nextVis = b.visibility === "public" ? "academy_only" : "public";
+    setTogglingVisId(b.id);
+    try {
+      const res = await fetch("/api/admin/books/visibility", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bookId: b.id, visibility: nextVis })
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        onDataUpdated({ books: data.books });
+        setBookResultMsg(
+          `《${b.title}》 공개 범위가 ${nextVis === "public" ? "공개" : "본원 전용"}로 변경되었습니다.`
+        );
+      } else {
+        setBookResultMsg(data.error || "공개 범위 변경에 실패했습니다.");
+      }
+    } finally {
+      setTogglingVisId(null);
+    }
   };
 
   const handleResetNewBookMode = () => {
@@ -227,7 +269,7 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
     setInheritFromBookId("");
     setCharacterNote("");
     setPagesDraft([]);
-    setSkipAutoIllustrations(false);
+    setSkipAutoIllustrations(!canUseAi);
     setBookEnText("");
     setBookKrText("");
     setBookResultMsg("");
@@ -414,21 +456,28 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
             stylePreset={stylePreset}
             characterNote={characterNote}
             pagesDraft={pagesDraft}
+            canUseAi={canUseAi}
+            readOnly={!isBookEditable}
             onChangePagesDraft={setPagesDraft}
             onSyncTextFromPages={setBookEnText}
             onDataUpdated={onDataUpdated}
             onStatusMsg={setBookResultMsg}
           />
 
-          <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={skipAutoIllustrations}
-              onChange={(e) => setSkipAutoIllustrations(e.target.checked)}
-              className="rounded border-slate-300"
-            />
-            준비된 삽화를 직접 첨부할 예정 (저장 시 AI 자동 삽화 생성 건너뛰기)
-          </label>
+          {canUseAi ? (
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={skipAutoIllustrations}
+                disabled={!isBookEditable}
+                onChange={(e) => setSkipAutoIllustrations(e.target.checked)}
+                className="rounded border-slate-300"
+              />
+              준비된 삽화를 직접 첨부할 예정 (저장 시 AI 자동 삽화 생성 건너뛰기)
+            </label>
+          ) : (
+            <p className="text-xs text-slate-600">직접 삽화 업로드 사용 가능</p>
+          )}
 
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">
@@ -447,17 +496,19 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
             <button
               type="button"
               onClick={handleCreateBook}
-              disabled={bookSaving || bookRegenerating}
+              disabled={bookSaving || bookRegenerating || !isBookEditable}
               className="px-5 py-2.5 rounded-full btn-slate-glass text-sm font-bold disabled:opacity-60"
             >
               {bookSaving
-                ? "저장 및 AI 분석 중..."
+                ? canUseAi
+                  ? "저장 및 AI 분석 중..."
+                  : "저장 중..."
                 : editingBookId
                   ? "수정 내용 저장하기"
                   : "신규 원서 등록하기"}
             </button>
 
-            {editingBookId && (
+            {editingBookId && canUseAi && isBookEditable && (
               <button
                 type="button"
                 onClick={handleRegenerateBookAI}
@@ -466,6 +517,12 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
               >
                 {bookRegenerating ? "AI 분석 · 삽화 재생성 중..." : "AI 분석 · 삽화 다시 생성"}
               </button>
+            )}
+
+            {!isBookEditable && (
+              <span className="text-xs font-semibold text-amber-800">
+                다른 학원/플랫폼 공개 원서는 읽기 전용입니다.
+              </span>
             )}
           </div>
 
@@ -513,30 +570,56 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({ books, onDataU
               .map((b) => {
                 const sCount = getBookSentences(b).length;
                 const isEditing = editingBookId === b.id;
+                const isVisPublic = b.visibility === "public";
                 return (
-                  <button
+                  <div
                     key={b.id}
-                    type="button"
-                    onClick={() => handleSelectBookForEdit(b)}
-                    className={`w-full text-left py-3 px-2 flex items-center gap-3.5 transition ${
+                    className={`w-full py-3 px-2 flex items-center gap-2.5 transition ${
                       isEditing ? "bg-sky-50/80 border-l-4 border-sky-600 pl-3" : "hover:bg-[#f4efe5]/70"
                     }`}
                   >
-                    <BookCover book={b} size="sm" />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <strong className="text-sm text-slate-900 truncate">{b.title}</strong>
-                        <span className="text-[11px] font-bold text-sky-700 shrink-0">
-                          {b.level}
+                    <button
+                      type="button"
+                      onClick={() => handleSelectBookForEdit(b)}
+                      className="flex-1 min-w-0 flex items-center gap-3.5 text-left"
+                    >
+                      <BookCover book={b} size="sm" />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <strong className="text-sm text-slate-900 truncate">{b.title}</strong>
+                          <span className="text-[11px] font-bold text-sky-700 shrink-0">
+                            {b.level}
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-500 truncate">{b.subtitle_kr}</div>
+                        <div className="text-[11px] text-slate-400">
+                          문장 {sCount}개 · 단어 {(b.vocab || []).length}개 · 질문{" "}
+                          {(b.speaking_questions || []).length}개
+                        </div>
+                      </div>
+                    </button>
+                    {loggedTeacher?.is_super_admin ? (
+                      <button
+                        type="button"
+                        disabled={togglingVisId === b.id}
+                        onClick={() => void handleToggleBookVisibility(b)}
+                        className={`px-2 py-1 rounded text-[11px] font-semibold border shrink-0 transition disabled:opacity-50 ${
+                          isVisPublic
+                            ? "bg-sky-50 border-sky-200 text-sky-800 hover:bg-sky-100"
+                            : "bg-[#f2ece1] border-[#e5dcc9] text-slate-700 hover:bg-[#e8dfd1]"
+                        }`}
+                        title="원서 공개 범위 전환"
+                      >
+                        {isVisPublic ? "공개" : "본원 전용"}
+                      </button>
+                    ) : (
+                      isVisPublic && (
+                        <span className="text-[11px] font-semibold text-slate-400 shrink-0">
+                          공개
                         </span>
-                      </div>
-                      <div className="text-xs text-slate-500 truncate">{b.subtitle_kr}</div>
-                      <div className="text-[11px] text-slate-400">
-                        문장 {sCount}개 · 단어 {(b.vocab || []).length}개 · 질문{" "}
-                        {(b.speaking_questions || []).length}개
-                      </div>
-                    </div>
-                  </button>
+                      )
+                    )}
+                  </div>
                 );
               })}
           </div>

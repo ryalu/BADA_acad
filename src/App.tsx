@@ -1,10 +1,21 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Compass, LogOut } from "lucide-react";
-import type { Book, PhonicsCurriculumTier, SeasonalSong, StudentUser, TeacherAccount } from "./types";
+import { ArrowLeft, Compass, LogOut, Settings } from "lucide-react";
+import type {
+  Academy,
+  AcademyJoinRequest,
+  Book,
+  PendingJoinRequest,
+  PhonicsCurriculumTier,
+  SeasonalSong,
+  StudentUser,
+  TeacherAccount
+} from "./types";
 import { getStudentCurrentWeek } from "./utils/bookHelpers";
+import { clearAuthToken } from "./utils/auth";
 import { isPhonicsDecodableBookId } from "./data/phonicsKindergarten";
 import { EntryPortal } from "./components/EntryPortal";
 import { StudentHome } from "./components/StudentHome";
+import { StudentSettingsView } from "./components/StudentSettingsView";
 import { StorybookReader } from "./components/StorybookReader";
 import { FlashcardDeck } from "./components/FlashcardDeck";
 import { SpeakingStage } from "./components/SpeakingStage";
@@ -61,15 +72,18 @@ function writePersistedValue(key: string, value: string | null) {
 }
 
 export default function App() {
+  const [authActorType, setAuthActorType] = useState<"student" | "teacher" | null>(null);
+  const [academy, setAcademy] = useState<Academy | null>(null);
+  const [joinRequests, setJoinRequests] = useState<AcademyJoinRequest[]>([]);
+  const [pendingJoinRequest, setPendingJoinRequest] = useState<PendingJoinRequest | null>(null);
+
   const [users, setUsers] = useState<StudentUser[]>([]);
   const [teachers, setTeachers] = useState<TeacherAccount[]>([]);
   const [books, setBooks] = useState<Book[]>([]);
   const [phonicsCurriculum, setPhonicsCurriculum] = useState<PhonicsCurriculumTier[]>([]);
   const [seasonalSongs, setSeasonalSongs] = useState<SeasonalSong[]>([]);
   const [selectedSongId, setSelectedSongId] = useState<string>("");
-  const [selectedUserId, setSelectedUserId] = useState<string>(
-    () => readPersistedValue(STORAGE_ACTIVE_STUDENT_KEY) || "stu_hajun"
-  );
+  const [selectedUserId, setSelectedUserId] = useState<string>("");
   const [loggedTeacher, setLoggedTeacher] = useState<TeacherAccount | null>(null);
   const [route, setRoute] = useState<string>(() => window.location.pathname || "/");
   const [currentWeek, setCurrentWeek] = useState<1 | 2 | 3 | 4>(1);
@@ -90,36 +104,82 @@ export default function App() {
 
   const isVocabGradingRoute = route === "/vocab-check" || route.startsWith("/vocab-check/");
 
+  const navigate = (path: string, replace = false) => {
+    const clean = path || "/";
+    if (window.location.pathname !== clean) {
+      if (replace) {
+        window.history.replaceState({}, "", clean);
+      } else {
+        window.history.pushState({}, "", clean);
+      }
+    }
+    setRoute(clean);
+  };
+
+  const resetAuthState = () => {
+    setAuthActorType(null);
+    setAcademy(null);
+    setJoinRequests([]);
+    setPendingJoinRequest(null);
+    setLoggedTeacher(null);
+    setUsers([]);
+    setTeachers([]);
+    setBooks([]);
+    setSeasonalSongs([]);
+    setSelectedUserId("");
+  };
+
   const loadBootstrap = async () => {
     setApiError(false);
     try {
       const res = await fetch("/api/bootstrap");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      if (data.users?.length) {
-        setUsers(data.users);
+
+      if (!data.authenticated) {
+        clearAuthToken();
+        resetAuthState();
+        return;
+      }
+
+      const actorType = data.actorType === "teacher" ? "teacher" : "student";
+      setAuthActorType(actorType);
+      setAcademy(data.academy || null);
+      setJoinRequests(Array.isArray(data.joinRequests) ? data.joinRequests : []);
+      setPendingJoinRequest(data.pendingJoinRequest || null);
+
+      const loadedUsers: StudentUser[] = Array.isArray(data.users) ? data.users : [];
+      const loadedTeachers: TeacherAccount[] = Array.isArray(data.teachers) ? data.teachers : [];
+      setUsers(loadedUsers);
+      setTeachers(loadedTeachers);
+      setBooks(Array.isArray(data.books) ? data.books : []);
+      setPhonicsCurriculum(Array.isArray(data.phonicsCurriculum) ? data.phonicsCurriculum : []);
+      setSeasonalSongs(Array.isArray(data.seasonalSongs) ? data.seasonalSongs : []);
+
+      if (actorType === "teacher") {
+        const activeTeacher = data.loggedTeacher || loadedTeachers[0] || null;
+        setLoggedTeacher(activeTeacher);
+        if (activeTeacher) {
+          writePersistedValue(STORAGE_ACTIVE_TEACHER_KEY, activeTeacher.id);
+        }
         const savedStudentId = readPersistedValue(STORAGE_ACTIVE_STUDENT_KEY);
         const targetStudent =
-          data.users.find((u: StudentUser) => u.id === savedStudentId) || data.users[0];
-        setSelectedUserId(targetStudent.id);
-        writePersistedValue(STORAGE_ACTIVE_STUDENT_KEY, targetStudent.id);
-        setCurrentWeek(getStudentCurrentWeek(targetStudent));
-      }
-      if (data.teachers?.length) {
-        setTeachers(data.teachers);
-        const savedTeacherId = readPersistedValue(STORAGE_ACTIVE_TEACHER_KEY);
-        const targetTeacher =
-          data.teachers.find((t: TeacherAccount) => t.id === savedTeacherId) || data.teachers[0];
-        setLoggedTeacher(targetTeacher);
-      }
-      if (data.books?.length) {
-        setBooks(data.books);
-      }
-      if (data.phonicsCurriculum?.length) {
-        setPhonicsCurriculum(data.phonicsCurriculum);
-      }
-      if (Array.isArray(data.seasonalSongs)) {
-        setSeasonalSongs(data.seasonalSongs);
+          loadedUsers.find((u) => u.id === savedStudentId) || loadedUsers[0] || null;
+        setSelectedUserId(targetStudent?.id || "");
+        if (targetStudent) {
+          writePersistedValue(STORAGE_ACTIVE_STUDENT_KEY, targetStudent.id);
+          setCurrentWeek(getStudentCurrentWeek(targetStudent));
+        }
+      } else {
+        setLoggedTeacher(null);
+        const stu: StudentUser | null = data.currentUser || loadedUsers[0] || null;
+        if (stu) {
+          setSelectedUserId(stu.id);
+          writePersistedValue(STORAGE_ACTIVE_STUDENT_KEY, stu.id);
+          setCurrentWeek(getStudentCurrentWeek(stu));
+        } else {
+          setSelectedUserId("");
+        }
       }
     } catch {
       setApiError(true);
@@ -131,7 +191,7 @@ export default function App() {
   useEffect(() => {
     if (!isVocabGradingRoute && !bootstrapStartedRef.current) {
       bootstrapStartedRef.current = true;
-      loadBootstrap();
+      void loadBootstrap();
     }
   }, [isVocabGradingRoute]);
 
@@ -143,16 +203,43 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  const navigate = (path: string) => {
-    const clean = path || "/";
-    if (window.location.pathname !== clean) {
-      window.history.pushState({}, "", clean);
+  // Enforce clean URL matching authenticated role (never expose stale /student or /teacher routes unauthenticated)
+  useEffect(() => {
+    if (loading || isVocabGradingRoute) return;
+    if (!authActorType) {
+      if (route !== "/") {
+        navigate("/", true);
+      }
+      return;
     }
-    setRoute(clean);
+    if (authActorType === "teacher" && !route.startsWith("/teacher")) {
+      navigate("/teacher", true);
+      return;
+    }
+    if (authActorType === "student" && !route.startsWith("/student")) {
+      navigate("/student", true);
+    }
+  }, [loading, isVocabGradingRoute, authActorType, route]);
+
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // ignore network hiccup on logout
+    }
+    clearAuthToken();
+    writePersistedValue(STORAGE_ACTIVE_STUDENT_KEY, null);
+    writePersistedValue(STORAGE_ACTIVE_TEACHER_KEY, null);
+    writePersistedValue(STORAGE_CURR_SUBVIEW_KEY, null);
+    setCurrSubview("hub");
+    resetAuthState();
+    navigate("/", true);
   };
 
   const currentUser = users.find((u) => u.id === selectedUserId) || users[0];
-  const currentBook = books.find((b) => b.id === currentUser?.current_book_id) || books[0];
+  const currentBook = currentUser?.current_book_id
+    ? books.find((b) => b.id === currentUser.current_book_id)
+    : undefined;
 
   const handleSelectStudent = (userId: string) => {
     setSelectedUserId(userId);
@@ -223,42 +310,32 @@ export default function App() {
 
   if (loading) {
     return (
-      <>
-        <OceanBackdrop />
-        <div className="min-h-screen bg-transparent flex flex-col items-center justify-center gap-4 px-4">
-          <div className="relative flex items-center justify-center w-36 h-24">
-            <img
-              src="/assets/popo-3d.jpg"
-              alt="헤엄치는 포포"
-              className="w-20 h-20 rounded-full object-cover border-2 border-cyan-300 shadow-lg animate-popo-swim"
-            />
-            <span className="animate-bubble-1 absolute right-4 top-3 w-3 h-3 rounded-full bg-white/80 border border-cyan-300" />
-            <span className="animate-bubble-2 absolute right-2 top-7 w-2 h-2 rounded-full bg-white/75 border border-cyan-300" />
-          </div>
-          <div className="text-center space-y-1">
-            <p className="text-base font-bold text-slate-800">BADA 영어를 불러오는 중입니다...</p>
-            <p className="text-xs text-sky-700 font-medium">아기 고래 포포가 바닷길을 안내하고 있어요</p>
-          </div>
-        </div>
-      </>
+      <div className="min-h-screen bg-[#fdfaf2] flex flex-col items-center justify-center gap-3 px-4">
+        <img
+          src="/assets/popo-3d.jpg"
+          alt="BADA English"
+          className="w-12 h-12 rounded-full object-cover border border-[#e5dcc9]"
+        />
+        <p className="text-sm font-semibold text-slate-700">불러오는 중입니다...</p>
+      </div>
     );
   }
 
-  if (apiError && users.length === 0) {
+  if (apiError && !authActorType) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center px-4">
-        <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-3 shadow-sm">
-          <h2 className="text-lg font-bold text-slate-900">백엔드 서버에 연결할 수 없습니다</h2>
-          <p className="text-sm text-slate-600 leading-relaxed">
-            학생·선생님·원서 데이터를 불러오려면 별도 터미널에서 백엔드 서버(<code>npm run dev</code>)가 함께 실행 중이어야 합니다.
+      <div className="min-h-screen bg-[#fdfaf2] flex items-center justify-center px-4">
+        <div className="max-w-sm w-full bg-white border border-[#e5dcc9] rounded-xl p-6 text-center space-y-3">
+          <h2 className="text-base font-bold text-slate-900">서버에 연결할 수 없습니다</h2>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            잠시 후 다시 시도해 주세요.
           </p>
           <button
             type="button"
             onClick={() => {
               setLoading(true);
-              loadBootstrap();
+              void loadBootstrap();
             }}
-            className="px-5 py-2.5 rounded-xl btn-water-glass text-sm font-bold"
+            className="px-5 py-2.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-sm font-semibold cursor-pointer"
           >
             다시 연결하기
           </button>
@@ -267,46 +344,34 @@ export default function App() {
     );
   }
 
-  // 1. Entry Portal (/)
-  if (route === "/" || (!route.startsWith("/student") && !route.startsWith("/teacher") && !isVocabGradingRoute)) {
+  // 1. Entry Portal (Unauthenticated)
+  if (!authActorType) {
     return (
-      <>
-        <OceanBackdrop />
-        <EntryPortal
-          users={users}
-          teachers={teachers}
-          books={books}
-          selectedUserId={selectedUserId}
-          onSelectStudent={handleSelectStudent}
-          onOpenVocabGrading={() => navigate("/vocab-check")}
-          onStudentLoginSuccess={(user) => {
-            setSelectedUserId(user.id);
-            writePersistedValue(STORAGE_ACTIVE_STUDENT_KEY, user.id);
-            setCurrentWeek(getStudentCurrentWeek(user));
-            navigate("/student");
-          }}
-          onTeacherLoginSuccess={(teacher) => {
-            setLoggedTeacher(teacher);
-            writePersistedValue(STORAGE_ACTIVE_TEACHER_KEY, teacher.id);
-            navigate("/teacher");
-          }}
-        />
-      </>
+      <EntryPortal
+        onAuthSuccess={async ({ actorType }) => {
+          setLoading(true);
+          await loadBootstrap();
+          navigate(actorType === "teacher" ? "/teacher" : "/student", true);
+        }}
+        onOpenVocabGrading={() => navigate("/vocab-check")}
+      />
     );
   }
 
   // 2. Teacher Dashboard (/teacher*)
-  if (route.startsWith("/teacher")) {
+  if (authActorType === "teacher" && loggedTeacher) {
     const teacherTab: TeacherTab =
-      route.includes("/coaching") || route.includes("/reports")
-        ? "coaching"
-        : route.includes("/worksheets")
-          ? "worksheets"
-          : route.includes("/songs")
-            ? "songs"
-            : route.includes("/database")
-              ? "database"
-              : "home";
+      route.includes("/admin") && loggedTeacher.is_super_admin
+        ? "admin"
+        : route.includes("/coaching") || route.includes("/reports")
+          ? "coaching"
+          : route.includes("/worksheets")
+            ? "worksheets"
+            : route.includes("/songs")
+              ? "songs"
+              : route.includes("/database")
+                ? "database"
+                : "home";
 
     return (
       <>
@@ -318,7 +383,9 @@ export default function App() {
           teachers={teachers}
           books={books}
           seasonalSongs={seasonalSongs}
-          loggedTeacher={loggedTeacher || teachers[0]}
+          academy={academy}
+          joinRequests={joinRequests}
+          loggedTeacher={loggedTeacher}
           selectedUserId={selectedUserId}
           onSelectStudent={handleSelectStudent}
           onDataUpdated={(payload) => {
@@ -327,25 +394,24 @@ export default function App() {
             if (payload.books) setBooks(payload.books);
             if (payload.seasonalSongs) setSeasonalSongs(payload.seasonalSongs);
             if (payload.loggedTeacher) setLoggedTeacher(payload.loggedTeacher);
+            if (payload.academy !== undefined) setAcademy(payload.academy);
+            if (payload.joinRequests) setJoinRequests(payload.joinRequests);
           }}
-          onLogout={() => {
-            writePersistedValue(STORAGE_ACTIVE_TEACHER_KEY, null);
-            navigate("/");
-          }}
+          onLogout={() => void handleLogout()}
         />
       </>
     );
   }
 
   // 3. Student App (/student*)
-  if (!currentUser || !currentBook) {
+  if (!currentUser) {
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center gap-4">
-        <p className="text-slate-600">등록된 학생 또는 원서 정보가 없습니다.</p>
+      <div className="min-h-screen bg-[#fdfaf2] flex flex-col items-center justify-center gap-4 px-4">
+        <p className="text-sm text-slate-600">사용자 정보를 불러오지 못했습니다.</p>
         <button
           type="button"
-          onClick={() => navigate("/")}
-          className="px-4 py-2 rounded-xl btn-water-glass text-sm font-bold"
+          onClick={() => void handleLogout()}
+          className="px-4 py-2 rounded-lg bg-[#0284c7] text-white text-sm font-semibold cursor-pointer"
         >
           로그인 화면으로
         </button>
@@ -365,13 +431,14 @@ export default function App() {
             ? "curriculum"
             : route.includes("/treasure")
               ? "treasure"
-              : "home";
+              : route.includes("/settings")
+                ? "settings"
+                : "home";
 
   return (
     <div className="min-h-screen bg-transparent flex flex-col">
       <OceanBackdrop />
-      {/* Compact Student Header (shown on Home Map & Treasure Bookshelf; hidden on Learn & Curriculum for larger workspace) */}
-      {(studentPage === "home" || studentPage === "treasure") && (
+      {(studentPage === "home" || studentPage === "treasure" || studentPage === "settings") && (
         <header className="bg-[#fbf8f2]/80 backdrop-blur-md border-b border-[#e8dfd1] px-4 md:px-8 py-2.5 sticky top-0 z-40">
           <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
             <div
@@ -416,20 +483,29 @@ export default function App() {
               </button>
             </nav>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5">
               <div className="hidden sm:block text-right">
                 <div className="text-xs font-bold text-slate-800">{currentUser.name}</div>
-                <div className="text-[11px] text-slate-500 truncate max-w-[160px]">{currentBook.title}</div>
+                <div className="text-[11px] text-slate-500 truncate max-w-[160px]">
+                  {currentBook?.title || academy?.name || "개인 학습"}
+                </div>
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  writePersistedValue(STORAGE_ACTIVE_STUDENT_KEY, null);
-                  writePersistedValue(STORAGE_CURR_SUBVIEW_KEY, null);
-                  setCurrSubview("hub");
-                  navigate("/");
-                }}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700 text-xs font-bold transition"
+                onClick={() => navigate("/student/settings")}
+                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+                  studentPage === "settings"
+                    ? "btn-water-glass"
+                    : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
+                }`}
+              >
+                <Settings className="w-3.5 h-3.5" />
+                설정
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700 text-xs font-bold transition cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 로그아웃
@@ -467,6 +543,23 @@ export default function App() {
               navigate("/student/song");
             }}
             onOpenAlphabet={() => navigate("/student/alphabet")}
+            onOpenSettings={() => navigate("/student/settings")}
+          />
+        )}
+
+        {studentPage === "settings" && (
+          <StudentSettingsView
+            user={currentUser}
+            academy={academy}
+            books={books}
+            pendingJoinRequest={pendingJoinRequest}
+            onBackHome={() => navigate("/student")}
+            onUserUpdated={(updatedUser) => {
+              setUsers((prev) => prev.map((u) => (u.id === updatedUser.id ? updatedUser : u)));
+              setCurrentWeek(getStudentCurrentWeek(updatedUser));
+            }}
+            onPendingJoinRequestChanged={setPendingJoinRequest}
+            onAccountDeleted={() => handleLogout()}
           />
         )}
 
@@ -494,98 +587,121 @@ export default function App() {
         )}
 
         {studentPage === "learn" && (
-          <div className={learnStep === 1 ? "" : "space-y-3"}>
-            {/* Clean Hairline Stepper (read-only current week; hidden in StorybookReader step 1) */}
-            {learnStep !== 1 && (
-              <div className="pb-2.5 border-b border-[#e8dfd1] flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+          !currentBook ? (
+            <div className="max-w-md mx-auto py-16 text-center space-y-4">
+              <p className="text-sm font-semibold text-slate-700">선택된 원서가 없습니다.</p>
+              <div className="flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => navigate("/student")}
+                  className="px-4 py-2 rounded-lg bg-[#f2ece1] text-slate-800 text-xs font-semibold cursor-pointer"
+                >
+                  학습 맵으로
+                </button>
+                {currentUser.account_type === "personal" && (
                   <button
                     type="button"
-                    onClick={() => navigate("/student")}
-                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-xs font-bold text-slate-700 transition"
+                    onClick={() => navigate("/student/settings")}
+                    className="px-4 py-2 rounded-lg bg-[#0284c7] text-white text-xs font-semibold cursor-pointer"
                   >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    탐험 맵
+                    원서 고르기
                   </button>
-                  <span className="px-3 py-1 rounded-full btn-water-glass text-xs font-bold">
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className={learnStep === 1 ? "" : "space-y-3"}>
+              {learnStep !== 1 && (
+                <div className="pb-2.5 border-b border-[#e8dfd1] flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => navigate("/student")}
+                      className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-xs font-bold text-slate-700 transition"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      탐험 맵
+                    </button>
+                    <span className="px-3 py-1 rounded-full btn-water-glass text-xs font-bold">
+                      {currentWeek}주차 학습
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {[
+                      { step: 1 as const, label: "1교시 · 원서 읽기" },
+                      { step: 2 as const, label: "2교시 · 단어 카드" },
+                      { step: 3 as const, label: "3교시 · 스피킹" }
+                    ].map((s) => (
+                      <button
+                        key={s.step}
+                        type="button"
+                        onClick={() => setLearnStep(s.step)}
+                        className={`px-3 py-1 rounded-lg text-xs font-bold transition ${learnStep === s.step
+                          ? "btn-water-glass"
+                          : learnStep > s.step
+                            ? "surface-water-glass text-sky-800"
+                            : "bg-slate-100 text-slate-600"
+                          }`}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <span className="hidden md:inline-flex items-center gap-1 text-xs font-semibold text-slate-500">
+                    <Compass className="w-3.5 h-3.5 text-sky-600" />
                     {currentWeek}주차 학습
                   </span>
                 </div>
+              )}
 
-                <div className="flex items-center gap-1.5">
-                  {[
-                    { step: 1 as const, label: "1교시 · 원서 읽기" },
-                    { step: 2 as const, label: "2교시 · 단어 카드" },
-                    { step: 3 as const, label: "3교시 · 스피킹" }
-                  ].map((s) => (
-                    <button
-                      key={s.step}
-                      type="button"
-                      onClick={() => setLearnStep(s.step)}
-                      className={`px-3 py-1 rounded-lg text-xs font-bold transition ${learnStep === s.step
-                        ? "btn-water-glass"
-                        : learnStep > s.step
-                          ? "surface-water-glass text-sky-800"
-                          : "bg-slate-100 text-slate-600"
-                        }`}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
-                </div>
+              {learnStep === 1 && (
+                <StorybookReader
+                  book={currentBook}
+                  weekNum={currentWeek}
+                  userId={currentUser.id}
+                  weekProgress={(currentUser[`progress_w${currentWeek}` as keyof StudentUser] as number) || 0}
+                  onRecordRepeatComplete={({ nextProgress, updatedUser }) => {
+                    setUsers((prev) =>
+                      prev.map((u) =>
+                        u.id === currentUser.id
+                          ? updatedUser || { ...u, [`progress_w${currentWeek}`]: nextProgress }
+                          : u
+                      )
+                    );
+                  }}
+                  onBackHome={() => navigate("/student")}
+                  onGoToFlashcards={() => setLearnStep(2)}
+                  onOpenPhonicsTest={
+                    isPhonicsDecodableBookId(currentBook.id)
+                      ? () => {
+                          setCurrSubview("kindergarten_phonics_test");
+                          navigate("/student/curriculum");
+                        }
+                      : undefined
+                  }
+                />
+              )}
 
-                <span className="hidden md:inline-flex items-center gap-1 text-xs font-semibold text-slate-500">
-                  <Compass className="w-3.5 h-3.5 text-sky-600" />
-                  {currentWeek}주차 학습
-                </span>
-              </div>
-            )}
+              {learnStep === 2 && (
+                <FlashcardDeck
+                  book={currentBook}
+                  weekNum={currentWeek}
+                  onGoToSpeaking={() => setLearnStep(3)}
+                />
+              )}
 
-            {learnStep === 1 && (
-              <StorybookReader
-                book={currentBook}
-                weekNum={currentWeek}
-                userId={currentUser.id}
-                weekProgress={(currentUser[`progress_w${currentWeek}` as keyof StudentUser] as number) || 0}
-                onRecordRepeatComplete={({ nextProgress, updatedUser }) => {
-                  setUsers((prev) =>
-                    prev.map((u) =>
-                      u.id === currentUser.id
-                        ? updatedUser || { ...u, [`progress_w${currentWeek}`]: nextProgress }
-                        : u
-                    )
-                  );
-                }}
-                onBackHome={() => navigate("/student")}
-                onGoToFlashcards={() => setLearnStep(2)}
-                onOpenPhonicsTest={
-                  isPhonicsDecodableBookId(currentBook.id)
-                    ? () => {
-                        setCurrSubview("kindergarten_phonics_test");
-                        navigate("/student/curriculum");
-                      }
-                    : undefined
-                }
-              />
-            )}
-
-            {learnStep === 2 && (
-              <FlashcardDeck
-                book={currentBook}
-                weekNum={currentWeek}
-                onGoToSpeaking={() => setLearnStep(3)}
-              />
-            )}
-
-            {learnStep === 3 && (
-              <SpeakingStage
-                book={currentBook}
-                weekNum={currentWeek}
-                onBackToFlashcards={() => setLearnStep(2)}
-                onCompleteWeek={handleCompleteWeek}
-              />
-            )}
-          </div>
+              {learnStep === 3 && (
+                <SpeakingStage
+                  book={currentBook}
+                  weekNum={currentWeek}
+                  onBackToFlashcards={() => setLearnStep(2)}
+                  onCompleteWeek={handleCompleteWeek}
+                />
+              )}
+            </div>
+          )
         )}
 
         {studentPage === "curriculum" && (
@@ -619,4 +735,3 @@ export default function App() {
     </div>
   );
 }
-

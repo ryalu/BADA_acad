@@ -82,15 +82,29 @@ async function saveStudentRecording({
   };
 }
 
-async function listStudentRecordings(userId) {
+async function listStudentRecordings(userId, options = {}) {
+  const cleanUid = String(userId || "").trim();
+  const academyId = options.academyId ? String(options.academyId).trim() : null;
   const pgPool = getPgPool();
   if (pgPool) {
-    const { rows } = userId
-      ? await pgPool.query(
-          "SELECT * FROM student_recordings WHERE user_id = $1 ORDER BY created_at DESC LIMIT 40",
-          [userId]
-        )
-      : await pgPool.query("SELECT * FROM student_recordings ORDER BY created_at DESC LIMIT 60");
+    let rows;
+    if (cleanUid) {
+      ({ rows } = await pgPool.query(
+        "SELECT * FROM student_recordings WHERE user_id = $1 ORDER BY created_at DESC LIMIT 40",
+        [cleanUid]
+      ));
+    } else if (academyId) {
+      ({ rows } = await pgPool.query(
+        `SELECT r.*
+         FROM student_recordings r
+         JOIN users u ON u.id = r.user_id
+         WHERE u.academy_id = $1 AND u.deleted_at IS NULL
+         ORDER BY r.created_at DESC LIMIT 60`,
+        [academyId]
+      ));
+    } else {
+      ({ rows } = await pgPool.query("SELECT * FROM student_recordings ORDER BY created_at DESC LIMIT 60"));
+    }
     return rows.map((r) => ({
       ...r,
       ai_feedback: parseJsonField(r.ai_feedback_json, {})
@@ -98,11 +112,24 @@ async function listStudentRecordings(userId) {
   }
 
   const sqliteDb = getSqliteDb();
-  const rows = userId
-    ? sqliteDb
-        .prepare("SELECT * FROM student_recordings WHERE user_id = ? ORDER BY created_at DESC LIMIT 40")
-        .all(userId)
-    : sqliteDb.prepare("SELECT * FROM student_recordings ORDER BY created_at DESC LIMIT 60").all();
+  let rows;
+  if (cleanUid) {
+    rows = sqliteDb
+      .prepare("SELECT * FROM student_recordings WHERE user_id = ? ORDER BY created_at DESC LIMIT 40")
+      .all(cleanUid);
+  } else if (academyId) {
+    rows = sqliteDb
+      .prepare(
+        `SELECT r.*
+         FROM student_recordings r
+         JOIN users u ON u.id = r.user_id
+         WHERE u.academy_id = ? AND u.deleted_at IS NULL
+         ORDER BY r.created_at DESC LIMIT 60`
+      )
+      .all(academyId);
+  } else {
+    rows = sqliteDb.prepare("SELECT * FROM student_recordings ORDER BY created_at DESC LIMIT 60").all();
+  }
   return rows.map((r) => ({
     ...r,
     ai_feedback: parseJsonField(r.ai_feedback_json, {})

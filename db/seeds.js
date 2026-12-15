@@ -337,10 +337,16 @@ const INITIAL_PHONICS_CURRICULUM = [
 
 function mapGradeLabelToGroupAndAge(gradeLabel) {
   const label = String(gradeLabel || "초등 2학년");
+  if (/성인|일반/.test(label)) return { grade_group: "grade_6", age: 20 };
+  if (/고등/.test(label)) return { grade_group: "grade_6", age: 17 };
+  if (/중등\s*3|중3/.test(label)) return { grade_group: "grade_6", age: 16 };
+  if (/중등\s*2|중2/.test(label)) return { grade_group: "grade_6", age: 15 };
+  if (/중등\s*1|중등|중1/.test(label)) return { grade_group: "grade_6", age: 14 };
   if (label.includes("6학년")) return { grade_group: "grade_6", age: 13 };
   if (label.includes("5학년")) return { grade_group: "grade_4_plus", age: 12 };
   if (label.includes("4학년")) return { grade_group: "grade_4_plus", age: 11 };
   if (label.includes("3학년")) return { grade_group: "grade_4_plus", age: 10 };
+  if (label.includes("5세")) return { grade_group: "grade_1_2", age: 5 };
   if (label.includes("6세")) return { grade_group: "grade_1_2", age: 6 };
   if (label.includes("7세") || label.includes("유치") || label.includes("미취학")) {
     return { grade_group: "grade_1_2", age: 7 };

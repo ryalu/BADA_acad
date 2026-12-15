@@ -83,7 +83,28 @@ function responsivePhraseClass(word: string): string {
   return "text-3xl sm:text-5xl md:text-6xl";
 }
 
+const STORAGE_VOCAB_CHECK_ACADEMY_CODE = "bada_vocab_check_academy_code";
+
+function readInitialVocabAcademyCode(): string {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const paramCode = (params.get("code") || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (paramCode) {
+      window.localStorage.setItem(STORAGE_VOCAB_CHECK_ACADEMY_CODE, paramCode);
+      return paramCode;
+    }
+    return window.localStorage.getItem(STORAGE_VOCAB_CHECK_ACADEMY_CODE) || "";
+  } catch {
+    return "";
+  }
+}
+
 export const VocabGradingPage: React.FC = () => {
+  const [appliedAcademyCode, setAppliedAcademyCode] = useState<string>(() => readInitialVocabAcademyCode());
+  const [codeInput, setCodeInput] = useState<string>(() => readInitialVocabAcademyCode());
+  const [academyValid, setAcademyValid] = useState<boolean | null>(null);
+  const [academyName, setAcademyName] = useState<string | null>(null);
+
   const [activeTab, setActiveTab] = useState<GradingTabKey>("elem_800");
   const [catalog, setCatalog] = useState<Stage1ByTier | null>(null);
   const [specialCategories, setSpecialCategories] = useState<SpecialVocabCategory[]>([]);
@@ -107,25 +128,44 @@ export const VocabGradingPage: React.FC = () => {
   const [showFullList, setShowFullList] = useState(false);
   const [unitCompleted, setUnitCompleted] = useState(false);
 
-  const loadCatalog = useCallback(async () => {
+  const loadCatalog = useCallback(async (overrideCode?: string) => {
+    const codeToUse = (overrideCode !== undefined ? overrideCode : appliedAcademyCode).trim().toUpperCase();
     setLoadingCatalog(true);
     setCatalogError("");
     try {
-      const res = await fetch("/api/vocab/catalog");
+      const qs = codeToUse ? `?academyCode=${encodeURIComponent(codeToUse)}` : "";
+      const res = await fetch(`/api/vocab/catalog${qs}`);
       const data = await res.json();
       if (!res.ok || !data.ok || !data.stage1ByTier) {
         setCatalogError(data.error || "어휘 목록을 불러오지 못했습니다.");
         return;
       }
-      setCatalog(data.stage1ByTier as Stage1ByTier);
-      setSpecialCategories(Array.isArray(data.specialCategories) ? data.specialCategories : []);
-      setSpecialDecks(Array.isArray(data.specialDecks) ? data.specialDecks : []);
+      const nextCatalog = data.stage1ByTier as Stage1ByTier;
+      const nextCats = Array.isArray(data.specialCategories) ? data.specialCategories : [];
+      const nextDecks = Array.isArray(data.specialDecks) ? data.specialDecks : [];
+      setCatalog(nextCatalog);
+      setSpecialCategories(nextCats);
+      setSpecialDecks(nextDecks);
+      setAcademyValid(typeof data.academyValid === "boolean" ? data.academyValid : null);
+      setAcademyName(typeof data.academyName === "string" ? data.academyName : null);
+
+      const hasCurrent =
+        activeTab === "essential_forms"
+          ? nextDecks.length > 0
+          : (nextCatalog[activeTab] || []).length > 0;
+      if (!hasCurrent) {
+        const order: GradingTabKey[] = ["elem_800", "mid_high", "all", "mid_advanced", "essential_forms"];
+        const firstNonEmpty = order.find((k) =>
+          k === "essential_forms" ? nextDecks.length > 0 : (nextCatalog[k] || []).length > 0
+        );
+        if (firstNonEmpty) setActiveTab(firstNonEmpty);
+      }
     } catch {
       setCatalogError("서버와 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.");
     } finally {
       setLoadingCatalog(false);
     }
-  }, []);
+  }, [appliedAcademyCode, activeTab]);
 
   useEffect(() => {
     void loadCatalog();
@@ -133,6 +173,38 @@ export const VocabGradingPage: React.FC = () => {
       stopAllSpeech();
     };
   }, [loadCatalog]);
+
+  const handleApplyAcademyCode = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = codeInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    try {
+      if (clean) {
+        window.localStorage.setItem(STORAGE_VOCAB_CHECK_ACADEMY_CODE, clean);
+      } else {
+        window.localStorage.removeItem(STORAGE_VOCAB_CHECK_ACADEMY_CODE);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setCodeInput(clean);
+    setSelectedUnitKey(null);
+    setSelectedSpecialDeckId(null);
+    setAppliedAcademyCode(clean);
+  };
+
+  const handleResetAcademyCode = () => {
+    try {
+      window.localStorage.removeItem(STORAGE_VOCAB_CHECK_ACADEMY_CODE);
+    } catch {
+      // ignore
+    }
+    setCodeInput("");
+    setAcademyValid(null);
+    setAcademyName(null);
+    setSelectedUnitKey(null);
+    setSelectedSpecialDeckId(null);
+    setAppliedAcademyCode("");
+  };
 
   // Fetch selected alphabet / DAY unit (for elem_800, mid_high, all, mid_advanced)
   useEffect(() => {
@@ -146,10 +218,13 @@ export const VocabGradingPage: React.FC = () => {
       setItemIdx(0);
       setShowFullList(false);
       try {
+        const codeQs = appliedAcademyCode
+          ? `&academyCode=${encodeURIComponent(appliedAcademyCode)}`
+          : "";
         const res = await fetch(
           `/api/vocab/unit?stage=1&tier=${encodeURIComponent(activeTab)}&unitKey=${encodeURIComponent(
             selectedUnitKey
-          )}`
+          )}${codeQs}`
         );
         const data = await res.json();
         if (!active) return;
@@ -175,7 +250,7 @@ export const VocabGradingPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [activeTab, selectedUnitKey]);
+  }, [activeTab, selectedUnitKey, appliedAcademyCode]);
 
   // Fetch selected special deck (for essential_forms)
   useEffect(() => {
@@ -191,8 +266,11 @@ export const VocabGradingPage: React.FC = () => {
       setItemIdx(0);
       setShowFullList(false);
       try {
+        const codeQs = appliedAcademyCode
+          ? `&academyCode=${encodeURIComponent(appliedAcademyCode)}`
+          : "";
         const res = await fetch(
-          `/api/vocab/special-deck?deckId=${encodeURIComponent(selectedSpecialDeckId)}`
+          `/api/vocab/special-deck?deckId=${encodeURIComponent(selectedSpecialDeckId)}${codeQs}`
         );
         const data = await res.json();
         if (!active) return;
@@ -241,7 +319,7 @@ export const VocabGradingPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [activeTab, selectedSpecialDeckId]);
+  }, [activeTab, selectedSpecialDeckId, appliedAcademyCode]);
 
   const formItems: SpecialVocabFormItem[] = useMemo(() => {
     if (!formDeck || formDeck.kind !== "forms") return [];
@@ -451,6 +529,46 @@ export const VocabGradingPage: React.FC = () => {
       </header>
 
       <main className="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-4 md:px-6 py-3 sm:py-5 space-y-4 sm:space-y-5">
+        {!isDetailOpen && (
+          <form
+            onSubmit={handleApplyAcademyCode}
+            className="flex flex-wrap items-center gap-2 bg-white/85 border border-[#e5dcc9] rounded-xl px-3.5 py-2.5"
+          >
+            <label htmlFor="vocabCheckAcadCode" className="text-xs font-bold text-slate-700 shrink-0">
+              학원 코드
+            </label>
+            <input
+              id="vocabCheckAcadCode"
+              type="text"
+              maxLength={6}
+              value={codeInput}
+              onChange={(e) => setCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
+              placeholder="6자리 입력"
+              className="w-28 px-2.5 py-1 rounded-lg bg-white border border-[#d8ceb8] text-xs font-bold uppercase text-slate-900 placeholder:normal-case placeholder:font-normal focus:outline-none focus:border-[#0284c7]"
+            />
+            <button
+              type="submit"
+              className="px-3 py-1 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-semibold cursor-pointer"
+            >
+              적용
+            </button>
+            {appliedAcademyCode && (
+              <button
+                type="button"
+                onClick={handleResetAcademyCode}
+                className="px-2.5 py-1 rounded-lg bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                초기화
+              </button>
+            )}
+            {appliedAcademyCode && academyValid === true && academyName && (
+              <span className="text-xs font-semibold text-slate-700">{academyName}</span>
+            )}
+            {appliedAcademyCode && academyValid === false && (
+              <span className="text-xs font-medium text-rose-600">유효하지 않은 학원 코드입니다.</span>
+            )}
+          </form>
+        )}
         {!isDetailOpen ? (
           /* View A: Clean Unit / DAY / Essential Deck Picker (No word counts, no completion badges) */
           <div className="space-y-4 sm:space-y-5">
@@ -485,6 +603,15 @@ export const VocabGradingPage: React.FC = () => {
                 >
                   다시 불러오기
                 </button>
+              </div>
+            ) : !catalog ||
+              ((catalog.elem_800?.length || 0) === 0 &&
+                (catalog.mid_high?.length || 0) === 0 &&
+                (catalog.all?.length || 0) === 0 &&
+                (catalog.mid_advanced?.length || 0) === 0 &&
+                specialDecks.length === 0) ? (
+              <div className="py-12 text-center text-sm font-semibold text-slate-500">
+                공개된 어휘가 없습니다. 학원 학생은 학원 코드를 입력해 주세요.
               </div>
             ) : activeTab === "essential_forms" ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">

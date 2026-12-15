@@ -1,11 +1,13 @@
 /**
  * BADA 영어 Database Layer Facade (PostgreSQL Primary + SQLite Auto-Fallback)
- * Re-exports modularized DB domains and serves lightweight bootstrap payloads.
+ * Re-exports modularized DB domains and serves scoped bootstrap payloads.
  */
 
 const { analyzeTextWithLLM } = require("./ai-engine");
 const connection = require("./db/connection");
 const usersMod = require("./db/users");
+const academiesMod = require("./db/academies");
+const authMod = require("./db/auth");
 const booksMod = require("./db/books");
 const mediaMod = require("./db/media");
 const vocabMod = require("./db/vocab");
@@ -16,6 +18,7 @@ const phonicsMod = require("./db/phonics");
 const alphabetMod = require("./db/alphabet");
 
 const {
+  DEFAULT_ACADEMY_ID,
   getPgPool,
   getSqliteDb,
   getActiveDbEngine,
@@ -24,16 +27,50 @@ const {
   parseJsonField
 } = connection;
 
-async function getAllBootstrapData() {
+async function getAllBootstrapData(scope = null) {
   const pgPool = getPgPool();
   const activeDbEngine = getActiveDbEngine();
+  const actorType = scope?.actorType || null;
+  const actorId = scope?.actorId || null;
+  const isSuperAdmin = Boolean(scope?.isSuperAdmin);
+  const scopeAcademyId = scope?.academyId
+    ? String(scope.academyId).trim()
+    : isSuperAdmin
+      ? DEFAULT_ACADEMY_ID
+      : null;
 
   if (pgPool) {
-    const usersRes = await pgPool.query("SELECT * FROM users ORDER BY age ASC, name ASC");
-    const teachersRes = await pgPool.query(
-      "SELECT id, name, role, title_label, email, created_at FROM teachers ORDER BY CASE WHEN role = 'director' THEN 0 ELSE 1 END, created_at ASC"
-    );
-    const booksRes = await pgPool.query("SELECT * FROM books");
+    let userRows = [];
+    let teacherRows = [];
+    if (actorType === "student" && actorId) {
+      const usersRes = await pgPool.query(
+        "SELECT * FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1",
+        [actorId]
+      );
+      userRows = usersRes.rows;
+    } else if (actorType === "teacher" && scopeAcademyId) {
+      const usersRes = await pgPool.query(
+        "SELECT * FROM users WHERE academy_id = $1 AND deleted_at IS NULL ORDER BY age ASC, name ASC",
+        [scopeAcademyId]
+      );
+      const teachersRes = await pgPool.query(
+        `SELECT id, name, role, title_label, email, academy_id, is_super_admin, created_at
+         FROM teachers
+         WHERE academy_id = $1
+         ORDER BY CASE WHEN role = 'director' THEN 0 ELSE 1 END, created_at ASC`,
+        [scopeAcademyId]
+      );
+      userRows = usersRes.rows;
+      teacherRows = teachersRes.rows;
+    }
+
+    const booksRes = scopeAcademyId
+      ? await pgPool.query(
+          "SELECT * FROM books WHERE visibility = 'public' OR academy_id = $1",
+          [scopeAcademyId]
+        )
+      : await pgPool.query("SELECT * FROM books WHERE visibility = 'public'");
+
     const vcRes = await pgPool.query(
       `SELECT text_hash, book_id, vocab_json, chunks_json, core_expressions_json,
               sentence_translations_json, speaking_questions_json, lookup_count, extraction_source,
@@ -46,7 +83,9 @@ async function getAllBootstrapData() {
     );
 
     const vcMap = new Map(vcRes.rows.map((r) => [r.text_hash, r]));
-    const users = usersRes.rows.map(usersMod.formatUserRow);
+    const includeSecrets = actorType === "teacher";
+    const users = userRows.map((u) => usersMod.formatUserRow(u, { includeSecrets }));
+    const teachers = teacherRows.map(usersMod.formatTeacherRow);
 
     const books = [];
     for (const b of booksRes.rows) {
@@ -57,6 +96,11 @@ async function getAllBootstrapData() {
       const coverVersion = vc?.last_hit_at
         ? String(vc.last_hit_at instanceof Date ? vc.last_hit_at.getTime() : vc.last_hit_at)
         : b.text_hash || "1";
+      const normalizedBookMeta = {
+        ...b,
+        academy_id: b.academy_id || DEFAULT_ACADEMY_ID,
+        visibility: b.visibility || "academy_only"
+      };
 
       if (!vc || booksMod.needsReanalysis(vc)) {
         const refreshed = analyzeTextWithLLM(b.full_text, b.level);
@@ -91,7 +135,7 @@ async function getAllBootstrapData() {
         const existingSt = vc ? parseJsonField(vc.sentence_translations_json, []) : [];
         const existingSq = vc ? parseJsonField(vc.speaking_questions_json, []) : [];
         books.push({
-          ...b,
+          ...normalizedBookMeta,
           learning_goal: learningGoal,
           pages: pagesBlueprint,
           art_direction: artDirection,
@@ -108,7 +152,7 @@ async function getAllBootstrapData() {
         });
       } else {
         books.push({
-          ...b,
+          ...normalizedBookMeta,
           learning_goal: learningGoal,
           pages: pagesBlueprint,
           art_direction: artDirection,
@@ -137,15 +181,35 @@ async function getAllBootstrapData() {
       basic_words: parseJsonField(r.basic_words_json, [])
     }));
 
-    const seasonalSongs = await songsMod.listSeasonalSongs().catch(() => []);
-    return { users, teachers: teachersRes.rows, books, phonicsCurriculum, seasonalSongs, dbEngine: activeDbEngine };
+    const seasonalSongs = await songsMod
+      .listSeasonalSongs({ academyId: scopeAcademyId, isSuperAdmin })
+      .catch(() => []);
+    return { users, teachers, books, phonicsCurriculum, seasonalSongs, dbEngine: activeDbEngine };
   }
 
   const sqliteDb = getSqliteDb();
-  const users = sqliteDb.prepare("SELECT * FROM users ORDER BY age ASC, name ASC").all().map(usersMod.formatUserRow);
-  const teachers = sqliteDb
-    .prepare("SELECT id, name, role, title_label, email, created_at FROM teachers ORDER BY CASE WHEN role = 'director' THEN 0 ELSE 1 END, created_at ASC")
-    .all();
+  let userRows = [];
+  let teacherRows = [];
+  if (actorType === "student" && actorId) {
+    userRows = sqliteDb
+      .prepare("SELECT * FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1")
+      .all(actorId);
+  } else if (actorType === "teacher" && scopeAcademyId) {
+    userRows = sqliteDb
+      .prepare("SELECT * FROM users WHERE academy_id = ? AND deleted_at IS NULL ORDER BY age ASC, name ASC")
+      .all(scopeAcademyId);
+    teacherRows = sqliteDb
+      .prepare(
+        `SELECT id, name, role, title_label, email, academy_id, is_super_admin, created_at
+         FROM teachers
+         WHERE academy_id = ?
+         ORDER BY CASE WHEN role = 'director' THEN 0 ELSE 1 END, created_at ASC`
+      )
+      .all(scopeAcademyId);
+  }
+  const includeSecrets = actorType === "teacher";
+  const users = userRows.map((u) => usersMod.formatUserRow(u, { includeSecrets }));
+  const teachers = teacherRows.map(usersMod.formatTeacherRow);
 
   const vcStmt = sqliteDb.prepare(
     `SELECT text_hash, book_id, vocab_json, chunks_json, core_expressions_json,
@@ -159,17 +223,34 @@ async function getAllBootstrapData() {
      FROM vocab_chunks WHERE text_hash = ?`
   );
 
-  const books = sqliteDb.prepare("SELECT * FROM books").all().map((b) => {
+  const bookRows = scopeAcademyId
+    ? sqliteDb.prepare("SELECT * FROM books WHERE visibility = 'public' OR academy_id = ?").all(scopeAcademyId)
+    : sqliteDb.prepare("SELECT * FROM books WHERE visibility = 'public'").all();
+
+  const books = bookRows.map((b) => {
     const vc = vcStmt.get(b.text_hash);
     const learningGoal = b.learning_goal || "story_comprehension";
     const pagesBlueprint = parseJsonField(b.pages_json, []);
     const artDirection = parseJsonField(b.art_direction_json, {});
     const coverVersion = vc?.last_hit_at ? String(vc.last_hit_at) : b.text_hash || "1";
+    const normalizedBookMeta = {
+      ...b,
+      academy_id: b.academy_id || DEFAULT_ACADEMY_ID,
+      visibility: b.visibility || "academy_only"
+    };
 
     if (!vc || booksMod.needsReanalysis(vc)) {
-      const upgraded = booksMod.getOrExtractVocabAndChunksSqlite(b.full_text, b.level, b.id, true);
+      const upgraded = booksMod.getOrExtractVocabAndChunksSqlite(
+        b.full_text,
+        b.level,
+        b.id,
+        true,
+        "",
+        null,
+        b.text_hash
+      );
       return {
-        ...b,
+        ...normalizedBookMeta,
         learning_goal: learningGoal,
         pages: pagesBlueprint,
         art_direction: artDirection,
@@ -186,7 +267,7 @@ async function getAllBootstrapData() {
       };
     }
     return {
-      ...b,
+      ...normalizedBookMeta,
       learning_goal: learningGoal,
       pages: pagesBlueprint,
       art_direction: artDirection,
@@ -216,16 +297,55 @@ async function getAllBootstrapData() {
       basic_words: parseJsonField(r.basic_words_json, [])
     }));
 
-  const seasonalSongs = await songsMod.listSeasonalSongs().catch(() => []);
+  const seasonalSongs = await songsMod
+    .listSeasonalSongs({ academyId: scopeAcademyId, isSuperAdmin })
+    .catch(() => []);
   return { users, teachers, books, phonicsCurriculum, seasonalSongs, dbEngine: activeDbEngine };
 }
 
 module.exports = {
   db: getSqliteDb(),
+  DEFAULT_ACADEMY_ID,
   initPostgresPoolIfConfigured,
   getDbEngineInfo,
   parseJsonField,
   getAllBootstrapData,
+  // Auth & sessions
+  isEmailTaken: authMod.isEmailTaken,
+  createSession: authMod.createSession,
+  revokeSession: authMod.revokeSession,
+  revokeSessionsForActor: authMod.revokeSessionsForActor,
+  getSessionContext: authMod.getSessionContext,
+  verifyEmailLogin: authMod.verifyEmailLogin,
+  verifyAcademyStudentPinLogin: authMod.verifyAcademyStudentPinLogin,
+  registerPersonalStudent: authMod.registerPersonalStudent,
+  applyAcademy: authMod.applyAcademy,
+  updatePersonalSelfSettings: authMod.updatePersonalSelfSettings,
+  changeOwnPassword: authMod.changeOwnPassword,
+  detachStudentFromAcademy: authMod.detachStudentFromAcademy,
+  deletePersonalAccount: authMod.deletePersonalAccount,
+  adminResetPassword: authMod.adminResetPassword,
+  // Academies & visibility
+  getAcademyById: academiesMod.getAcademyById,
+  getAcademyByJoinCode: academiesMod.getAcademyByJoinCode,
+  listAllAcademies: academiesMod.listAllAcademies,
+  updateAcademyStatus: academiesMod.updateAcademyStatus,
+  updateAcademyAiEnabled: academiesMod.updateAcademyAiEnabled,
+  regenerateAcademyJoinCode: academiesMod.regenerateAcademyJoinCode,
+  listContentVisibility: academiesMod.listContentVisibility,
+  setContentVisibility: academiesMod.setContentVisibility,
+  getAllowedVocabTiers: academiesMod.getAllowedVocabTiers,
+  setBookVisibility: academiesMod.setBookVisibility,
+  setSongVisibility: academiesMod.setSongVisibility,
+  getPendingJoinRequestForUser: academiesMod.getPendingJoinRequestForUser,
+  createJoinRequest: academiesMod.createJoinRequest,
+  cancelJoinRequest: academiesMod.cancelJoinRequest,
+  listJoinRequestsForAcademy: academiesMod.listJoinRequestsForAcademy,
+  resolveJoinRequest: academiesMod.resolveJoinRequest,
+  // Users & teachers
+  formatTeacherRow: usersMod.formatTeacherRow,
+  formatUserRow: usersMod.formatUserRow,
+  getUserRawById: usersMod.getUserRawById,
   getOrExtractVocabAndChunks: booksMod.getOrExtractVocabAndChunks,
   cleanupOrphanVocabChunks: booksMod.cleanupOrphanVocabChunks,
   updateUserProgress: usersMod.updateUserProgress,
@@ -238,6 +358,8 @@ module.exports = {
   createTeacher: usersMod.createTeacher,
   updateTeacher: usersMod.updateTeacher,
   deleteTeacher: usersMod.deleteTeacher,
+  // Books
+  getBookMetaById: booksMod.getBookMetaById,
   createBook: booksMod.createBook,
   updateBook: booksMod.updateBook,
   getBookIllustrations: booksMod.getBookIllustrations,
@@ -248,16 +370,19 @@ module.exports = {
   uploadBookIllustration: booksMod.uploadBookIllustration,
   regenerateSingleBookIllustration: booksMod.regenerateSingleBookIllustration,
   savePreparedBookIllustrations: booksMod.savePreparedBookIllustrations,
+  getOrCreateBookWorksheets: booksMod.getOrCreateBookWorksheets,
+  // Media & TTS cache
   saveStudentRecording: mediaMod.saveStudentRecording,
   listStudentRecordings: mediaMod.listStudentRecordings,
   getCachedTtsAudio: mediaMod.getCachedTtsAudio,
   saveCachedTtsAudio: mediaMod.saveCachedTtsAudio,
-  getOrCreateBookWorksheets: booksMod.getOrCreateBookWorksheets,
+  // Vocabulary
   syncVocabMasterData: vocabMod.syncVocabMasterData,
   seedVocabIfEmpty: vocabMod.seedVocabIfEmpty,
   getOrInitStudentVocabProgress: vocabMod.getOrInitStudentVocabProgress,
   getStudentVocabState: vocabMod.getStudentVocabState,
   getPublicVocabCatalog: vocabMod.getPublicVocabCatalog,
+  filterCatalogByTiers: vocabMod.filterCatalogByTiers,
   getVocabUnitContent: vocabMod.getVocabUnitContent,
   getSpecialVocabDeck: vocabMod.getSpecialVocabDeck,
   buildVocabQuiz: vocabMod.buildVocabQuiz,
@@ -265,6 +390,8 @@ module.exports = {
   updateStudentVocabSettings: vocabMod.updateStudentVocabSettings,
   getPronunciationFocusForStudent: vocabMod.getPronunciationFocusForStudent,
   completePronunciationFocusToday: vocabMod.completePronunciationFocusToday,
+  // Songs
+  getSongMetaById: songsMod.getSongMetaById,
   seedSeasonalSongsIfEmpty: songsMod.seedSeasonalSongsIfEmpty,
   listSeasonalSongs: songsMod.listSeasonalSongs,
   getSeasonalSongAudio: songsMod.getSeasonalSongAudio,
@@ -273,6 +400,7 @@ module.exports = {
   deleteSeasonalSong: songsMod.deleteSeasonalSong,
   listStudentSongProgress: songsMod.listStudentSongProgress,
   updateStudentSongProgress: songsMod.updateStudentSongProgress,
+  // Grammar, Phonics & Alphabet
   getOrAnalyzeBookGrammar: grammarMod.getOrAnalyzeBookGrammar,
   getStudentGrammarState: grammarMod.getStudentGrammarState,
   completeGrammarWarmup: grammarMod.completeGrammarWarmup,

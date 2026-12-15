@@ -1,307 +1,571 @@
 import React, { useState } from "react";
-import { ArrowRight, BookOpen, Check, Lock, UserCheck, Volume2 } from "lucide-react";
-import type { Book, StudentUser, TeacherAccount } from "../types";
-import { getStudentCurrentWeek } from "../utils/bookHelpers";
-import { playSoftTone } from "../utils/speech";
+import { setAuthToken } from "../utils/auth";
+
+const STORAGE_LAST_ACADEMY_CODE = "bada_last_academy_code";
+
+const GRADE_OPTIONS = [
+  "유치부 (5세)",
+  "유치부 (6세)",
+  "유치부 (7세)",
+  "초등 1학년",
+  "초등 2학년",
+  "초등 3학년",
+  "초등 4학년",
+  "초등 5학년",
+  "초등 6학년",
+  "중등 1학년",
+  "중등 2학년",
+  "중등 3학년",
+  "고등",
+  "성인·일반"
+];
 
 interface EntryPortalProps {
-  users: StudentUser[];
-  teachers: TeacherAccount[];
-  books: Book[];
-  selectedUserId: string;
-  onSelectStudent: (userId: string) => void;
+  onAuthSuccess: (payload: { token: string; actorType: "student" | "teacher" }) => Promise<void> | void;
   onOpenVocabGrading: () => void;
-  onStudentLoginSuccess: (user: StudentUser) => void;
-  onTeacherLoginSuccess: (teacher: TeacherAccount) => void;
+}
+
+type PortalView = "login" | "register" | "academy_apply";
+type LoginTab = "email" | "student_pin";
+
+function readStoredAcademyCode(): string {
+  try {
+    return window.localStorage.getItem(STORAGE_LAST_ACADEMY_CODE) || "";
+  } catch {
+    return "";
+  }
+}
+
+function writeStoredAcademyCode(code: string): void {
+  try {
+    if (code) {
+      window.localStorage.setItem(STORAGE_LAST_ACADEMY_CODE, code);
+    } else {
+      window.localStorage.removeItem(STORAGE_LAST_ACADEMY_CODE);
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export const EntryPortal: React.FC<EntryPortalProps> = ({
-  users,
-  teachers,
-  books,
-  selectedUserId,
-  onSelectStudent,
-  onOpenVocabGrading,
-  onStudentLoginSuccess,
-  onTeacherLoginSuccess
+  onAuthSuccess,
+  onOpenVocabGrading
 }) => {
-  const [pinCode, setPinCode] = useState("1234");
-  const [studentError, setStudentError] = useState("");
-  const [teacherId, setTeacherId] = useState<string>(teachers[0]?.id || "tch_director");
-  const [teacherPassword, setTeacherPassword] = useState("");
-  const [teacherError, setTeacherError] = useState("");
-  const [loadingStu, setLoadingStu] = useState(false);
-  const [loadingTch, setLoadingTch] = useState(false);
+  const [view, setView] = useState<PortalView>("login");
+  const [loginTab, setLoginTab] = useState<LoginTab>("email");
 
-  const handleStudentLogin = async () => {
-    setStudentError("");
-    setLoadingStu(true);
+  // Email login state
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+
+  // Academy student PIN login state
+  const [academyCode, setAcademyCode] = useState<string>(() => readStoredAcademyCode());
+  const [identifier, setIdentifier] = useState("");
+  const [pinCode, setPinCode] = useState("");
+
+  // Personal signup state
+  const [regName, setRegName] = useState("");
+  const [regEmail, setRegEmail] = useState("");
+  const [regPassword, setRegPassword] = useState("");
+  const [regGrade, setRegGrade] = useState("초등 2학년");
+
+  // Academy application state
+  const [acadName, setAcadName] = useState("");
+  const [dirName, setDirName] = useState("");
+  const [acadEmail, setAcadEmail] = useState("");
+  const [acadPassword, setAcadPassword] = useState("");
+  const [applyDone, setApplyDone] = useState(false);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+
+  const switchView = (next: PortalView) => {
+    setErrorMsg("");
+    setApplyDone(false);
+    setView(next);
+  };
+
+  const handleEmailLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg("");
+    if (!email.trim() || !password.trim()) {
+      setErrorMsg("이메일과 비밀번호를 입력해 주세요.");
+      return;
+    }
+    setSubmitting(true);
     try {
-      const res = await fetch("/api/auth/student", {
+      const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: selectedUserId, pinCode: pinCode.trim() })
+        body: JSON.stringify({ email: email.trim(), password: password.trim() })
       });
       const data = await res.json();
-      if (!res.ok || !data.ok) {
-        setStudentError(data.error || "출석번호가 일치하지 않습니다.");
-        playSoftTone(320, 0.14);
+      if (!res.ok || !data.ok || !data.token) {
+        setErrorMsg(data.error || "이메일 또는 비밀번호가 올바르지 않습니다.");
         return;
       }
-      playSoftTone(660, 0.14);
-      onStudentLoginSuccess(data.user);
+      setAuthToken(data.token);
+      await onAuthSuccess({ token: data.token, actorType: data.actorType });
     } catch {
-      const fallback = users.find((u) => u.id === selectedUserId) || users[0];
-      if (fallback) onStudentLoginSuccess(fallback);
+      setErrorMsg("서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.");
     } finally {
-      setLoadingStu(false);
+      setSubmitting(false);
     }
   };
 
-  const handleTeacherLogin = async () => {
-    setTeacherError("");
-    setLoadingTch(true);
+  const handleStudentPinLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg("");
+    const cleanCode = academyCode.trim().toUpperCase();
+    if (!cleanCode || !identifier.trim() || !pinCode.trim()) {
+      setErrorMsg("학원 코드, 이름(또는 아이디), 출석번호를 입력해 주세요.");
+      return;
+    }
+    setSubmitting(true);
     try {
-      const res = await fetch("/api/auth/teacher", {
+      const res = await fetch("/api/auth/student-pin", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ teacherId, password: teacherPassword.trim() })
+        body: JSON.stringify({
+          academyCode: cleanCode,
+          identifier: identifier.trim(),
+          pinCode: pinCode.trim()
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok || !data.token) {
+        setErrorMsg(data.error || "로그인 정보를 다시 확인해 주세요.");
+        return;
+      }
+      writeStoredAcademyCode(cleanCode);
+      setAuthToken(data.token);
+      await onAuthSuccess({ token: data.token, actorType: "student" });
+    } catch {
+      setErrorMsg("서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePersonalRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg("");
+    if (!regName.trim() || !regEmail.trim() || !regPassword.trim()) {
+      setErrorMsg("이름, 이메일, 비밀번호를 모두 입력해 주세요.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/auth/register-personal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: regName.trim(),
+          email: regEmail.trim(),
+          password: regPassword.trim(),
+          grade_label: regGrade
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok || !data.token) {
+        setErrorMsg(data.error || "회원가입에 실패했습니다.");
+        return;
+      }
+      setAuthToken(data.token);
+      await onAuthSuccess({ token: data.token, actorType: "student" });
+    } catch {
+      setErrorMsg("서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleAcademyApply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg("");
+    if (!acadName.trim() || !dirName.trim() || !acadEmail.trim() || !acadPassword.trim()) {
+      setErrorMsg("모든 항목을 입력해 주세요.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/auth/academy-apply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          academyName: acadName.trim(),
+          directorName: dirName.trim(),
+          email: acadEmail.trim(),
+          password: acadPassword.trim()
+        })
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setTeacherError(data.error || "비밀번호가 올바르지 않습니다.");
-        playSoftTone(320, 0.14);
+        setErrorMsg(data.error || "신청 처리에 실패했습니다.");
         return;
       }
-      playSoftTone(660, 0.14);
-      onTeacherLoginSuccess(data.teacher);
+      setApplyDone(true);
     } catch {
-      const fallback = teachers.find((t) => t.id === teacherId) || teachers[0];
-      if (fallback) onTeacherLoginSuccess(fallback);
+      setErrorMsg("서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.");
     } finally {
-      setLoadingTch(false);
+      setSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-transparent py-8 px-4 md:px-8 flex flex-col items-center justify-center">
-      <div className="w-full max-w-5xl space-y-8">
-        {/* Top Brand Header (clean hairline, no box) */}
-        <header className="flex items-center gap-4 pb-5 border-b border-[#e5dcc9]">
+    <div className="min-h-screen bg-[#fdfaf2] flex flex-col items-center justify-center px-4 py-10">
+      <div className="w-full max-w-[400px] space-y-5">
+        <header className="flex items-center justify-center gap-2.5">
           <img
             src="/assets/popo-3d.jpg"
-            alt="BADA English 포포"
-            className="w-14 h-14 rounded-full object-cover border-2 border-cyan-300 shadow-sm"
+            alt="BADA English"
+            className="w-11 h-11 rounded-full object-cover border border-[#e5dcc9]"
           />
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-xs font-semibold text-amber-800">
-                Pre-Level ~ Level 8
-              </span>
-              <span className="text-xs text-stone-400">·</span>
-              <span className="text-xs font-semibold text-sky-700">
-                초등 영어 원서 리딩 프로그램
-              </span>
-            </div>
-            <h1 className="text-xl md:text-2xl font-bold text-slate-900">
-              BADA English{" "}
-              <span className="text-base font-medium text-slate-600 ml-1">
-                아기 고래 포포와 함께하는 4주 원서 리딩
-              </span>
-            </h1>
-          </div>
+          <span className="text-xl font-bold tracking-tight text-slate-900">BADA English</span>
         </header>
 
-        {/* Dedicated Direct Entry Button for Standalone Vocab Audio Grading Page */}
-        <div className="surface-water-glass rounded-2xl px-5 py-4 flex flex-wrap items-center justify-between gap-4 border border-sky-200/80">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
-              <Volume2 className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-sm md:text-base font-extrabold text-slate-900">
-                영단어 종이 시험 · 소리 듣고 채점하기
-              </div>
-              <p className="text-xs font-medium text-slate-600 mt-0.5">
-                로그인 없이 초등·중고등·혼합 알파벳 단어를 순서대로 들으며 바로 채점할 수 있어요.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              playSoftTone(660, 0.12);
-              onOpenVocabGrading();
-            }}
-            className="px-5 py-2.5 rounded-full btn-water-glass text-xs md:text-sm font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-          >
-            영단어 채점 열기
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Two Portals separated by clean vertical hairline */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
-          {/* Student Login Section */}
-          <section className="lg:col-span-7 flex flex-col justify-between gap-5">
-            <div className="space-y-4">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-700">
-                <BookOpen className="w-3.5 h-3.5" />
-                학생 학습 공간
-              </span>
-              <div>
-                <h2 className="text-2xl font-bold text-slate-900 leading-snug">
-                  오늘의 영어 원서 학습을 시작해 볼까요?
-                </h2>
+        <div className="bg-white border border-[#e5dcc9] rounded-xl p-6 sm:p-7 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+          {view === "login" && (
+            <>
+              <div className="flex border-b border-[#e5dcc9] mb-5" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={loginTab === "email"}
+                  onClick={() => {
+                    setLoginTab("email");
+                    setErrorMsg("");
+                  }}
+                  className={`flex-1 pb-2.5 text-sm font-semibold text-center border-b-2 transition cursor-pointer ${
+                    loginTab === "email"
+                      ? "border-[#0284c7] text-[#0284c7]"
+                      : "border-transparent text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  이메일 로그인
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={loginTab === "student_pin"}
+                  onClick={() => {
+                    setLoginTab("student_pin");
+                    setErrorMsg("");
+                  }}
+                  className={`flex-1 pb-2.5 text-sm font-semibold text-center border-b-2 transition cursor-pointer ${
+                    loginTab === "student_pin"
+                      ? "border-[#0284c7] text-[#0284c7]"
+                      : "border-transparent text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  학원생 로그인
+                </button>
               </div>
 
-              <div className="space-y-2">
-                <div className="divide-y divide-[#e5dcc9] border-y border-[#e5dcc9] max-h-56 overflow-y-auto pr-1">
-                  {users.map((u) => {
-                    const uBook = books.find((b) => b.id === u.current_book_id) || books[0];
-                    const isAct = u.id === selectedUserId;
-                    const activeWk = getStudentCurrentWeek(u);
-                    return (
-                      <button
-                        key={u.id}
-                        type="button"
-                        onClick={() => {
-                          onSelectStudent(u.id);
-                          setPinCode(u.pin_code || "1234");
-                          setStudentError("");
-                          playSoftTone(540, 0.1);
-                        }}
-                        className={`w-full text-left px-3 py-3 transition flex items-center justify-between gap-3 ${
-                          isAct
-                            ? "surface-water-glass rounded-xl my-1 px-3.5"
-                            : "hover:bg-[#f4efe5]/70 rounded-xl"
-                        }`}
-                      >
-                        <div>
-                          <div className="text-sm font-bold text-slate-900">
-                            {u.name} ({u.grade_label} · {u.level})
-                          </div>
-                          <div className="text-xs text-slate-600 mt-0.5">
-                            원서: {uBook?.title || ""} · {activeWk}주차 진행 중
-                          </div>
-                        </div>
-                        <span
-                          className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full ${
-                            isAct ? "btn-water-glass" : "text-slate-500"
-                          }`}
-                        >
-                          {isAct && <Check className="w-3 h-3" />}
-                          {isAct ? "선택됨" : "선택"}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="pt-2 space-y-2">
-                <label htmlFor="entryPinInput" className="flex items-center gap-1.5 text-xs font-bold text-slate-600">
-                  <Lock className="w-3.5 h-3.5 text-slate-400" />
-                  출석번호
-                </label>
-                <div className="flex items-center justify-between gap-3">
-                  <input
-                    id="entryPinInput"
-                    type="password"
-                    maxLength={4}
-                    inputMode="numeric"
-                    value={pinCode}
-                    onChange={(e) => setPinCode(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && handleStudentLogin()}
-                    placeholder="••••"
-                    className="w-36 px-4 py-2 rounded-xl bg-white/85 border border-[#d8ceb8] text-center text-lg font-bold tracking-widest text-slate-900 focus:outline-none focus:border-sky-600"
-                  />
+              {loginTab === "email" ? (
+                <form onSubmit={handleEmailLogin} className="space-y-3.5">
+                  <div>
+                    <label htmlFor="loginEmail" className="block text-xs font-semibold text-slate-700 mb-1">
+                      이메일
+                    </label>
+                    <input
+                      id="loginEmail"
+                      type="email"
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="name@example.com"
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#0284c7]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="loginPw" className="block text-xs font-semibold text-slate-700 mb-1">
+                      비밀번호
+                    </label>
+                    <input
+                      id="loginPw"
+                      type="password"
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="비밀번호"
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#0284c7]"
+                    />
+                  </div>
+                  {errorMsg && <p className="text-xs font-medium text-rose-600">{errorMsg}</p>}
                   <button
-                    type="button"
-                    onClick={handleStudentLogin}
-                    disabled={loadingStu}
-                    className="px-6 py-2.5 rounded-full btn-water-glass font-bold text-sm disabled:opacity-60 shrink-0"
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full py-3 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-sm font-semibold transition disabled:opacity-50 cursor-pointer"
                   >
-                    {loadingStu ? "입장 중..." : "학습 시작하기"}
+                    {submitting ? "로그인 중..." : "로그인"}
                   </button>
-                </div>
-                {studentError && (
-                  <p className="text-xs font-semibold text-rose-600">{studentError}</p>
-                )}
-              </div>
-            </div>
-          </section>
+                </form>
+              ) : (
+                <form onSubmit={handleStudentPinLogin} className="space-y-3.5">
+                  <div>
+                    <label htmlFor="loginAcadCode" className="block text-xs font-semibold text-slate-700 mb-1">
+                      학원 코드
+                    </label>
+                    <input
+                      id="loginAcadCode"
+                      type="text"
+                      maxLength={6}
+                      value={academyCode}
+                      onChange={(e) => {
+                        const upper = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+                        setAcademyCode(upper);
+                        writeStoredAcademyCode(upper);
+                      }}
+                      placeholder="6자리 코드"
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm font-semibold tracking-wider uppercase text-slate-900 placeholder-slate-400 placeholder:normal-case placeholder:tracking-normal placeholder:font-normal focus:outline-none focus:border-[#0284c7]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="loginStudentIdent" className="block text-xs font-semibold text-slate-700 mb-1">
+                      이름 또는 로그인 아이디
+                    </label>
+                    <input
+                      id="loginStudentIdent"
+                      type="text"
+                      value={identifier}
+                      onChange={(e) => setIdentifier(e.target.value)}
+                      placeholder="이름 또는 아이디"
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#0284c7]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="loginStudentPin" className="block text-xs font-semibold text-slate-700 mb-1">
+                      출석번호 4자리
+                    </label>
+                    <input
+                      id="loginStudentPin"
+                      type="password"
+                      maxLength={4}
+                      inputMode="numeric"
+                      value={pinCode}
+                      onChange={(e) => setPinCode(e.target.value.replace(/[^0-9]/g, ""))}
+                      placeholder="4자리 숫자"
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm tracking-widest text-slate-900 placeholder-slate-400 placeholder:tracking-normal focus:outline-none focus:border-[#0284c7]"
+                    />
+                  </div>
+                  {errorMsg && <p className="text-xs font-medium text-rose-600">{errorMsg}</p>}
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full py-3 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-sm font-semibold transition disabled:opacity-50 cursor-pointer"
+                  >
+                    {submitting ? "확인 중..." : "로그인"}
+                  </button>
+                </form>
+              )}
 
-          {/* Teacher / Director Login Section (separated by vertical hairline) */}
-          <section className="lg:col-span-5 lg:border-l lg:border-[#e5dcc9] lg:pl-10 pt-6 lg:pt-0 border-t lg:border-t-0 border-[#e5dcc9] flex flex-col justify-between gap-5">
+              <div className="pt-4 mt-5 border-t border-[#e5dcc9] flex items-center justify-center gap-3 text-xs text-slate-600">
+                <button
+                  type="button"
+                  onClick={() => switchView("register")}
+                  className="hover:text-slate-900 font-medium cursor-pointer"
+                >
+                  회원가입
+                </button>
+                <span className="text-[#d8ceb8]">|</span>
+                <button
+                  type="button"
+                  onClick={() => switchView("academy_apply")}
+                  className="hover:text-slate-900 font-medium cursor-pointer"
+                >
+                  학원 개설 신청
+                </button>
+              </div>
+            </>
+          )}
+
+          {view === "register" && (
             <div className="space-y-4">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-800">
-                <UserCheck className="w-3.5 h-3.5" />
-                선생님 · 원장님 전용
-              </span>
-              <div>
-                <h2 className="text-2xl font-bold text-slate-900">학원 및 학생 학습 관리</h2>
-                <p className="text-sm text-slate-600 mt-1">
-                  학생 등록, 레벨·원서 배정, 수업 코칭 및 학습 리포트를 관리합니다.
-                </p>
+              <div className="flex items-center justify-between pb-3 border-b border-[#e5dcc9]">
+                <h2 className="text-base font-bold text-slate-900">개인 회원가입</h2>
+                <button
+                  type="button"
+                  onClick={() => switchView("login")}
+                  className="text-xs font-medium text-slate-500 hover:text-slate-900 cursor-pointer"
+                >
+                  로그인으로
+                </button>
               </div>
-
-              <div className="pt-2 border-t border-[#e5dcc9] space-y-4">
-                <div className="space-y-1.5">
-                  <label htmlFor="entryTeacherSelect" className="block text-xs font-bold text-slate-600">
-                    1. 로그인할 계정 선택
+              <form onSubmit={handlePersonalRegister} className="space-y-3.5">
+                <div>
+                  <label htmlFor="regName" className="block text-xs font-semibold text-slate-700 mb-1">
+                    이름
+                  </label>
+                  <input
+                    id="regName"
+                    type="text"
+                    maxLength={30}
+                    value={regName}
+                    onChange={(e) => setRegName(e.target.value)}
+                    placeholder="이름"
+                    className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="regEmail" className="block text-xs font-semibold text-slate-700 mb-1">
+                    이메일
+                  </label>
+                  <input
+                    id="regEmail"
+                    type="email"
+                    value={regEmail}
+                    onChange={(e) => setRegEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="regPw" className="block text-xs font-semibold text-slate-700 mb-1">
+                    비밀번호 (6자 이상)
+                  </label>
+                  <input
+                    id="regPw"
+                    type="password"
+                    value={regPassword}
+                    onChange={(e) => setRegPassword(e.target.value)}
+                    placeholder="6자 이상"
+                    className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="regGrade" className="block text-xs font-semibold text-slate-700 mb-1">
+                    학년
                   </label>
                   <select
-                    id="entryTeacherSelect"
-                    value={teacherId}
-                    onChange={(e) => {
-                      setTeacherId(e.target.value);
-                      setTeacherPassword("");
-                      setTeacherError("");
-                    }}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-white/85 border border-[#d8ceb8] text-sm font-semibold text-slate-900 focus:outline-none focus:border-sky-600"
+                    id="regGrade"
+                    value={regGrade}
+                    onChange={(e) => setRegGrade(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
                   >
-                    {teachers.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} · {t.title_label}
+                    {GRADE_OPTIONS.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
                       </option>
                     ))}
                   </select>
                 </div>
-
-                <div className="space-y-1.5">
-                  <label htmlFor="entryTeacherPw" className="block text-xs font-bold text-slate-600">
-                    2. 계정 비밀번호 입력
-                  </label>
-                  <input
-                    id="entryTeacherPw"
-                    type="password"
-                    value={teacherPassword}
-                    onChange={(e) => setTeacherPassword(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && handleTeacherLogin()}
-                    placeholder="비밀번호 입력"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-white/85 border border-[#d8ceb8] text-sm font-semibold text-slate-900 placeholder-slate-400 focus:outline-none focus:border-sky-600"
-                  />
-                </div>
-
-                {teacherError && (
-                  <p className="text-xs font-semibold text-rose-600">{teacherError}</p>
-                )}
-              </div>
+                {errorMsg && <p className="text-xs font-medium text-rose-600">{errorMsg}</p>}
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full py-3 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-sm font-semibold transition disabled:opacity-50 cursor-pointer"
+                >
+                  {submitting ? "가입 중..." : "가입하기"}
+                </button>
+              </form>
             </div>
+          )}
 
-            <button
-              type="button"
-              onClick={handleTeacherLogin}
-              disabled={loadingTch}
-              className="w-full py-3.5 px-5 rounded-full btn-slate-glass font-bold text-base disabled:opacity-60"
-            >
-              {loadingTch ? "확인 중..." : "관리자 로그인"}
-            </button>
-          </section>
+          {view === "academy_apply" && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-[#e5dcc9]">
+                <h2 className="text-base font-bold text-slate-900">학원 개설 신청</h2>
+                <button
+                  type="button"
+                  onClick={() => switchView("login")}
+                  className="text-xs font-medium text-slate-500 hover:text-slate-900 cursor-pointer"
+                >
+                  로그인으로
+                </button>
+              </div>
+              {applyDone ? (
+                <div className="space-y-4 py-2">
+                  <p className="text-sm text-slate-800 leading-relaxed">
+                    신청이 접수되었습니다. 관리자 승인 후 로그인할 수 있습니다.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => switchView("login")}
+                    className="w-full py-3 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-sm font-semibold transition cursor-pointer"
+                  >
+                    로그인 화면으로
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleAcademyApply} className="space-y-3.5">
+                  <div>
+                    <label htmlFor="acadName" className="block text-xs font-semibold text-slate-700 mb-1">
+                      학원명
+                    </label>
+                    <input
+                      id="acadName"
+                      type="text"
+                      maxLength={80}
+                      value={acadName}
+                      onChange={(e) => setAcadName(e.target.value)}
+                      placeholder="학원명"
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="dirName" className="block text-xs font-semibold text-slate-700 mb-1">
+                      원장님 성함
+                    </label>
+                    <input
+                      id="dirName"
+                      type="text"
+                      maxLength={40}
+                      value={dirName}
+                      onChange={(e) => setDirName(e.target.value)}
+                      placeholder="성함"
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="acadEmail" className="block text-xs font-semibold text-slate-700 mb-1">
+                      이메일
+                    </label>
+                    <input
+                      id="acadEmail"
+                      type="email"
+                      value={acadEmail}
+                      onChange={(e) => setAcadEmail(e.target.value)}
+                      placeholder="name@example.com"
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="acadPw" className="block text-xs font-semibold text-slate-700 mb-1">
+                      비밀번호 (6자 이상)
+                    </label>
+                    <input
+                      id="acadPw"
+                      type="password"
+                      value={acadPassword}
+                      onChange={(e) => setAcadPassword(e.target.value)}
+                      placeholder="6자 이상"
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+                    />
+                  </div>
+                  {errorMsg && <p className="text-xs font-medium text-rose-600">{errorMsg}</p>}
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full py-3 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-sm font-semibold transition disabled:opacity-50 cursor-pointer"
+                  >
+                    {submitting ? "신청 중..." : "신청하기"}
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
         </div>
+
+        <button
+          type="button"
+          onClick={onOpenVocabGrading}
+          className="w-full py-2.5 px-4 rounded-lg bg-[#fbf8f2] hover:bg-[#f2ece1] border border-[#e5dcc9] text-xs font-semibold text-slate-700 transition cursor-pointer"
+        >
+          영단어 채점
+        </button>
       </div>
     </div>
   );
 };
-

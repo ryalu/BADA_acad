@@ -15,7 +15,8 @@ import type {
   SongTrack,
   SongVocabItem,
   StudentSongProgress,
-  StudentUser
+  StudentUser,
+  TeacherAccount
 } from "../../types";
 import { extractYouTubeVideoId, resolveStudentSongTrack } from "../../utils/songHelpers";
 import { playSoftTone } from "../../utils/speech";
@@ -23,8 +24,10 @@ import { playSoftTone } from "../../utils/speech";
 interface TeacherSongsTabProps {
   users: StudentUser[];
   seasonalSongs: SeasonalSong[];
+  loggedTeacher?: TeacherAccount;
+  canUseAi?: boolean;
   onSelectStudent: (userId: string) => void;
-  onChangeTab: (tab: "home" | "coaching" | "worksheets" | "songs" | "database") => void;
+  onChangeTab: (tab: "home" | "coaching" | "worksheets" | "songs" | "database" | "admin") => void;
   onDataUpdated: (payload: { seasonalSongs?: SeasonalSong[] }) => void;
 }
 
@@ -39,6 +42,8 @@ const SEASON_PRESETS = [
 export const TeacherSongsTab: React.FC<TeacherSongsTabProps> = ({
   users,
   seasonalSongs,
+  loggedTeacher,
+  canUseAi = true,
   onSelectStudent,
   onChangeTab,
   onDataUpdated
@@ -65,8 +70,16 @@ export const TeacherSongsTab: React.FC<TeacherSongsTabProps> = ({
 
   const [analyzing, setAnalyzing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [togglingVisId, setTogglingVisId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState("");
   const [allProgress, setAllProgress] = useState<StudentSongProgress[]>([]);
+
+  const isSongOwned = (s: SeasonalSong) =>
+    !loggedTeacher ||
+    Boolean(loggedTeacher.is_super_admin) ||
+    (Boolean(loggedTeacher.academy_id) && s.academy_id === loggedTeacher.academy_id);
+
+  const ownedSongs = seasonalSongs.filter(isSongOwned);
 
   const loadAllProgress = async () => {
     try {
@@ -85,7 +98,10 @@ export const TeacherSongsTab: React.FC<TeacherSongsTabProps> = ({
     void loadAllProgress();
   }, [seasonalSongs]);
 
-  const anyActive = seasonalSongs.some((s) => s.is_active);
+  const anyActive =
+    ownedSongs.length > 0
+      ? ownedSongs.some((s) => s.is_active)
+      : seasonalSongs.some((s) => s.is_active);
   const ytPreviewId = useMemo(() => extractYouTubeVideoId(youtubeUrl), [youtubeUrl]);
 
   const resetForm = () => {
@@ -174,6 +190,30 @@ export const TeacherSongsTab: React.FC<TeacherSongsTabProps> = ({
     }
   };
 
+  const handleToggleSongVisibility = async (song: SeasonalSong) => {
+    if (!loggedTeacher?.is_super_admin || togglingVisId) return;
+    const nextVis = song.visibility === "public" ? "academy_only" : "public";
+    setTogglingVisId(song.id);
+    try {
+      const res = await fetch("/api/admin/songs/visibility", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ songId: song.id, visibility: nextVis })
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        onDataUpdated({ seasonalSongs: data.songs });
+        setStatusMsg(
+          `《${song.title}》 공개 범위가 ${nextVis === "public" ? "공개" : "본원 전용"}로 변경되었습니다.`
+        );
+      } else {
+        setStatusMsg(data.error || "공개 범위 변경에 실패했습니다.");
+      }
+    } finally {
+      setTogglingVisId(null);
+    }
+  };
+
   const handleAudioFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -253,7 +293,7 @@ export const TeacherSongsTab: React.FC<TeacherSongsTabProps> = ({
           raw_lyrics: rawLyrics.trim(),
           lines,
           vocab,
-          autoAnalyze: lines.length === 0 && Boolean(rawLyrics.trim())
+          autoAnalyze: canUseAi && lines.length === 0 && Boolean(rawLyrics.trim())
         })
       });
       const data = await res.json();
@@ -297,13 +337,15 @@ export const TeacherSongsTab: React.FC<TeacherSongsTabProps> = ({
           >
             {anyActive ? "학생 홈 노출 중 (ON)" : "학생 홈 숨김 (OFF)"}
           </span>
-          <button
-            type="button"
-            onClick={() => handleGlobalToggle(!anyActive)}
-            className="px-4 py-2 rounded-xl btn-water-glass text-xs font-extrabold"
-          >
-            {anyActive ? "시즌 전체 OFF" : "시즌 전체 ON"}
-          </button>
+          {ownedSongs.length > 0 && (
+            <button
+              type="button"
+              onClick={() => handleGlobalToggle(!anyActive)}
+              className="px-4 py-2 rounded-xl btn-water-glass text-xs font-extrabold"
+            >
+              {anyActive ? "시즌 전체 OFF" : "시즌 전체 ON"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -322,79 +364,107 @@ export const TeacherSongsTab: React.FC<TeacherSongsTabProps> = ({
             </button>
           </div>
 
-          {seasonalSongs.map((s) => (
-            <div
-              key={s.id}
-              className={`rounded-2xl border p-4 bg-white/90 space-y-2.5 transition ${
-                editingSongId === s.id ? "border-sky-400 ring-2 ring-sky-100" : "border-slate-200"
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="space-y-0.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-[11px] font-extrabold text-rose-700">
-                      {s.season_label}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[11px] font-bold text-slate-700">
-                      {s.track === "junior" ? "저학년" : "고학년"}
-                    </span>
+          {seasonalSongs.map((s) => {
+            const owned = isSongOwned(s);
+            const isVisPublic = s.visibility === "public";
+            return (
+              <div
+                key={s.id}
+                className={`rounded-2xl border p-4 bg-white/90 space-y-2.5 transition ${
+                  editingSongId === s.id ? "border-sky-400 ring-2 ring-sky-100" : "border-slate-200"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-[11px] font-extrabold text-rose-700">
+                        {s.season_label}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[11px] font-bold text-slate-700">
+                        {s.track === "junior" ? "저학년" : "고학년"}
+                      </span>
+                    </div>
+                    <div className="text-base font-extrabold text-slate-900 truncate">{s.title}</div>
+                    <div className="text-xs text-slate-500">{s.subtitle_kr}</div>
                   </div>
-                  <div className="text-base font-extrabold text-slate-900 truncate">{s.title}</div>
-                  <div className="text-xs text-slate-500">{s.subtitle_kr}</div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {loggedTeacher?.is_super_admin && (
+                      <button
+                        type="button"
+                        disabled={togglingVisId === s.id}
+                        onClick={() => void handleToggleSongVisibility(s)}
+                        className={`px-2 py-1 rounded text-[11px] font-semibold border disabled:opacity-50 ${
+                          isVisPublic
+                            ? "bg-sky-50 border-sky-200 text-sky-800"
+                            : "bg-slate-50 border-slate-200 text-slate-600"
+                        }`}
+                      >
+                        {isVisPublic ? "공개" : "본원 전용"}
+                      </button>
+                    )}
+                    {owned && (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleOne(s)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border shrink-0 ${
+                          s.is_active
+                            ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                            : "bg-slate-100 border-slate-200 text-slate-500"
+                        }`}
+                      >
+                        {s.is_active ? "ON" : "OFF"}
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleToggleOne(s)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border shrink-0 ${
-                    s.is_active
-                      ? "bg-emerald-50 border-emerald-200 text-emerald-700"
-                      : "bg-slate-100 border-slate-200 text-slate-500"
-                  }`}
-                >
-                  {s.is_active ? "ON" : "OFF"}
-                </button>
-              </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span
+                    className={`px-2 py-0.5 rounded-md font-bold ${
+                      s.has_audio ? "bg-sky-50 text-sky-700 border border-sky-200" : "bg-slate-50 text-slate-400"
+                    }`}
+                  >
+                    {s.has_audio ? `MP3: ${s.audio_filename || "업로드됨"}` : "MP3 미등록"}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-md font-bold ${
+                      s.youtube_url ? "bg-rose-50 text-rose-700 border border-rose-200" : "bg-slate-50 text-slate-400"
+                    }`}
+                  >
+                    {s.youtube_url ? "유튜브 연결됨" : "유튜브 미등록"}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 font-bold">
+                    가사 {s.lines.length}줄 · 단어 {s.vocab.length}개
+                  </span>
+                </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span
-                  className={`px-2 py-0.5 rounded-md font-bold ${
-                    s.has_audio ? "bg-sky-50 text-sky-700 border border-sky-200" : "bg-slate-50 text-slate-400"
-                  }`}
-                >
-                  {s.has_audio ? `MP3: ${s.audio_filename || "업로드됨"}` : "MP3 미등록"}
-                </span>
-                <span
-                  className={`px-2 py-0.5 rounded-md font-bold ${
-                    s.youtube_url ? "bg-rose-50 text-rose-700 border border-rose-200" : "bg-slate-50 text-slate-400"
-                  }`}
-                >
-                  {s.youtube_url ? "유튜브 연결됨" : "유튜브 미등록"}
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 font-bold">
-                  가사 {s.lines.length}줄 · 단어 {s.vocab.length}개
-                </span>
+                {owned ? (
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => loadSongIntoForm(s)}
+                      className="flex-1 py-1.5 px-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 text-xs font-bold border border-sky-200"
+                    >
+                      음원 · 가사 편집
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSong(s)}
+                      className="p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200"
+                      title="삭제"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="pt-1 text-xs font-semibold text-slate-400">
+                    공유 곡 (읽기 전용)
+                  </div>
+                )}
               </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => loadSongIntoForm(s)}
-                  className="flex-1 py-1.5 px-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 text-xs font-bold border border-sky-200"
-                >
-                  음원 · 가사 편집
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteSong(s)}
-                  className="p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200"
-                  title="삭제"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Right: Song Form */}
@@ -551,15 +621,17 @@ export const TeacherSongsTab: React.FC<TeacherSongsTabProps> = ({
               <label className="text-xs font-bold text-slate-700">
                 영어 가사 (`[Chorus]`, `[Verse 1]` 섹션 구분 지원)
               </label>
-              <button
-                type="button"
-                disabled={analyzing}
-                onClick={handleAnalyzeLyrics}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-extrabold border border-amber-300 disabled:opacity-50"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                {analyzing ? "AI 분석 중..." : "AI 가사 해석·단어·퀴즈 자동 생성"}
-              </button>
+              {canUseAi && (
+                <button
+                  type="button"
+                  disabled={analyzing}
+                  onClick={handleAnalyzeLyrics}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-extrabold border border-amber-300 disabled:opacity-50"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  {analyzing ? "AI 분석 중..." : "AI 가사 해석·단어·퀴즈 자동 생성"}
+                </button>
+              )}
             </div>
             <textarea
               rows={5}

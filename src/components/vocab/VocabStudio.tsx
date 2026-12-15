@@ -78,6 +78,21 @@ export const VocabStudio: React.FC<VocabStudioProps> = ({ user, onBackHome }) =>
             학습 맵으로 돌아가기
           </button>
         </div>
+      ) : vocabState.units.stage1.length === 0 &&
+        vocabState.units.stage2.length === 0 &&
+        vocabState.units.stage3.length === 0 ? (
+        <div className="py-16 text-center space-y-3">
+          <p className="text-sm font-bold text-slate-700">
+            현재 이용 가능한 어휘 과정이 없습니다.
+          </p>
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="px-5 py-2 rounded-full btn-water-glass text-xs font-bold cursor-pointer"
+          >
+            학습 맵으로 돌아가기
+          </button>
+        </div>
       ) : displayStage === 1 ? (
         <Stage1UnitView
           userId={user.id}

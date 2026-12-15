@@ -13,7 +13,29 @@ const {
   regenerateSinglePageIllustrationWithLLM,
   generateBookWorksheetsWithLLM
 } = require("../ai-engine");
-const { getPgPool, getSqliteDb, parseJsonField, hashText } = require("./connection");
+const { DEFAULT_ACADEMY_ID, getPgPool, getSqliteDb, parseJsonField, hashText } = require("./connection");
+
+async function getBookMetaById(bookId) {
+  const cleanId = String(bookId || "").trim();
+  if (!cleanId) return null;
+  const pgPool = getPgPool();
+  const row = pgPool
+    ? (
+        await pgPool.query(
+          "SELECT id, title, level, full_text, text_hash, academy_id, visibility FROM books WHERE id = $1 LIMIT 1",
+          [cleanId]
+        )
+      ).rows[0]
+    : getSqliteDb()
+        .prepare("SELECT id, title, level, full_text, text_hash, academy_id, visibility FROM books WHERE id = ? LIMIT 1")
+        .get(cleanId);
+  if (!row) return null;
+  return {
+    ...row,
+    academy_id: row.academy_id || DEFAULT_ACADEMY_ID,
+    visibility: row.visibility || "academy_only"
+  };
+}
 
 function needsReanalysis(vcRow) {
   if (!vcRow) return true;
@@ -28,9 +50,17 @@ function needsReanalysis(vcRow) {
   return false;
 }
 
-function getOrExtractVocabAndChunksSqlite(rawText, level = "Level 2", bookId = null, isSeed = false, customKoreanText = "", preExtracted = null) {
+function getOrExtractVocabAndChunksSqlite(
+  rawText,
+  level = "Level 2",
+  bookId = null,
+  isSeed = false,
+  customKoreanText = "",
+  preExtracted = null,
+  textHashOverride = null
+) {
   const sqliteDb = getSqliteDb();
-  const tHash = hashText(rawText);
+  const tHash = textHashOverride || hashText(rawText);
   const now = new Date().toISOString();
 
   const existing = sqliteDb.prepare("SELECT * FROM vocab_chunks WHERE text_hash = ?").get(tHash);
@@ -151,10 +181,19 @@ function getOrExtractVocabAndChunksSqlite(rawText, level = "Level 2", bookId = n
   };
 }
 
-async function getOrExtractVocabAndChunks(rawText, level = "Level 2", bookId = null, isSeed = false, customKoreanText = "") {
+async function getOrExtractVocabAndChunks(
+  rawText,
+  level = "Level 2",
+  bookId = null,
+  isSeed = false,
+  customKoreanText = "",
+  options = {}
+) {
+  const opts = options && typeof options === "object" ? options : {};
+  const allowExternalLlm = opts.allowExternalLlm !== undefined ? Boolean(opts.allowExternalLlm) : true;
+  const tHash = opts.textHash || hashText(rawText);
   const pgPool = getPgPool();
   if (pgPool) {
-    const tHash = hashText(rawText);
     const now = new Date().toISOString();
     const existingRes = await pgPool.query("SELECT * FROM vocab_chunks WHERE text_hash = $1", [tHash]);
 
@@ -190,9 +229,10 @@ async function getOrExtractVocabAndChunks(rawText, level = "Level 2", bookId = n
       }
 
       if (needsReanalysis(existing)) {
-        const refreshed = isSeed
-          ? analyzeTextWithLLM(rawText, level, customKoreanText)
-          : await analyzeTextWithLLMAsync(rawText, level, customKoreanText, "", { skipIllustrations: true });
+        const refreshed =
+          isSeed || !allowExternalLlm
+            ? analyzeTextWithLLM(rawText, level, customKoreanText)
+            : await analyzeTextWithLLMAsync(rawText, level, customKoreanText, "", { skipIllustrations: true });
         const nextCount = Number(existing.lookup_count || 1) + 1;
         await pgPool.query(
           `UPDATE vocab_chunks
@@ -248,9 +288,10 @@ async function getOrExtractVocabAndChunks(rawText, level = "Level 2", bookId = n
       };
     }
 
-    const extracted = isSeed
-      ? analyzeTextWithLLM(rawText, level, customKoreanText)
-      : await analyzeTextWithLLMAsync(rawText, level, customKoreanText, "", { skipIllustrations: true });
+    const extracted =
+      isSeed || !allowExternalLlm
+        ? analyzeTextWithLLM(rawText, level, customKoreanText)
+        : await analyzeTextWithLLMAsync(rawText, level, customKoreanText, "", { skipIllustrations: true });
     const bId = bookId || `custom_${tHash.slice(0, 8)}`;
     await pgPool.query(
       `INSERT INTO vocab_chunks (
@@ -288,14 +329,13 @@ async function getOrExtractVocabAndChunks(rawText, level = "Level 2", bookId = n
   }
 
   let preExtracted = null;
-  if (!isSeed) {
-    const tHash = hashText(rawText);
+  if (!isSeed && allowExternalLlm) {
     const existing = getSqliteDb().prepare("SELECT * FROM vocab_chunks WHERE text_hash = ?").get(tHash);
     if (!existing || needsReanalysis(existing)) {
       preExtracted = await analyzeTextWithLLMAsync(rawText, level, customKoreanText, "", { skipIllustrations: true });
     }
   }
-  return getOrExtractVocabAndChunksSqlite(rawText, level, bookId, isSeed, customKoreanText, preExtracted);
+  return getOrExtractVocabAndChunksSqlite(rawText, level, bookId, isSeed, customKoreanText, preExtracted, tHash);
 }
 
 async function cleanupOrphanVocabChunks() {
@@ -463,7 +503,12 @@ async function resolveInheritedArtDirection(artDirection, selfBookId = "") {
   return next;
 }
 
-async function createBook(payload) {
+async function createBook(payload, options = {}) {
+  const academyId = String(options.academyId || DEFAULT_ACADEMY_ID).trim() || DEFAULT_ACADEMY_ID;
+  const isSuperAdmin = Boolean(options.isSuperAdmin);
+  const allowExternalLlm = options.allowExternalLlm !== undefined ? Boolean(options.allowExternalLlm) : true;
+  const visibility = isSuperAdmin && payload.visibility === "public" ? "public" : "academy_only";
+
   const title = String(payload.title || "").trim().slice(0, 120);
   const subtitle_kr = String(payload.subtitle_kr || "신규 등록 영어 원서").trim().slice(0, 120);
   const level = String(payload.level || "Level 2").trim().slice(0, 40);
@@ -485,18 +530,38 @@ async function createBook(payload) {
     throw new Error("원서 제목과 본문 텍스트를 모두 입력해 주세요.");
   }
 
-  const tHash = hashText(full_text);
+  const tHash =
+    academyId === DEFAULT_ACADEMY_ID ? hashText(full_text) : hashText(`${academyId}::${full_text}`);
   const customSlug = String(payload.id || "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 110);
-  const id = customSlug || `bada_${level.toLowerCase().replace(/[^a-z0-9]/g, "")}_${tHash.slice(0, 6)}`;
+  const levelSlug = level.toLowerCase().replace(/[^a-z0-9]/g, "") || "lvl";
+  const id =
+    customSlug ||
+    (academyId === DEFAULT_ACADEMY_ID
+      ? `bada_${levelSlug}_${tHash.slice(0, 6)}`
+      : `acad_${academyId.replace(/[^a-z0-9]/gi, "").slice(-6)}_${levelSlug}_${tHash.slice(0, 6)}`);
+
+  const pgPool = getPgPool();
+  const existingConflict = pgPool
+    ? (await pgPool.query("SELECT id, academy_id, visibility FROM books WHERE id = $1 LIMIT 1", [id])).rows[0]
+    : getSqliteDb().prepare("SELECT id, academy_id, visibility FROM books WHERE id = ? LIMIT 1").get(id);
+
+  if (existingConflict) {
+    const ownerAcad = existingConflict.academy_id || DEFAULT_ACADEMY_ID;
+    if (!isSuperAdmin && ownerAcad !== academyId) {
+      throw new Error("이미 사용 중인 교재 ID입니다.");
+    }
+  }
+
   const art_direction = await resolveInheritedArtDirection(normalizeArtDirection(payload.art_direction), id);
   const pagesJsonStr = JSON.stringify(pages);
   const artDirJsonStr = JSON.stringify(art_direction);
+  const effectiveAcademyId = existingConflict ? existingConflict.academy_id || DEFAULT_ACADEMY_ID : academyId;
+  const effectiveVisibility = existingConflict ? existingConflict.visibility || visibility : visibility;
 
-  const pgPool = getPgPool();
   if (pgPool) {
     await pgPool.query(
-      `INSERT INTO books (id, title, subtitle_kr, level, grade_recommended, full_text, text_hash, cover_theme, learning_goal, pages_json, art_direction_json)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb)
+      `INSERT INTO books (id, title, subtitle_kr, level, grade_recommended, full_text, text_hash, cover_theme, learning_goal, pages_json, art_direction_json, academy_id, visibility)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12, $13)
        ON CONFLICT (id) DO UPDATE SET
          title = EXCLUDED.title,
          subtitle_kr = EXCLUDED.subtitle_kr,
@@ -507,16 +572,29 @@ async function createBook(payload) {
          learning_goal = EXCLUDED.learning_goal,
          pages_json = EXCLUDED.pages_json,
          art_direction_json = EXCLUDED.art_direction_json`,
-      [id, title, subtitle_kr, level, grade_recommended, full_text, tHash, cover_theme, learning_goal, pagesJsonStr, artDirJsonStr]
+      [id, title, subtitle_kr, level, grade_recommended, full_text, tHash, cover_theme, learning_goal, pagesJsonStr, artDirJsonStr, effectiveAcademyId, effectiveVisibility]
     );
   } else {
     getSqliteDb().prepare(`
-      INSERT OR REPLACE INTO books (id, title, subtitle_kr, level, grade_recommended, full_text, text_hash, cover_theme, learning_goal, pages_json, art_direction_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, title, subtitle_kr, level, grade_recommended, full_text, tHash, cover_theme, learning_goal, pagesJsonStr, artDirJsonStr);
+      INSERT INTO books (id, title, subtitle_kr, level, grade_recommended, full_text, text_hash, cover_theme, learning_goal, pages_json, art_direction_json, academy_id, visibility)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        title = excluded.title,
+        subtitle_kr = excluded.subtitle_kr,
+        level = excluded.level,
+        grade_recommended = excluded.grade_recommended,
+        full_text = excluded.full_text,
+        text_hash = excluded.text_hash,
+        learning_goal = excluded.learning_goal,
+        pages_json = excluded.pages_json,
+        art_direction_json = excluded.art_direction_json
+    `).run(id, title, subtitle_kr, level, grade_recommended, full_text, tHash, cover_theme, learning_goal, pagesJsonStr, artDirJsonStr, effectiveAcademyId, effectiveVisibility);
   }
 
-  const analysis = await getOrExtractVocabAndChunks(full_text, level, id, false, korean_text);
+  const analysis = await getOrExtractVocabAndChunks(full_text, level, id, false, korean_text, {
+    allowExternalLlm,
+    textHash: tHash
+  });
   return {
     book: {
       id,
@@ -530,6 +608,8 @@ async function createBook(payload) {
       learning_goal,
       pages,
       art_direction,
+      academy_id: effectiveAcademyId,
+      visibility: effectiveVisibility,
       vocab: analysis.vocab,
       chunks: analysis.chunks,
       core_expressions: analysis.core_expressions,
@@ -540,7 +620,11 @@ async function createBook(payload) {
   };
 }
 
-async function updateBook(payload) {
+async function updateBook(payload, options = {}) {
+  const academyId = String(options.academyId || DEFAULT_ACADEMY_ID).trim() || DEFAULT_ACADEMY_ID;
+  const isSuperAdmin = Boolean(options.isSuperAdmin);
+  const allowExternalLlm = options.allowExternalLlm !== undefined ? Boolean(options.allowExternalLlm) : true;
+
   const id = String(payload.id || "").trim();
   const title = String(payload.title || "").trim();
   const subtitle_kr = String(payload.subtitle_kr || "").trim() || "원서 스토리북";
@@ -560,6 +644,15 @@ async function updateBook(payload) {
     existingRow = r.rows[0] || null;
   } else {
     existingRow = getSqliteDb().prepare("SELECT * FROM books WHERE id = ? LIMIT 1").get(id) || null;
+  }
+  if (!existingRow) {
+    throw new Error("해당 원서를 찾을 수 없습니다.");
+  }
+  const ownerAcademyId = existingRow.academy_id || DEFAULT_ACADEMY_ID;
+  if (!isSuperAdmin && ownerAcademyId !== academyId) {
+    const err = new Error("수정 권한이 없는 원서입니다.");
+    err.statusCode = 403;
+    throw err;
   }
 
   const learning_goal =
@@ -589,7 +682,8 @@ async function updateBook(payload) {
     if (krLines.length > 0) korean_text = krLines.join("\n").slice(0, 8000);
   }
 
-  const tHash = hashText(full_text);
+  const tHash =
+    ownerAcademyId === DEFAULT_ACADEMY_ID ? hashText(full_text) : hashText(`${ownerAcademyId}::${full_text}`);
   const oldHash = existingRow?.text_hash || "";
   const pagesJsonStr = JSON.stringify(pages);
   const artDirJsonStr = JSON.stringify(art_direction);
@@ -649,7 +743,10 @@ async function updateBook(payload) {
       .run(title, subtitle_kr, level, grade_recommended, full_text, tHash, learning_goal, pagesJsonStr, artDirJsonStr, id);
   }
 
-  const analysis = await getOrExtractVocabAndChunks(full_text, level, id, false, korean_text);
+  const analysis = await getOrExtractVocabAndChunks(full_text, level, id, false, korean_text, {
+    allowExternalLlm,
+    textHash: tHash
+  });
   // Clear cached worksheets synchronously so stale pre-edit translations are never served before regeneration finishes
   if (pgPool) {
     await pgPool.query("UPDATE vocab_chunks SET worksheets_json = '{}'::jsonb WHERE text_hash = $1", [tHash]);
@@ -693,6 +790,8 @@ async function updateBook(payload) {
       learning_goal,
       pages,
       art_direction,
+      academy_id: ownerAcademyId,
+      visibility: existingRow.visibility || "academy_only",
       vocab: analysis.vocab,
       chunks: analysis.chunks,
       core_expressions: analysis.core_expressions,
@@ -1508,7 +1607,8 @@ function enrichWorksheetsWithVocabImages(worksheets) {
 
 const inFlightWorksheetJobs = new Map();
 
-async function runGetOrCreateBookWorksheets(cleanId, force = false) {
+async function runGetOrCreateBookWorksheets(cleanId, force = false, options = {}) {
+  const allowAiGeneration = options?.allowAiGeneration !== undefined ? Boolean(options.allowAiGeneration) : true;
   const pgPool = getPgPool();
   let bookRow = null;
   let vcRow = null;
@@ -1555,6 +1655,12 @@ async function runGetOrCreateBookWorksheets(cleanId, force = false) {
     return enrichWorksheetsWithVocabImages(existingWs);
   }
 
+  if (!allowAiGeneration) {
+    const err = new Error("이 학원은 AI 학습지 생성 기능이 비활성화되어 있습니다.");
+    err.statusCode = 403;
+    throw err;
+  }
+
   const hydratedBook = {
     ...bookRow,
     learning_goal: currentGoal,
@@ -1584,7 +1690,7 @@ async function runGetOrCreateBookWorksheets(cleanId, force = false) {
   return worksheets;
 }
 
-async function getOrCreateBookWorksheets(bookId, force = false) {
+async function getOrCreateBookWorksheets(bookId, force = false, options = {}) {
   const cleanId = String(bookId || "").trim();
   if (!cleanId) throw new Error("교재 ID가 필요합니다.");
 
@@ -1596,7 +1702,7 @@ async function getOrCreateBookWorksheets(bookId, force = false) {
     await existing.promise.catch(() => {});
   }
 
-  const promise = runGetOrCreateBookWorksheets(cleanId, force).finally(() => {
+  const promise = runGetOrCreateBookWorksheets(cleanId, force, options).finally(() => {
     const cur = inFlightWorksheetJobs.get(cleanId);
     if (cur && cur.promise === promise) {
       inFlightWorksheetJobs.delete(cleanId);
@@ -1607,6 +1713,7 @@ async function getOrCreateBookWorksheets(bookId, force = false) {
 }
 
 module.exports = {
+  getBookMetaById,
   needsReanalysis,
   getOrExtractVocabAndChunksSqlite,
   getOrExtractVocabAndChunks,

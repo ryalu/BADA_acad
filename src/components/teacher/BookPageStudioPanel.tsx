@@ -30,6 +30,8 @@ interface BookPageStudioPanelProps {
   stylePreset: BookArtStylePreset;
   characterNote: string;
   pagesDraft: BookPageBlueprint[];
+  canUseAi?: boolean;
+  readOnly?: boolean;
   onChangePagesDraft: (next: BookPageBlueprint[]) => void;
   onSyncTextFromPages: (joinedText: string) => void;
   onDataUpdated: (payload: { books?: Book[] }) => void;
@@ -71,6 +73,8 @@ export const BookPageStudioPanel: React.FC<BookPageStudioPanelProps> = ({
   stylePreset,
   characterNote,
   pagesDraft,
+  canUseAi = true,
+  readOnly = false,
   onChangePagesDraft,
   onSyncTextFromPages,
   onDataUpdated,
@@ -280,24 +284,26 @@ export const BookPageStudioPanel: React.FC<BookPageStudioPanelProps> = ({
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handlePlanPagesWithAI}
-              disabled={!fullText.trim() || planningPages}
-              className="px-2.5 py-1 rounded-full bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 text-[11px] font-bold inline-flex items-center gap-1 disabled:opacity-50"
-            >
-              <Sparkles className="w-3 h-3" />
-              {planningPages ? "AI 페이지 나누는 중..." : "AI 흐름별 페이지 초안"}
-            </button>
+            {canUseAi && !readOnly && (
+              <button
+                type="button"
+                onClick={handlePlanPagesWithAI}
+                disabled={!fullText.trim() || planningPages}
+                className="px-2.5 py-1 rounded-full bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 text-[11px] font-bold inline-flex items-center gap-1 disabled:opacity-50"
+              >
+                <Sparkles className="w-3 h-3" />
+                {planningPages ? "AI 페이지 나누는 중..." : "AI 흐름별 페이지 초안"}
+              </button>
+            )}
             <button
               type="button"
               onClick={handleLoadAutoSplit}
-              disabled={!fullText.trim() || planningPages}
+              disabled={!fullText.trim() || planningPages || readOnly}
               className="px-2.5 py-1 rounded-full bg-white hover:bg-slate-50 border border-[#e5dcc9] text-slate-700 text-[11px] font-bold disabled:opacity-50"
             >
               자동 분할 불러오기
             </button>
-            {pagesDraft.length > 0 && (
+            {pagesDraft.length > 0 && !readOnly && (
               <button
                 type="button"
                 onClick={() => onChangePagesDraft([])}
@@ -487,26 +493,29 @@ export const BookPageStudioPanel: React.FC<BookPageStudioPanelProps> = ({
                       {pagePreviewText}
                     </p>
 
-                    <input
-                      type="text"
-                      value={slotHints[slotIdx] || ""}
-                      onChange={(e) =>
-                        setSlotHints((prev) => ({ ...prev, [slotIdx]: e.target.value }))
-                      }
-                      placeholder="1장 AI 재생성 시 수정 요청 (선택)"
-                      className="w-full px-2 py-1 rounded border border-[#e5dcc9] bg-[#fdfbf7] text-[11px] text-slate-700"
-                    />
+                    {canUseAi && !readOnly && (
+                      <input
+                        type="text"
+                        value={slotHints[slotIdx] || ""}
+                        onChange={(e) =>
+                          setSlotHints((prev) => ({ ...prev, [slotIdx]: e.target.value }))
+                        }
+                        placeholder="1장 AI 재생성 시 수정 요청 (선택)"
+                        className="w-full px-2 py-1 rounded border border-[#e5dcc9] bg-[#fdfbf7] text-[11px] text-slate-700"
+                      />
+                    )}
 
                     <div className="flex items-center gap-1.5">
                       <label
                         className={`flex-1 py-1.5 px-2 rounded-md border border-[#e5dcc9] bg-white hover:bg-slate-50 text-[11px] font-bold text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer ${
-                          busySlot !== null ? "opacity-50 pointer-events-none" : ""
+                          readOnly || busySlot !== null ? "opacity-50 pointer-events-none" : ""
                         }`}
                       >
                         <Upload className="w-3 h-3" />
                         {isBusy ? "처리 중..." : "그림 첨부"}
                         <input
                           type="file"
+                          disabled={readOnly || busySlot !== null}
                           accept="image/png,image/jpeg,image/webp"
                           className="hidden"
                           onChange={(e) => {
@@ -517,15 +526,17 @@ export const BookPageStudioPanel: React.FC<BookPageStudioPanelProps> = ({
                         />
                       </label>
 
-                      <button
-                        type="button"
-                        disabled={busySlot !== null}
-                        onClick={() => void handleRegenerateSingleSlot(slotIdx)}
-                        className="flex-1 py-1.5 px-2 rounded-md bg-sky-50 hover:bg-sky-100 border border-sky-200 text-[11px] font-bold text-sky-900 inline-flex items-center justify-center gap-1 disabled:opacity-50"
-                      >
-                        <RefreshCw className={`w-3 h-3 ${isBusy ? "animate-spin" : ""}`} />
-                        {isBusy ? "그리는 중..." : "이 1장만 다시"}
-                      </button>
+                      {canUseAi && !readOnly && (
+                        <button
+                          type="button"
+                          disabled={busySlot !== null}
+                          onClick={() => void handleRegenerateSingleSlot(slotIdx)}
+                          className="flex-1 py-1.5 px-2 rounded-md bg-sky-50 hover:bg-sky-100 border border-sky-200 text-[11px] font-bold text-sky-900 inline-flex items-center justify-center gap-1 disabled:opacity-50"
+                        >
+                          <RefreshCw className={`w-3 h-3 ${isBusy ? "animate-spin" : ""}`} />
+                          {isBusy ? "그리는 중..." : "이 1장만 다시"}
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

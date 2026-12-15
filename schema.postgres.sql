@@ -315,3 +315,81 @@ CREATE TABLE IF NOT EXISTS student_alphabet_progress (
   last_studied_date VARCHAR(20),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- ============================================================================
+-- PHASE 1: MULTI-ACADEMY + PERSONAL MEMBER AUTHENTICATION & TENANT ISOLATION
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS academies (
+  id VARCHAR(80) PRIMARY KEY,
+  name VARCHAR(120) NOT NULL,
+  join_code VARCHAR(16) UNIQUE,
+  status VARCHAR(20) NOT NULL DEFAULT 'pending',
+  ai_generation_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  approved_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS academy_join_requests (
+  id VARCHAR(80) PRIMARY KEY,
+  user_id VARCHAR(80) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  academy_id VARCHAR(80) NOT NULL REFERENCES academies(id) ON DELETE CASCADE,
+  status VARCHAR(20) NOT NULL DEFAULT 'pending',
+  requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  resolved_at TIMESTAMPTZ,
+  resolved_by_teacher_id VARCHAR(80)
+);
+
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  token_hash VARCHAR(64) PRIMARY KEY,
+  actor_type VARCHAR(20) NOT NULL,
+  actor_id VARCHAR(80) NOT NULL,
+  academy_id VARCHAR(80),
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS content_visibility (
+  content_key VARCHAR(120) PRIMARY KEY,
+  academy_id VARCHAR(80) NOT NULL DEFAULT 'acad_bada',
+  visibility VARCHAR(20) NOT NULL DEFAULT 'academy_only',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE teachers ALTER COLUMN password_hash TYPE TEXT;
+ALTER TABLE teachers ADD COLUMN IF NOT EXISTS academy_id VARCHAR(80) NOT NULL DEFAULT 'acad_bada';
+ALTER TABLE teachers ADD COLUMN IF NOT EXISTS is_super_admin BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS account_type VARCHAR(20) NOT NULL DEFAULT 'academy';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS academy_id VARCHAR(80);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(160);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS login_id VARCHAR(60);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider VARCHAR(30) NOT NULL DEFAULT 'local';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS provider_uid VARCHAR(160);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+
+ALTER TABLE users ALTER COLUMN teacher_id DROP NOT NULL;
+ALTER TABLE users ALTER COLUMN teacher_id DROP DEFAULT;
+ALTER TABLE users ALTER COLUMN current_book_id DROP NOT NULL;
+ALTER TABLE users ALTER COLUMN current_book_id SET DEFAULT '';
+ALTER TABLE users ALTER COLUMN audio_w1_url SET DEFAULT '';
+ALTER TABLE users ALTER COLUMN audio_w4_url SET DEFAULT '';
+ALTER TABLE users ALTER COLUMN strengths_json SET DEFAULT '[]'::jsonb;
+ALTER TABLE users ALTER COLUMN weaknesses_json SET DEFAULT '[]'::jsonb;
+
+ALTER TABLE books ADD COLUMN IF NOT EXISTS academy_id VARCHAR(80) NOT NULL DEFAULT 'acad_bada';
+ALTER TABLE books ADD COLUMN IF NOT EXISTS visibility VARCHAR(20) NOT NULL DEFAULT 'academy_only';
+
+ALTER TABLE seasonal_songs ADD COLUMN IF NOT EXISTS academy_id VARCHAR(80) NOT NULL DEFAULT 'acad_bada';
+ALTER TABLE seasonal_songs ADD COLUMN IF NOT EXISTS visibility VARCHAR(20) NOT NULL DEFAULT 'academy_only';
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower
+  ON users (LOWER(email)) WHERE email IS NOT NULL AND deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_teachers_email_lower
+  ON teachers (LOWER(email));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_academy_login_id
+  ON users (academy_id, LOWER(login_id)) WHERE academy_id IS NOT NULL AND login_id IS NOT NULL AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_actor
+  ON auth_sessions (actor_type, actor_id);
+CREATE INDEX IF NOT EXISTS idx_join_requests_academy
+  ON academy_join_requests (academy_id, status);

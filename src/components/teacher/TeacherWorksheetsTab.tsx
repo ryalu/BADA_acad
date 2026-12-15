@@ -16,6 +16,7 @@ interface TeacherWorksheetsTabProps {
   books: Book[];
   currentUser?: StudentUser;
   currentBook?: Book;
+  canUseAi?: boolean;
   onSelectStudent: (userId: string) => void;
   onDataUpdated: (payload: { books?: Book[] }) => void;
 }
@@ -44,6 +45,7 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
   books,
   currentUser,
   currentBook,
+  canUseAi = true,
   onSelectStudent,
   onDataUpdated
 }) => {
@@ -326,21 +328,23 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
                               : "bg-[#f2ece1] text-slate-600"
                           }`}
                         >
-                          {hasCached ? "DB 저장됨" : "첫 인쇄 시 생성"}
+                          {hasCached ? "DB 저장됨" : canUseAi ? "첫 인쇄 시 생성" : "AI 비활성화"}
                         </span>
-                        <button
-                          type="button"
-                          title="새 버전으로 활동지 다시 생성"
-                          disabled={regeneratingBookId !== null || worksheetLoading !== null}
-                          onClick={() => void handleRegenerateWorksheets(b)}
-                          className="p-1.5 rounded-full text-slate-500 hover:text-slate-900 hover:bg-[#ede6d8] transition disabled:opacity-40"
-                        >
-                          <RefreshCw
-                            className={`w-3.5 h-3.5 ${
-                              regeneratingBookId === b.id ? "animate-spin" : ""
-                            }`}
-                          />
-                        </button>
+                        {canUseAi && (
+                          <button
+                            type="button"
+                            title="새 버전으로 활동지 다시 생성"
+                            disabled={regeneratingBookId !== null || worksheetLoading !== null}
+                            onClick={() => void handleRegenerateWorksheets(b)}
+                            className="p-1.5 rounded-full text-slate-500 hover:text-slate-900 hover:bg-[#ede6d8] transition disabled:opacity-40"
+                          >
+                            <RefreshCw
+                              className={`w-3.5 h-3.5 ${
+                                regeneratingBookId === b.id ? "animate-spin" : ""
+                              }`}
+                            />
+                          </button>
+                        )}
                       </div>
                     </td>
                     <td className="py-3.5 pl-2 text-right">
@@ -358,7 +362,7 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
                               key={wk.key}
                               type="button"
                               onClick={() => void handlePrintWorksheet(wk.key, b)}
-                              disabled={worksheetLoading !== null}
+                              disabled={worksheetLoading !== null || (!hasCached && !canUseAi)}
                               className="px-3 py-1.5 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-800 text-xs font-bold transition disabled:opacity-50"
                             >
                               {worksheetLoading === `${b.id}:${wk.key}` ? "준비 중..." : wk.label}
@@ -370,7 +374,7 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
                           <button
                             type="button"
                             onClick={() => void handlePrintWorksheet("book_single", b)}
-                            disabled={worksheetLoading !== null}
+                            disabled={worksheetLoading !== null || (!hasCached && !canUseAi)}
                             className={`px-3.5 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1 transition disabled:opacity-50 ${
                               isIntegratedBookLevel
                                 ? "bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200"
@@ -385,7 +389,7 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
                           <button
                             type="button"
                             onClick={() => void handlePrintWorksheet("book_booklet", b)}
-                            disabled={worksheetLoading !== null}
+                            disabled={worksheetLoading !== null || (!hasCached && !canUseAi)}
                             className="px-3.5 py-1.5 rounded-full btn-slate-glass text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50"
                           >
                             <BookOpen className="w-3.5 h-3.5" />

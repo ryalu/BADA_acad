@@ -36,11 +36,63 @@ function loadDotEnv() {
 
 loadDotEnv();
 
-function hashPassword(pw) {
+const DEFAULT_ACADEMY_ID = "acad_bada";
+const VOCAB_TIER_KEYS = ["elem_800", "mid_high", "all", "mid_advanced", "essential_forms"];
+const JOIN_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function generateJoinCode(length = 6) {
+  const bytes = crypto.randomBytes(length);
+  let out = "";
+  for (let i = 0; i < length; i += 1) {
+    out += JOIN_CODE_ALPHABET[bytes[i] % JOIN_CODE_ALPHABET.length];
+  }
+  return out;
+}
+
+function legacySha256Hash(pw) {
   return crypto
     .createHash("sha256")
     .update(`bada_salt_v1:${String(pw || "").trim()}`)
     .digest("hex");
+}
+
+function hashPassword(pw) {
+  const raw = String(pw || "").trim();
+  const salt = crypto.randomBytes(16).toString("hex");
+  const key = crypto.scryptSync(raw, salt, 32).toString("hex");
+  return `scrypt$${salt}$${key}`;
+}
+
+function verifyPassword(rawPw, storedHash) {
+  const raw = String(rawPw || "").trim();
+  const stored = String(storedHash || "").trim();
+  if (!raw || !stored) return { ok: false, needsUpgrade: false };
+
+  if (stored.startsWith("scrypt$")) {
+    const parts = stored.split("$");
+    if (parts.length !== 3) return { ok: false, needsUpgrade: false };
+    const [, salt, hexKey] = parts;
+    if (!salt || !hexKey) return { ok: false, needsUpgrade: false };
+    try {
+      const derived = crypto.scryptSync(raw, salt, 32);
+      const expected = Buffer.from(hexKey, "hex");
+      if (derived.length !== expected.length) return { ok: false, needsUpgrade: false };
+      return { ok: crypto.timingSafeEqual(derived, expected), needsUpgrade: false };
+    } catch (_) {
+      return { ok: false, needsUpgrade: false };
+    }
+  }
+
+  // Legacy 64-char static-salt SHA-256 hash support
+  try {
+    const legacy = Buffer.from(legacySha256Hash(raw), "hex");
+    const expected = Buffer.from(stored, "hex");
+    if (legacy.length !== expected.length) return { ok: false, needsUpgrade: false };
+    const ok = crypto.timingSafeEqual(legacy, expected);
+    return { ok, needsUpgrade: ok };
+  } catch (_) {
+    return { ok: false, needsUpgrade: false };
+  }
 }
 
 function hashText(text) {
@@ -82,7 +134,10 @@ function getKstTodayDateString() {
 // ============================================================================
 // ENGINE 1: SQLITE FALLBACK / LOCAL CACHE
 // ============================================================================
-const DB_PATH = path.join(ROOT_DIR, "bada_english.sqlite");
+const DB_PATH = process.env.SQLITE_DB_PATH
+  ? path.resolve(process.env.SQLITE_DB_PATH)
+  : path.join(ROOT_DIR, "bada_english.sqlite");
+fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 const sqliteDb = new DatabaseSync(DB_PATH);
 
 function initSqliteDatabase() {
@@ -356,6 +411,42 @@ function initSqliteDatabase() {
       updated_at TEXT NOT NULL,
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS academies (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      join_code TEXT UNIQUE,
+      status TEXT NOT NULL DEFAULT 'pending',
+      ai_generation_enabled INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      approved_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS academy_join_requests (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      academy_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      requested_at TEXT NOT NULL,
+      resolved_at TEXT,
+      resolved_by_teacher_id TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      token_hash TEXT PRIMARY KEY,
+      actor_type TEXT NOT NULL,
+      actor_id TEXT NOT NULL,
+      academy_id TEXT,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS content_visibility (
+      content_key TEXT PRIMARY KEY,
+      academy_id TEXT NOT NULL DEFAULT 'acad_bada',
+      visibility TEXT NOT NULL DEFAULT 'academy_only',
+      updated_at TEXT NOT NULL
+    );
   `);
 
   const upsertPhonicsStmt = sqliteDb.prepare(`
@@ -404,13 +495,42 @@ function initSqliteDatabase() {
     "ALTER TABLE books ADD COLUMN learning_goal TEXT NOT NULL DEFAULT 'story_comprehension'",
     "ALTER TABLE books ADD COLUMN pages_json TEXT NOT NULL DEFAULT '[]'",
     "ALTER TABLE books ADD COLUMN art_direction_json TEXT NOT NULL DEFAULT '{}'",
-    "ALTER TABLE users ADD COLUMN alphabet_enabled INTEGER"
+    "ALTER TABLE users ADD COLUMN alphabet_enabled INTEGER",
+    "ALTER TABLE teachers ADD COLUMN academy_id TEXT DEFAULT 'acad_bada'",
+    "ALTER TABLE teachers ADD COLUMN is_super_admin INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE users ADD COLUMN account_type TEXT NOT NULL DEFAULT 'academy'",
+    "ALTER TABLE users ADD COLUMN academy_id TEXT",
+    "ALTER TABLE users ADD COLUMN email TEXT",
+    "ALTER TABLE users ADD COLUMN password_hash TEXT",
+    "ALTER TABLE users ADD COLUMN login_id TEXT",
+    "ALTER TABLE users ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'local'",
+    "ALTER TABLE users ADD COLUMN provider_uid TEXT",
+    "ALTER TABLE users ADD COLUMN deleted_at TEXT",
+    "ALTER TABLE books ADD COLUMN academy_id TEXT NOT NULL DEFAULT 'acad_bada'",
+    "ALTER TABLE books ADD COLUMN visibility TEXT NOT NULL DEFAULT 'academy_only'",
+    "ALTER TABLE seasonal_songs ADD COLUMN academy_id TEXT NOT NULL DEFAULT 'acad_bada'",
+    "ALTER TABLE seasonal_songs ADD COLUMN visibility TEXT NOT NULL DEFAULT 'academy_only'"
   ];
   for (const sql of alterStmts) {
     try {
       sqliteDb.exec(sql);
     } catch (_) {
       // Column already exists
+    }
+  }
+
+  const indexStmts = [
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON users (LOWER(email)) WHERE email IS NOT NULL AND deleted_at IS NULL",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_teachers_email_lower ON teachers (LOWER(email))",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_academy_login_id ON users (academy_id, LOWER(login_id)) WHERE academy_id IS NOT NULL AND login_id IS NOT NULL AND deleted_at IS NULL",
+    "CREATE INDEX IF NOT EXISTS idx_auth_sessions_actor ON auth_sessions (actor_type, actor_id)",
+    "CREATE INDEX IF NOT EXISTS idx_join_requests_academy ON academy_join_requests (academy_id, status)"
+  ];
+  for (const sql of indexStmts) {
+    try {
+      sqliteDb.exec(sql);
+    } catch (_) {
+      // Index creation guard
     }
   }
 
@@ -470,15 +590,164 @@ function initSqliteDatabase() {
         strengths_json, weaknesses_json
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
-    for (const u of INITIAL_USERS) {
-      insertUser.run(
-        u.id, u.name, u.grade_label, u.grade_group, u.age, u.level, u.current_book_id,
-        u.pin_code || "1234", u.teacher_id || "tch_director", u.classcard_level || 2,
-        u.progress_w1, u.progress_w2, u.progress_w3, u.progress_w4,
-        u.audio_w1_url, u.audio_w4_url, u.w1_wpm, u.w4_wpm, u.w1_accuracy, u.w4_accuracy,
-        JSON.stringify(u.strengths), JSON.stringify(u.weaknesses)
-      );
+      for (const u of INITIAL_USERS) {
+        insertUser.run(
+          u.id, u.name, u.grade_label, u.grade_group, u.age, u.level, u.current_book_id,
+          u.pin_code || "1234", u.teacher_id || "tch_director", u.classcard_level || 2,
+          u.progress_w1, u.progress_w2, u.progress_w3, u.progress_w4,
+          u.audio_w1_url, u.audio_w4_url, u.w1_wpm, u.w4_wpm, u.w1_accuracy, u.w4_accuracy,
+          JSON.stringify(u.strengths), JSON.stringify(u.weaknesses)
+        );
+      }
     }
+  backfillMultiAcademySqlite();
+}
+
+function backfillMultiAcademySqlite() {
+  const now = new Date().toISOString();
+  const existingBada = sqliteDb
+    .prepare("SELECT * FROM academies WHERE id = ? LIMIT 1")
+    .get(DEFAULT_ACADEMY_ID);
+
+  if (!existingBada) {
+    let code = generateJoinCode();
+    for (let i = 0; i < 20; i += 1) {
+      const clash = sqliteDb.prepare("SELECT 1 FROM academies WHERE join_code = ? LIMIT 1").get(code);
+      if (!clash) break;
+      code = generateJoinCode();
+    }
+    sqliteDb
+      .prepare(
+        `INSERT INTO academies (id, name, join_code, status, ai_generation_enabled, created_at, approved_at)
+         VALUES (?, 'BADA 영어', ?, 'active', 1, ?, ?)`
+      )
+      .run(DEFAULT_ACADEMY_ID, code, now, now);
+  } else {
+    let code = existingBada.join_code;
+    if (!code) {
+      for (let i = 0; i < 20; i += 1) {
+        const cand = generateJoinCode();
+        const clash = sqliteDb.prepare("SELECT 1 FROM academies WHERE join_code = ? LIMIT 1").get(cand);
+        if (!clash) {
+          code = cand;
+          break;
+        }
+      }
+    }
+    sqliteDb
+      .prepare(
+        `UPDATE academies SET join_code = ?, status = 'active', ai_generation_enabled = 1 WHERE id = ?`
+      )
+      .run(code || generateJoinCode(), DEFAULT_ACADEMY_ID);
+  }
+
+  sqliteDb
+    .prepare("UPDATE teachers SET is_super_admin = 1, academy_id = ? WHERE id = 'tch_director'")
+    .run(DEFAULT_ACADEMY_ID);
+  sqliteDb
+    .prepare("UPDATE teachers SET academy_id = ? WHERE academy_id IS NULL OR academy_id = ''")
+    .run(DEFAULT_ACADEMY_ID);
+  sqliteDb
+    .prepare("UPDATE users SET account_type = 'academy' WHERE account_type IS NULL OR account_type = ''")
+    .run();
+  sqliteDb
+    .prepare(
+      "UPDATE users SET academy_id = ? WHERE account_type = 'academy' AND (academy_id IS NULL OR academy_id = '')"
+    )
+    .run(DEFAULT_ACADEMY_ID);
+  sqliteDb
+    .prepare("UPDATE books SET academy_id = ? WHERE academy_id IS NULL OR academy_id = ''")
+    .run(DEFAULT_ACADEMY_ID);
+  sqliteDb
+    .prepare("UPDATE books SET visibility = 'academy_only' WHERE visibility IS NULL OR visibility = ''")
+    .run();
+  sqliteDb
+    .prepare("UPDATE seasonal_songs SET academy_id = ? WHERE academy_id IS NULL OR academy_id = ''")
+    .run(DEFAULT_ACADEMY_ID);
+  sqliteDb
+    .prepare("UPDATE seasonal_songs SET visibility = 'academy_only' WHERE visibility IS NULL OR visibility = ''")
+    .run();
+
+  const visStmt = sqliteDb.prepare(
+    `INSERT OR IGNORE INTO content_visibility (content_key, academy_id, visibility, updated_at)
+     VALUES (?, ?, 'academy_only', ?)`
+  );
+  for (const key of VOCAB_TIER_KEYS) {
+    visStmt.run(`vocab_tier:${key}`, DEFAULT_ACADEMY_ID, now);
+  }
+}
+
+async function backfillMultiAcademyPostgres(pool) {
+  const existingBadaRes = await pool.query("SELECT * FROM academies WHERE id = $1 LIMIT 1", [DEFAULT_ACADEMY_ID]);
+  const existingBada = existingBadaRes.rows[0] || null;
+  if (!existingBada) {
+    let code = generateJoinCode();
+    for (let i = 0; i < 20; i += 1) {
+      const clash = await pool.query("SELECT 1 FROM academies WHERE join_code = $1 LIMIT 1", [code]);
+      if (clash.rows.length === 0) break;
+      code = generateJoinCode();
+    }
+    await pool.query(
+      `INSERT INTO academies (id, name, join_code, status, ai_generation_enabled, created_at, approved_at)
+       VALUES ($1, 'BADA 영어', $2, 'active', TRUE, NOW(), NOW())
+       ON CONFLICT (id) DO NOTHING`,
+      [DEFAULT_ACADEMY_ID, code]
+    );
+  } else {
+    let code = existingBada.join_code;
+    if (!code) {
+      for (let i = 0; i < 20; i += 1) {
+        const cand = generateJoinCode();
+        const clash = await pool.query("SELECT 1 FROM academies WHERE join_code = $1 LIMIT 1", [cand]);
+        if (clash.rows.length === 0) {
+          code = cand;
+          break;
+        }
+      }
+    }
+    await pool.query(
+      `UPDATE academies SET join_code = $1, status = 'active', ai_generation_enabled = TRUE WHERE id = $2`,
+      [code || generateJoinCode(), DEFAULT_ACADEMY_ID]
+    );
+  }
+
+  await pool.query(
+    "UPDATE teachers SET is_super_admin = TRUE, academy_id = $1 WHERE id = 'tch_director'",
+    [DEFAULT_ACADEMY_ID]
+  );
+  await pool.query(
+    "UPDATE teachers SET academy_id = $1 WHERE academy_id IS NULL OR academy_id = ''",
+    [DEFAULT_ACADEMY_ID]
+  );
+  await pool.query(
+    "UPDATE users SET account_type = 'academy' WHERE account_type IS NULL OR account_type = ''"
+  );
+  await pool.query(
+    "UPDATE users SET academy_id = $1 WHERE account_type = 'academy' AND (academy_id IS NULL OR academy_id = '')",
+    [DEFAULT_ACADEMY_ID]
+  );
+  await pool.query(
+    "UPDATE books SET academy_id = $1 WHERE academy_id IS NULL OR academy_id = ''",
+    [DEFAULT_ACADEMY_ID]
+  );
+  await pool.query(
+    "UPDATE books SET visibility = 'academy_only' WHERE visibility IS NULL OR visibility = ''"
+  );
+  await pool.query(
+    "UPDATE seasonal_songs SET academy_id = $1 WHERE academy_id IS NULL OR academy_id = ''",
+    [DEFAULT_ACADEMY_ID]
+  );
+  await pool.query(
+    "UPDATE seasonal_songs SET visibility = 'academy_only' WHERE visibility IS NULL OR visibility = ''"
+  );
+
+  for (const key of VOCAB_TIER_KEYS) {
+    await pool.query(
+      `INSERT INTO content_visibility (content_key, academy_id, visibility, updated_at)
+       VALUES ($1, $2, 'academy_only', NOW())
+       ON CONFLICT (content_key) DO NOTHING`,
+      [`vocab_tier:${key}`, DEFAULT_ACADEMY_ID]
+    );
   }
 }
 
@@ -615,6 +884,8 @@ async function initPostgresPoolIfConfigured() {
       }
     }
 
+    await backfillMultiAcademyPostgres(candidatePool);
+
     pgPool = candidatePool;
     activeDbEngine = "postgresql";
     console.log("🐘 [BADA DB] PostgreSQL 데이터베이스 연결 및 스키마 동기화 완료!");
@@ -647,6 +918,9 @@ function getDbEngineInfo() {
 }
 
 module.exports = {
+  DEFAULT_ACADEMY_ID,
+  VOCAB_TIER_KEYS,
+  generateJoinCode,
   getPgPool,
   getSqliteDb,
   getActiveDbEngine,
@@ -654,6 +928,7 @@ module.exports = {
   getDbEngineInfo,
   parseJsonField,
   hashPassword,
+  verifyPassword,
   hashText,
   getKstTodayDateString
 };

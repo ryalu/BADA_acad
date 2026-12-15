@@ -7,6 +7,7 @@
 
 const { analyzeSongLyricsWithLLM } = require("../ai-engine");
 const {
+  DEFAULT_ACADEMY_ID,
   getPgPool,
   getSqliteDb,
   parseJsonField,
@@ -382,8 +383,33 @@ function formatSongRow(row) {
     raw_lyrics: row.raw_lyrics || "",
     lines: parseJsonField(row.lines_json, []),
     vocab: parseJsonField(row.vocab_json, []),
+    academy_id: row.academy_id || DEFAULT_ACADEMY_ID,
+    visibility: row.visibility || "academy_only",
     created_at: row.created_at,
     updated_at: row.updated_at
+  };
+}
+
+async function getSongMetaById(songId) {
+  const cleanId = String(songId || "").trim();
+  if (!cleanId) return null;
+  const pgPool = getPgPool();
+  const row = pgPool
+    ? (
+        await pgPool.query(
+          "SELECT id, academy_id, visibility, is_active FROM seasonal_songs WHERE id = $1 LIMIT 1",
+          [cleanId]
+        )
+      ).rows[0]
+    : getSqliteDb()
+        .prepare("SELECT id, academy_id, visibility, is_active FROM seasonal_songs WHERE id = ? LIMIT 1")
+        .get(cleanId);
+  if (!row) return null;
+  return {
+    id: row.id,
+    academy_id: row.academy_id || DEFAULT_ACADEMY_ID,
+    visibility: row.visibility || "academy_only",
+    is_active: Boolean(row.is_active)
   };
 }
 
@@ -491,35 +517,55 @@ async function seedSeasonalSongsIfEmpty() {
   return { skipped: false, count: INITIAL_SEASONAL_SONGS.length, engine: "sqlite" };
 }
 
-async function listSeasonalSongs({ activeOnly = false } = {}) {
+async function listSeasonalSongs({ activeOnly = false, academyId = null, isSuperAdmin = false } = {}) {
+  const scopeAcademyId = academyId ? String(academyId).trim() : (isSuperAdmin ? DEFAULT_ACADEMY_ID : null);
   const pgPool = getPgPool();
   if (pgPool) {
-    const whereClause = activeOnly ? "WHERE is_active = TRUE" : "";
+    const clauses = [];
+    const params = [];
+    if (activeOnly) clauses.push("is_active = TRUE");
+    if (scopeAcademyId) {
+      params.push(scopeAcademyId);
+      clauses.push(`(visibility = 'public' OR academy_id = $${params.length})`);
+    } else {
+      clauses.push("visibility = 'public'");
+    }
+    const whereClause = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
     const { rows } = await pgPool.query(
       `SELECT id, season_key, season_label, track, title, subtitle_kr, artist_label,
               is_active, youtube_url, audio_mime, audio_filename,
               (audio_bytes IS NOT NULL AND octet_length(audio_bytes) > 0) AS has_audio,
-              raw_lyrics, lines_json, vocab_json, created_at, updated_at
+              raw_lyrics, lines_json, vocab_json, academy_id, visibility, created_at, updated_at
        FROM seasonal_songs
        ${whereClause}
-       ORDER BY CASE WHEN track = 'junior' THEN 0 ELSE 1 END, created_at ASC`
+       ORDER BY CASE WHEN track = 'junior' THEN 0 ELSE 1 END, created_at ASC`,
+      params
     );
     return rows.map(formatSongRow);
   }
 
   const sqliteDb = getSqliteDb();
-  const whereClause = activeOnly ? "WHERE is_active = 1" : "";
+  const clauses = [];
+  const params = [];
+  if (activeOnly) clauses.push("is_active = 1");
+  if (scopeAcademyId) {
+    clauses.push("(visibility = 'public' OR academy_id = ?)");
+    params.push(scopeAcademyId);
+  } else {
+    clauses.push("visibility = 'public'");
+  }
+  const whereClause = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
   const rows = sqliteDb
     .prepare(
       `SELECT id, season_key, season_label, track, title, subtitle_kr, artist_label,
               is_active, youtube_url, audio_mime, audio_filename,
               (audio_bytes IS NOT NULL AND length(audio_bytes) > 0) AS has_audio,
-              raw_lyrics, lines_json, vocab_json, created_at, updated_at
+              raw_lyrics, lines_json, vocab_json, academy_id, visibility, created_at, updated_at
        FROM seasonal_songs
        ${whereClause}
        ORDER BY CASE WHEN track = 'junior' THEN 0 ELSE 1 END, created_at ASC`
     )
-    .all();
+    .all(...params);
   return rows.map(formatSongRow);
 }
 
@@ -587,7 +633,61 @@ function normalizeSongVocab(vocab) {
     .filter((v) => v.word);
 }
 
-async function saveSeasonalSong(payload = {}) {
+function parsePlainLyricsLines(rawLyrics) {
+  let curSection = "Verse";
+  const out = [];
+  for (const rawLine of String(rawLyrics || "").split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    const secMatch = /^\[([^\]]+)\]$/.exec(trimmed);
+    if (secMatch) {
+      curSection = secMatch[1].trim() || "Verse";
+      continue;
+    }
+    out.push({
+      index: out.length,
+      section: curSection,
+      en: trimmed,
+      kr: "",
+      start_sec: null,
+      end_sec: null,
+      blank_word: "",
+      distractors: []
+    });
+  }
+  return out;
+}
+
+async function getFormattedSongById(songId) {
+  const pgPool = getPgPool();
+  if (pgPool) {
+    const { rows } = await pgPool.query(
+      `SELECT id, season_key, season_label, track, title, subtitle_kr, artist_label,
+              is_active, youtube_url, audio_mime, audio_filename,
+              (audio_bytes IS NOT NULL AND octet_length(audio_bytes) > 0) AS has_audio,
+              raw_lyrics, lines_json, vocab_json, academy_id, visibility, created_at, updated_at
+       FROM seasonal_songs WHERE id = $1 LIMIT 1`,
+      [songId]
+    );
+    return formatSongRow(rows[0]);
+  }
+  const row = getSqliteDb()
+    .prepare(
+      `SELECT id, season_key, season_label, track, title, subtitle_kr, artist_label,
+              is_active, youtube_url, audio_mime, audio_filename,
+              (audio_bytes IS NOT NULL AND length(audio_bytes) > 0) AS has_audio,
+              raw_lyrics, lines_json, vocab_json, academy_id, visibility, created_at, updated_at
+       FROM seasonal_songs WHERE id = ? LIMIT 1`
+    )
+    .get(songId);
+  return formatSongRow(row);
+}
+
+async function saveSeasonalSong(payload = {}, options = {}) {
+  const academyId = String(options.academyId || DEFAULT_ACADEMY_ID).trim() || DEFAULT_ACADEMY_ID;
+  const isSuperAdmin = Boolean(options.isSuperAdmin);
+  const allowAiGeneration = options.allowAiGeneration !== undefined ? Boolean(options.allowAiGeneration) : true;
+
   const title = String(payload.title || "").trim();
   if (!title) throw new Error("곡 제목을 입력해 주세요.");
 
@@ -610,12 +710,16 @@ async function saveSeasonalSong(payload = {}) {
   let cleanVocab = normalizeSongVocab(payload.vocab);
 
   if ((Boolean(payload.autoAnalyze) || cleanLines.length === 0) && rawLyrics) {
-    const analyzed = await analyzeSongLyricsWithLLM({ title, rawLyrics, track });
-    if (cleanLines.length === 0 || Boolean(payload.autoAnalyze)) {
-      cleanLines = normalizeSongLines(analyzed.lines, rawLyrics);
-    }
-    if (cleanVocab.length === 0 || Boolean(payload.autoAnalyze)) {
-      cleanVocab = normalizeSongVocab(analyzed.vocab);
+    if (allowAiGeneration) {
+      const analyzed = await analyzeSongLyricsWithLLM({ title, rawLyrics, track });
+      if (cleanLines.length === 0 || Boolean(payload.autoAnalyze)) {
+        cleanLines = normalizeSongLines(analyzed.lines, rawLyrics);
+      }
+      if (cleanVocab.length === 0 || Boolean(payload.autoAnalyze)) {
+        cleanVocab = normalizeSongVocab(analyzed.vocab);
+      }
+    } else if (cleanLines.length === 0) {
+      cleanLines = parsePlainLyricsLines(rawLyrics);
     }
   }
 
@@ -626,10 +730,17 @@ async function saveSeasonalSong(payload = {}) {
 
   if (pgPool) {
     const existingRes = await pgPool.query(
-      "SELECT id, audio_mime, audio_filename, audio_bytes FROM seasonal_songs WHERE id = $1 LIMIT 1",
+      "SELECT id, audio_mime, audio_filename, audio_bytes, academy_id, visibility FROM seasonal_songs WHERE id = $1 LIMIT 1",
       [songId]
     );
     const existing = existingRes.rows[0] || null;
+    if (existing && !isSuperAdmin && (existing.academy_id || DEFAULT_ACADEMY_ID) !== academyId) {
+      const err = new Error("수정 권한이 없는 시즌송입니다.");
+      err.statusCode = 403;
+      throw err;
+    }
+    const targetAcademyId = existing ? (existing.academy_id || DEFAULT_ACADEMY_ID) : academyId;
+    const targetVisibility = existing ? (existing.visibility || "academy_only") : "academy_only";
     const nextAudioBytes = clearAudio ? null : incomingAudio ? incomingAudio.buffer : existing?.audio_bytes || null;
     const nextAudioMime = clearAudio
       ? ""
@@ -646,8 +757,8 @@ async function saveSeasonalSong(payload = {}) {
       `INSERT INTO seasonal_songs (
          id, season_key, season_label, track, title, subtitle_kr, artist_label,
          is_active, youtube_url, audio_mime, audio_filename, audio_bytes,
-         raw_lyrics, lines_json, vocab_json, updated_at
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,NOW())
+         raw_lyrics, lines_json, vocab_json, academy_id, visibility, updated_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16,$17,NOW())
        ON CONFLICT (id) DO UPDATE SET
          season_key = EXCLUDED.season_key,
          season_label = EXCLUDED.season_label,
@@ -679,17 +790,25 @@ async function saveSeasonalSong(payload = {}) {
         nextAudioBytes,
         rawLyrics,
         JSON.stringify(cleanLines),
-        JSON.stringify(cleanVocab)
+        JSON.stringify(cleanVocab),
+        targetAcademyId,
+        targetVisibility
       ]
     );
-    const songs = await listSeasonalSongs();
-    return songs.find((s) => s.id === songId) || null;
+    return getFormattedSongById(songId);
   }
 
   const sqliteDb = getSqliteDb();
   const existing = sqliteDb
-    .prepare("SELECT id, audio_mime, audio_filename, audio_bytes, created_at FROM seasonal_songs WHERE id = ? LIMIT 1")
+    .prepare("SELECT id, audio_mime, audio_filename, audio_bytes, academy_id, visibility, created_at FROM seasonal_songs WHERE id = ? LIMIT 1")
     .get(songId);
+  if (existing && !isSuperAdmin && (existing.academy_id || DEFAULT_ACADEMY_ID) !== academyId) {
+    const err = new Error("수정 권한이 없는 시즌송입니다.");
+    err.statusCode = 403;
+    throw err;
+  }
+  const targetAcademyId = existing ? (existing.academy_id || DEFAULT_ACADEMY_ID) : academyId;
+  const targetVisibility = existing ? (existing.visibility || "academy_only") : "academy_only";
   const nextAudioBytes = clearAudio ? null : incomingAudio ? incomingAudio.buffer : existing?.audio_bytes || null;
   const nextAudioMime = clearAudio
     ? ""
@@ -707,8 +826,8 @@ async function saveSeasonalSong(payload = {}) {
       `INSERT INTO seasonal_songs (
          id, season_key, season_label, track, title, subtitle_kr, artist_label,
          is_active, youtube_url, audio_mime, audio_filename, audio_bytes,
-         raw_lyrics, lines_json, vocab_json, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         raw_lyrics, lines_json, vocab_json, academy_id, visibility, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          season_key = excluded.season_key,
          season_label = excluded.season_label,
@@ -742,15 +861,18 @@ async function saveSeasonalSong(payload = {}) {
       rawLyrics,
       JSON.stringify(cleanLines),
       JSON.stringify(cleanVocab),
+      targetAcademyId,
+      targetVisibility,
       existing?.created_at || now,
       now
     );
 
-  const songs = await listSeasonalSongs();
-  return songs.find((s) => s.id === songId) || null;
+  return getFormattedSongById(songId);
 }
 
-async function toggleSeasonalSong({ songId = "", isActive = true, seasonKey = "" } = {}) {
+async function toggleSeasonalSong({ songId = "", isActive = true, seasonKey = "" } = {}, options = {}) {
+  const academyId = String(options.academyId || DEFAULT_ACADEMY_ID).trim() || DEFAULT_ACADEMY_ID;
+  const isSuperAdmin = Boolean(options.isSuperAdmin);
   const cleanId = String(songId || "").trim();
   const cleanSeason = String(seasonKey || "").trim();
   const activeBool = Boolean(isActive);
@@ -758,69 +880,126 @@ async function toggleSeasonalSong({ songId = "", isActive = true, seasonKey = ""
 
   if (pgPool) {
     if (cleanId) {
+      const meta = await getSongMetaById(cleanId);
+      if (!meta) throw new Error("시즌송을 찾을 수 없습니다.");
+      if (!isSuperAdmin && meta.academy_id !== academyId) {
+        const err = new Error("수정 권한이 없는 시즌송입니다.");
+        err.statusCode = 403;
+        throw err;
+      }
       await pgPool.query("UPDATE seasonal_songs SET is_active = $1, updated_at = NOW() WHERE id = $2", [
         activeBool,
         cleanId
       ]);
     } else if (cleanSeason) {
-      await pgPool.query("UPDATE seasonal_songs SET is_active = $1, updated_at = NOW() WHERE season_key = $2", [
-        activeBool,
-        cleanSeason
-      ]);
+      await pgPool.query(
+        "UPDATE seasonal_songs SET is_active = $1, updated_at = NOW() WHERE season_key = $2 AND academy_id = $3",
+        [activeBool, cleanSeason, academyId]
+      );
     } else {
-      await pgPool.query("UPDATE seasonal_songs SET is_active = $1, updated_at = NOW()", [activeBool]);
+      await pgPool.query("UPDATE seasonal_songs SET is_active = $1, updated_at = NOW() WHERE academy_id = $2", [
+        activeBool,
+        academyId
+      ]);
     }
-    return listSeasonalSongs();
+    return listSeasonalSongs({ academyId, isSuperAdmin });
   }
 
   const sqliteDb = getSqliteDb();
   const now = new Date().toISOString();
   const activeInt = activeBool ? 1 : 0;
   if (cleanId) {
+    const meta = await getSongMetaById(cleanId);
+    if (!meta) throw new Error("시즌송을 찾을 수 없습니다.");
+    if (!isSuperAdmin && meta.academy_id !== academyId) {
+      const err = new Error("수정 권한이 없는 시즌송입니다.");
+      err.statusCode = 403;
+      throw err;
+    }
     sqliteDb.prepare("UPDATE seasonal_songs SET is_active = ?, updated_at = ? WHERE id = ?").run(activeInt, now, cleanId);
   } else if (cleanSeason) {
     sqliteDb
-      .prepare("UPDATE seasonal_songs SET is_active = ?, updated_at = ? WHERE season_key = ?")
-      .run(activeInt, now, cleanSeason);
+      .prepare("UPDATE seasonal_songs SET is_active = ?, updated_at = ? WHERE season_key = ? AND academy_id = ?")
+      .run(activeInt, now, cleanSeason, academyId);
   } else {
-    sqliteDb.prepare("UPDATE seasonal_songs SET is_active = ?, updated_at = ?").run(activeInt, now);
+    sqliteDb
+      .prepare("UPDATE seasonal_songs SET is_active = ?, updated_at = ? WHERE academy_id = ?")
+      .run(activeInt, now, academyId);
   }
-  return listSeasonalSongs();
+  return listSeasonalSongs({ academyId, isSuperAdmin });
 }
 
-async function deleteSeasonalSong(songId) {
+async function deleteSeasonalSong(songId, options = {}) {
+  const academyId = String(options.academyId || DEFAULT_ACADEMY_ID).trim() || DEFAULT_ACADEMY_ID;
+  const isSuperAdmin = Boolean(options.isSuperAdmin);
   const cleanId = String(songId || "").trim();
   if (!cleanId) throw new Error("삭제할 시즌송 ID가 필요합니다.");
+
+  const meta = await getSongMetaById(cleanId);
+  if (!meta) throw new Error("시즌송을 찾을 수 없습니다.");
+  if (!isSuperAdmin && meta.academy_id !== academyId) {
+    const err = new Error("삭제 권한이 없는 시즌송입니다.");
+    err.statusCode = 403;
+    throw err;
+  }
+
   const pgPool = getPgPool();
   if (pgPool) {
+    await pgPool.query("DELETE FROM student_song_progress WHERE song_id = $1", [cleanId]);
     await pgPool.query("DELETE FROM seasonal_songs WHERE id = $1", [cleanId]);
-    return listSeasonalSongs();
+    return listSeasonalSongs({ academyId, isSuperAdmin });
   }
   const sqliteDb = getSqliteDb();
   sqliteDb.prepare("DELETE FROM student_song_progress WHERE song_id = ?").run(cleanId);
   sqliteDb.prepare("DELETE FROM seasonal_songs WHERE id = ?").run(cleanId);
-  return listSeasonalSongs();
+  return listSeasonalSongs({ academyId, isSuperAdmin });
 }
 
-async function listStudentSongProgress(userId = null) {
+async function listStudentSongProgress(userId = null, options = {}) {
   const cleanUid = String(userId || "").trim();
+  const academyId = options.academyId ? String(options.academyId).trim() : null;
   const pgPool = getPgPool();
   if (pgPool) {
-    const { rows } = cleanUid
-      ? await pgPool.query(
-          "SELECT * FROM student_song_progress WHERE user_id = $1 ORDER BY updated_at DESC",
-          [cleanUid]
-        )
-      : await pgPool.query("SELECT * FROM student_song_progress ORDER BY updated_at DESC");
+    let rows;
+    if (cleanUid) {
+      ({ rows } = await pgPool.query(
+        "SELECT * FROM student_song_progress WHERE user_id = $1 ORDER BY updated_at DESC",
+        [cleanUid]
+      ));
+    } else if (academyId) {
+      ({ rows } = await pgPool.query(
+        `SELECT p.*
+         FROM student_song_progress p
+         JOIN users u ON u.id = p.user_id
+         WHERE u.academy_id = $1 AND u.deleted_at IS NULL
+         ORDER BY p.updated_at DESC`,
+        [academyId]
+      ));
+    } else {
+      ({ rows } = await pgPool.query("SELECT * FROM student_song_progress ORDER BY updated_at DESC"));
+    }
     return rows.map(formatProgressRow);
   }
 
   const sqliteDb = getSqliteDb();
-  const rows = cleanUid
-    ? sqliteDb
-        .prepare("SELECT * FROM student_song_progress WHERE user_id = ? ORDER BY updated_at DESC")
-        .all(cleanUid)
-    : sqliteDb.prepare("SELECT * FROM student_song_progress ORDER BY updated_at DESC").all();
+  let rows;
+  if (cleanUid) {
+    rows = sqliteDb
+      .prepare("SELECT * FROM student_song_progress WHERE user_id = ? ORDER BY updated_at DESC")
+      .all(cleanUid);
+  } else if (academyId) {
+    rows = sqliteDb
+      .prepare(
+        `SELECT p.*
+         FROM student_song_progress p
+         JOIN users u ON u.id = p.user_id
+         WHERE u.academy_id = ? AND u.deleted_at IS NULL
+         ORDER BY p.updated_at DESC`
+      )
+      .all(academyId);
+  } else {
+    rows = sqliteDb.prepare("SELECT * FROM student_song_progress ORDER BY updated_at DESC").all();
+  }
   return rows.map(formatProgressRow);
 }
 
@@ -925,6 +1104,7 @@ async function updateStudentSongProgress({
 
 module.exports = {
   INITIAL_SEASONAL_SONGS,
+  getSongMetaById,
   seedSeasonalSongsIfEmpty,
   listSeasonalSongs,
   getSeasonalSongAudio,

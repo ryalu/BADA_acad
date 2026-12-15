@@ -14,8 +14,13 @@ export interface StudentUser {
   age: number;
   level: string;
   current_book_id: string;
+  account_type?: "academy" | "personal";
+  academy_id?: string | null;
+  email?: string | null;
+  login_id?: string | null;
+  auth_provider?: string;
   pin_code?: string;
-  teacher_id?: string;
+  teacher_id?: string | null;
   classcard_level?: number;
   classcard_mode?: "both" | "phonics_only" | "book_only";
   alphabet_enabled?: boolean;
@@ -41,8 +46,56 @@ export interface TeacherAccount {
   role: "director" | "teacher";
   title_label: string;
   email: string;
+  academy_id?: string;
+  is_super_admin?: boolean;
   created_at?: string;
 }
+
+export interface Academy {
+  id: string;
+  name: string;
+  join_code: string | null;
+  status: "pending" | "active" | "suspended" | "rejected";
+  ai_generation_enabled: boolean;
+  created_at?: string | null;
+  approved_at?: string | null;
+}
+
+export interface AdminAcademySummary extends Academy {
+  student_count: number;
+  teacher_count: number;
+  director_name: string;
+  director_email: string;
+}
+
+export interface AcademyJoinRequest {
+  id: string;
+  user_id: string;
+  academy_id: string;
+  status: "pending" | "approved" | "rejected";
+  requested_at: string;
+  student_name: string;
+  grade_label: string;
+  email?: string | null;
+  level: string;
+}
+
+export interface PendingJoinRequest {
+  id: string;
+  academy_id: string;
+  academy_name: string;
+  join_code?: string | null;
+  requested_at: string;
+}
+
+export type VocabVisibilityTierKey =
+  | "elem_800"
+  | "mid_high"
+  | "all"
+  | "mid_advanced"
+  | "essential_forms";
+
+export type VocabVisibilityMap = Record<VocabVisibilityTierKey, "academy_only" | "public">;
 
 export interface VocabItem {
   word: string;
@@ -223,6 +276,8 @@ export interface Book {
   learning_goal?: BookLearningGoal;
   pages?: BookPageBlueprint[];
   art_direction?: BookArtDirection;
+  academy_id?: string;
+  visibility?: "academy_only" | "public";
   cover_version?: string;
   vocab: VocabItem[];
   chunks: ChunkItem[];
@@ -453,6 +508,8 @@ export interface StudentVocabState {
   todayDailyQuizDone: boolean;
   nextPronunciationMode?: PronunciationMode;
   recentWrongWordIds: string[];
+  allowedTiers?: string[];
+  effectiveTier?: VocabTier | null;
   stage1ByTier?: Record<VocabTier, VocabUnit[]>;
   units: {
     stage1: VocabUnit[];
@@ -613,6 +670,8 @@ export interface SeasonalSong {
   raw_lyrics: string;
   lines: SongLyricLine[];
   vocab: SongVocabItem[];
+  academy_id?: string;
+  visibility?: "academy_only" | "public";
   created_at?: string;
   updated_at?: string;
 }

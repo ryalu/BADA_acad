@@ -558,7 +558,7 @@ async function getOrInitStudentVocabProgress(userId) {
   return formatVocabProgressRow(sqliteDb.prepare("SELECT * FROM student_vocab_progress WHERE user_id = ? LIMIT 1").get(cleanUid));
 }
 
-async function getStudentVocabState(userId) {
+async function getStudentVocabState(userId, options = {}) {
   const progress = await getOrInitStudentVocabProgress(userId);
   const todayKst = getKstTodayDateString();
   const daysElapsed = diffDaysYmd(progress.unit_started_at, todayKst);
@@ -599,11 +599,27 @@ async function getStudentVocabState(userId) {
   }
 
   const stage1All = units.filter((u) => Number(u.stage) === 1);
-  const stage1ByTier = {
+  const rawStage1ByTier = {
     elem_800: stage1All.filter((u) => u.tier === "elem_800"),
     mid_high: stage1All.filter((u) => u.tier === "mid_high"),
     all: stage1All.filter((u) => u.tier === "all")
   };
+
+  const allowedTiersList = Array.isArray(options?.allowedTiers) ? options.allowedTiers : null;
+  const allowedSet = allowedTiersList ? new Set(allowedTiersList) : null;
+  const stage1ByTier = allowedSet
+    ? {
+        elem_800: allowedSet.has("elem_800") ? rawStage1ByTier.elem_800 : [],
+        mid_high: allowedSet.has("mid_high") ? rawStage1ByTier.mid_high : [],
+        all: allowedSet.has("all") ? rawStage1ByTier.all : []
+      }
+    : rawStage1ByTier;
+  const hasAnyBaseTier = !allowedSet || ["elem_800", "mid_high", "all"].some((t) => allowedSet.has(t));
+  const effectiveTier = !allowedSet
+    ? progress.vocab_tier
+    : allowedSet.has(progress.vocab_tier)
+      ? progress.vocab_tier
+      : ["elem_800", "mid_high", "all"].find((t) => allowedSet.has(t)) || null;
 
   const todayQuizAttempted = attempts.some((a) => toKstDate(a.created_at) === todayKst);
   const todayPronunciationDone = progress.pronunciation_done_date === todayKst;
@@ -618,7 +634,7 @@ async function getStudentVocabState(userId) {
     progress,
     stage: progress.current_stage,
     unitKey: activeUnitKey,
-    tier: progress.vocab_tier,
+    tier: effectiveTier || progress.vocab_tier,
     todayKst
   });
 
@@ -641,11 +657,13 @@ async function getStudentVocabState(userId) {
     todayDailyQuizDone,
     nextPronunciationMode,
     recentWrongWordIds,
+    allowedTiers: allowedTiersList || ["elem_800", "mid_high", "all", "mid_advanced", "essential_forms"],
+    effectiveTier,
     stage1ByTier,
     units: {
-      stage1: stage1ByTier[progress.vocab_tier] || stage1ByTier.all,
-      stage2: units.filter((u) => Number(u.stage) === 2),
-      stage3: units.filter((u) => Number(u.stage) === 3)
+      stage1: effectiveTier ? stage1ByTier[effectiveTier] || [] : [],
+      stage2: hasAnyBaseTier ? units.filter((u) => Number(u.stage) === 2) : [],
+      stage3: hasAnyBaseTier ? units.filter((u) => Number(u.stage) === 3) : []
     },
     recentAttempts: attempts
   };
@@ -699,6 +717,24 @@ async function getPublicVocabCatalog() {
     }))
   };
   return cachedPublicCatalog;
+}
+
+function filterCatalogByTiers(rawCatalog, allowedTiers = null) {
+  if (!Array.isArray(allowedTiers)) return rawCatalog;
+  const allowed = new Set(allowedTiers);
+  const src = rawCatalog || { stage1ByTier: {}, specialCategories: [], specialDecks: [] };
+  const allowEssential = allowed.has("essential_forms");
+  return {
+    stage1ByTier: {
+      elem_800: allowed.has("elem_800") ? src.stage1ByTier?.elem_800 || [] : [],
+      mid_high: allowed.has("mid_high") ? src.stage1ByTier?.mid_high || [] : [],
+      all: allowed.has("all") ? src.stage1ByTier?.all || [] : [],
+      mid_advanced: allowed.has("mid_advanced") ? src.stage1ByTier?.mid_advanced || [] : []
+    },
+    specialCategories: allowEssential ? src.specialCategories || [] : [],
+    specialDecks: allowEssential ? src.specialDecks || [] : [],
+    allowedTiers: Array.from(allowed)
+  };
 }
 
 function getSpecialVocabDeck(deckId) {
@@ -900,7 +936,8 @@ async function buildVocabQuiz({
   stage = 1,
   unitKey = "A",
   attemptType = "daily_quiz",
-  quizMode
+  quizMode,
+  allowedTiers = null
 }) {
   const numStage = Number(stage) || 1;
   const normalizedKey = numStage === 1 ? normalizeSingleStage1Key(unitKey) : unitKey;
@@ -911,8 +948,8 @@ async function buildVocabQuiz({
   let wrongSet = new Set();
 
   if (userId) {
-    const state = await getStudentVocabState(userId);
-    if (!tier) effectiveTier = state.progress.vocab_tier;
+    const state = await getStudentVocabState(userId, { allowedTiers });
+    if (!tier) effectiveTier = state.effectiveTier || state.progress.vocab_tier;
     if (!quizMode) effectiveQuizMode = state.progress.s1_quiz_mode;
     wrongSet = new Set(state.recentWrongWordIds || []);
   }
@@ -1141,7 +1178,8 @@ async function submitVocabAttempt({
   attemptType = "daily_quiz",
   totalCount = 0,
   correctCount = 0,
-  wrongWordIds = []
+  wrongWordIds = [],
+  allowedTiers = null
 }) {
   const progress = await getOrInitStudentVocabProgress(userId);
   const effectiveTier = tier ? normalizeVocabTier(tier) : progress.vocab_tier;
@@ -1302,7 +1340,7 @@ async function submitVocabAttempt({
     }
   }
 
-  const nextState = await getStudentVocabState(userId);
+  const nextState = await getStudentVocabState(userId, { allowedTiers });
   return {
     attempt: {
       id: attemptId,
@@ -1318,7 +1356,7 @@ async function submitVocabAttempt({
   };
 }
 
-async function updateStudentVocabSettings(payload) {
+async function updateStudentVocabSettings(payload, options = {}) {
   const userId = String(payload.userId || "").trim();
   const prev = await getOrInitStudentVocabProgress(userId);
 
@@ -1391,7 +1429,7 @@ async function updateStudentVocabSettings(payload) {
       );
   }
 
-  return await getStudentVocabState(userId);
+  return await getStudentVocabState(userId, options);
 }
 
 async function getPronunciationFocusForStudent({
@@ -1401,7 +1439,8 @@ async function getPronunciationFocusForStudent({
   tier,
   forceMode,
   quizWordIds = [],
-  wrongWordIds = []
+  wrongWordIds = [],
+  allowedTiers = null
 }) {
   let effectiveTier = tier ? normalizeVocabTier(tier) : "all";
   let effectiveStage = Number(stage) || 1;
@@ -1409,8 +1448,8 @@ async function getPronunciationFocusForStudent({
   let state = null;
 
   if (userId) {
-    state = await getStudentVocabState(userId);
-    if (!tier) effectiveTier = state.progress.vocab_tier;
+    state = await getStudentVocabState(userId, { allowedTiers });
+    if (!tier) effectiveTier = state.effectiveTier || state.progress.vocab_tier;
     if (!stage) effectiveStage = state.progress.current_stage;
     if (!unitKey) {
       effectiveKey =
@@ -1515,7 +1554,7 @@ function sanitizePronunciationWordSnapshot(w) {
   };
 }
 
-async function completePronunciationFocusToday(payload) {
+async function completePronunciationFocusToday(payload, options = {}) {
   const opts = typeof payload === "string" ? { userId: payload } : payload || {};
   const cleanUid = String(opts.userId || "").trim();
   if (!cleanUid) throw new Error("학생 ID가 필요합니다.");
@@ -1585,7 +1624,7 @@ async function completePronunciationFocusToday(payload) {
       .run(todayKst, JSON.stringify(nextCycle), new Date().toISOString(), cleanUid);
   }
 
-  return await getStudentVocabState(cleanUid);
+  return await getStudentVocabState(cleanUid, options);
 }
 
 module.exports = {
@@ -1594,6 +1633,7 @@ module.exports = {
   getOrInitStudentVocabProgress,
   getStudentVocabState,
   getPublicVocabCatalog,
+  filterCatalogByTiers,
   getVocabUnitContent,
   getSpecialVocabDeck,
   buildVocabQuiz,
