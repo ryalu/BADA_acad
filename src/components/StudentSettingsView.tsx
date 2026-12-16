@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { ArrowLeft } from "lucide-react";
-import type { Academy, Book, PendingJoinRequest, StudentUser } from "../types";
+import type { Academy, Book, FamilySessionInfo, PendingJoinRequest, StudentUser } from "../types";
 
 const GRADE_OPTIONS = [
   "유치부 (5세)",
@@ -24,9 +24,12 @@ interface StudentSettingsViewProps {
   academy: Academy | null;
   books: Book[];
   pendingJoinRequest: PendingJoinRequest | null;
+  family?: FamilySessionInfo | null;
   onBackHome: () => void;
   onUserUpdated: (user: StudentUser) => void;
   onPendingJoinRequestChanged: (req: PendingJoinRequest | null) => void;
+  onFamilyConverted?: () => Promise<void> | void;
+  onOpenFamilyConsole?: () => void;
   onAccountDeleted: () => Promise<void> | void;
 }
 
@@ -35,9 +38,12 @@ export const StudentSettingsView: React.FC<StudentSettingsViewProps> = ({
   academy,
   books,
   pendingJoinRequest,
+  family = null,
   onBackHome,
   onUserUpdated,
   onPendingJoinRequestChanged,
+  onFamilyConverted,
+  onOpenFamilyConsole,
   onAccountDeleted
 }) => {
   const isPersonal = (user.account_type || "academy") === "personal";
@@ -64,6 +70,48 @@ export const StudentSettingsView: React.FC<StudentSettingsViewProps> = ({
   const [delPw, setDelPw] = useState("");
   const [delErr, setDelErr] = useState("");
   const [deleting, setDeleting] = useState(false);
+
+  // Upgrade solo personal account to Family Account
+  const [famName, setFamName] = useState("");
+  const [famPin, setFamPin] = useState("");
+  const [famChildName, setFamChildName] = useState("");
+  const [famChildGrade, setFamChildGrade] = useState("초등 2학년");
+  const [famErr, setFamErr] = useState("");
+  const [famSaving, setFamSaving] = useState(false);
+
+  const handleSetupFamily = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFamErr("");
+    if (!/^\d{4}$/.test(famPin.trim())) {
+      setFamErr("보호자 PIN은 숫자 4자리로 입력해 주세요.");
+      return;
+    }
+    setFamSaving(true);
+    try {
+      const res = await fetch("/api/family/setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          familyName: famName.trim() || undefined,
+          parentPin: famPin.trim(),
+          childName: famChildName.trim() || undefined,
+          childGradeLabel: famChildName.trim() ? famChildGrade : undefined
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setFamErr(data.error || "가족 계정 전환에 실패했습니다.");
+        return;
+      }
+      if (onFamilyConverted) {
+        await onFamilyConverted();
+      }
+    } catch {
+      setFamErr("서버에 연결할 수 없습니다.");
+    } finally {
+      setFamSaving(false);
+    }
+  };
 
   const handleSavePersonalSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -191,6 +239,39 @@ export const StudentSettingsView: React.FC<StudentSettingsViewProps> = ({
       setDeleting(false);
     }
   };
+
+  if (family?.isOwnerSession && (!family.isUnlocked || user.is_child_profile)) {
+    return (
+      <div className="max-w-2xl mx-auto space-y-6">
+        <div className="flex items-center justify-between pb-3 border-b border-[#e5dcc9]">
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#e5dcc9] hover:bg-[#f2ece1] text-xs font-semibold text-slate-700 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            학습 맵으로
+          </button>
+          <h1 className="text-base font-bold text-slate-900">계정 설정</h1>
+        </div>
+        <section className="bg-white border border-[#e5dcc9] rounded-xl p-6 space-y-3">
+          <h2 className="text-sm font-bold text-slate-900">보호자 관리 안내</h2>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            가족 계정 설정과 자녀 관리, 학원 소속 연결은 보호자 잠금 해제 후 가족 관리 페이지에서 변경할 수 있습니다.
+          </p>
+          {onOpenFamilyConsole && (
+            <button
+              type="button"
+              onClick={onOpenFamilyConsole}
+              className="px-4 py-2 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-semibold cursor-pointer"
+            >
+              보호자 관리 열기
+            </button>
+          )}
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
@@ -358,6 +439,70 @@ export const StudentSettingsView: React.FC<StudentSettingsViewProps> = ({
           )}
           {joinErr && <p className="text-xs font-medium text-rose-600">{joinErr}</p>}
           {joinMsg && <p className="text-xs font-medium text-emerald-700">{joinMsg}</p>}
+        </section>
+      )}
+
+      {/* 2-B. Upgrade Solo Personal Account to Family Account */}
+      {isPersonal && !user.family_id && !user.is_child_profile && !family?.isOwnerSession && (
+        <section className="bg-white border border-[#e5dcc9] rounded-xl p-5 sm:p-6 space-y-3.5">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">가족 계정으로 전환</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              보호자 PIN 4자리를 설정하면 자녀별 프로필을 추가하고 한 계정에서 진도와 학습지를 관리할 수 있습니다.
+            </p>
+          </div>
+          <form onSubmit={handleSetupFamily} className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={4}
+                value={famPin}
+                onChange={(e) => setFamPin(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))}
+                placeholder="보호자 PIN (숫자 4자리)"
+                style={{ WebkitTextSecurity: "disc" } as React.CSSProperties}
+                className="px-3 py-2 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+              />
+              <input
+                type="text"
+                maxLength={40}
+                value={famName}
+                onChange={(e) => setFamName(e.target.value)}
+                placeholder="가족 이름 (선택, 예: 우리 가족)"
+                className="px-3 py-2 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <input
+                type="text"
+                maxLength={30}
+                value={famChildName}
+                onChange={(e) => setFamChildName(e.target.value)}
+                placeholder="첫 자녀 이름 (선택, 나중에 추가 가능)"
+                className="px-3 py-2 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+              />
+              <select
+                value={famChildGrade}
+                onChange={(e) => setFamChildGrade(e.target.value)}
+                className="px-3 py-2 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+              >
+                {GRADE_OPTIONS.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {famErr && <p className="text-xs font-medium text-rose-600">{famErr}</p>}
+            <button
+              type="submit"
+              disabled={famSaving}
+              className="px-4 py-2 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-semibold transition disabled:opacity-50 cursor-pointer"
+            >
+              {famSaving ? "전환 중..." : "가족 계정 시작하기"}
+            </button>
+          </form>
         </section>
       )}
 

@@ -101,6 +101,8 @@ function formatUserRow(u, { includeSecrets = false } = {}) {
     email: u.email || null,
     login_id: u.login_id || null,
     auth_provider: u.auth_provider || "local",
+    family_id: u.family_id || null,
+    is_child_profile: Boolean(u.family_id && !u.email),
     status: u.status || "active",
     last_login_at: u.last_login_at || null,
     created_at: u.created_at || null,
@@ -572,6 +574,7 @@ async function deleteStudent(userId, options = {}) {
     }
     await pgPool.query("DELETE FROM academy_join_requests WHERE user_id = $1", [cleanId]);
     await pgPool.query("DELETE FROM auth_sessions WHERE actor_type = 'student' AND actor_id = $1", [cleanId]);
+    await pgPool.query("UPDATE auth_sessions SET active_profile_user_id = NULL WHERE active_profile_user_id = $1", [cleanId]);
     await pgPool.query("DELETE FROM users WHERE id = $1", [cleanId]);
     return { deletedId: cleanId };
   }
@@ -586,6 +589,7 @@ async function deleteStudent(userId, options = {}) {
   }
   sqliteDb.prepare("DELETE FROM academy_join_requests WHERE user_id = ?").run(cleanId);
   sqliteDb.prepare("DELETE FROM auth_sessions WHERE actor_type = 'student' AND actor_id = ?").run(cleanId);
+  sqliteDb.prepare("UPDATE auth_sessions SET active_profile_user_id = NULL WHERE active_profile_user_id = ?").run(cleanId);
   sqliteDb.prepare("DELETE FROM users WHERE id = ?").run(cleanId);
   return { deletedId: cleanId };
 }

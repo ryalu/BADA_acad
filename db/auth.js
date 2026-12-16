@@ -134,6 +134,40 @@ async function revokeSessionsForActor(actorType, actorId) {
     .run(actorType, cleanId);
 }
 
+async function setSessionActiveProfile(tokenHash, activeProfileUserId) {
+  const cleanHash = String(tokenHash || "").trim();
+  if (!cleanHash) return;
+  const nextProfile = activeProfileUserId ? String(activeProfileUserId).trim() : null;
+  const pgPool = getPgPool();
+  if (pgPool) {
+    await pgPool.query(
+      "UPDATE auth_sessions SET active_profile_user_id = $1, parent_unlocked_until = NULL WHERE token_hash = $2",
+      [nextProfile, cleanHash]
+    );
+    return;
+  }
+  getSqliteDb()
+    .prepare("UPDATE auth_sessions SET active_profile_user_id = ?, parent_unlocked_until = NULL WHERE token_hash = ?")
+    .run(nextProfile, cleanHash);
+}
+
+async function setSessionParentUnlocked(tokenHash, unlockedUntilIsoOrNull) {
+  const cleanHash = String(tokenHash || "").trim();
+  if (!cleanHash) return;
+  const untilVal = unlockedUntilIsoOrNull ? String(unlockedUntilIsoOrNull) : null;
+  const pgPool = getPgPool();
+  if (pgPool) {
+    await pgPool.query(
+      "UPDATE auth_sessions SET parent_unlocked_until = $1 WHERE token_hash = $2",
+      [untilVal, cleanHash]
+    );
+    return;
+  }
+  getSqliteDb()
+    .prepare("UPDATE auth_sessions SET parent_unlocked_until = ? WHERE token_hash = ?")
+    .run(untilVal, cleanHash);
+}
+
 async function getSessionContext(rawToken) {
   const cleanToken = String(rawToken || "").trim();
   if (!cleanToken) return null;
@@ -179,7 +213,7 @@ async function getSessionContext(rawToken) {
   }
 
   if (sessionRow.actor_type === "student") {
-    const uRow = pgPool
+    const baseUserRow = pgPool
       ? (
           await pgPool.query(
             "SELECT * FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1",
@@ -189,27 +223,126 @@ async function getSessionContext(rawToken) {
       : getSqliteDb()
           .prepare("SELECT * FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1")
           .get(sessionRow.actor_id);
-    if (!uRow) return null;
-    if ((uRow.status || "active") !== "active") {
+    if (!baseUserRow) return null;
+    if ((baseUserRow.status || "active") !== "active") {
       return null;
     }
 
-    const accountType = uRow.account_type || "academy";
-    let academy = null;
-    if (accountType === "academy") {
-      academy = uRow.academy_id ? await getAcademyById(uRow.academy_id) : null;
-      if (!academy || academy.status !== "active") {
-        return null;
+    const familyRow = pgPool
+      ? (
+          await pgPool.query(
+            "SELECT * FROM families WHERE owner_user_id = $1 LIMIT 1",
+            [baseUserRow.id]
+          )
+        ).rows[0]
+      : getSqliteDb()
+          .prepare("SELECT * FROM families WHERE owner_user_id = ? LIMIT 1")
+          .get(baseUserRow.id);
+
+    if (!familyRow) {
+      const accountType = baseUserRow.account_type || "academy";
+      let academy = null;
+      if (accountType === "academy") {
+        academy = baseUserRow.academy_id ? await getAcademyById(baseUserRow.academy_id) : null;
+        if (!academy || academy.status !== "active") {
+          return null;
+        }
+      }
+      return {
+        tokenHash,
+        actorType: "student",
+        sessionActorId: baseUserRow.id,
+        sessionActorEmail: baseUserRow.email || null,
+        sessionActorName: baseUserRow.name || null,
+        actorId: baseUserRow.id,
+        academyId: academy ? academy.id : null,
+        academy,
+        isSuperAdmin: false,
+        family: null,
+        familyAcademyIds: [],
+        user: formatUserRow(baseUserRow, { includeSecrets: false })
+      };
+    }
+
+    let effectiveUserRow = baseUserRow;
+    const requestedProfileId = sessionRow.active_profile_user_id
+      ? String(sessionRow.active_profile_user_id).trim()
+      : "";
+    if (requestedProfileId && requestedProfileId !== baseUserRow.id) {
+      const childRow = pgPool
+        ? (
+            await pgPool.query(
+              "SELECT * FROM users WHERE id = $1 AND family_id = $2 AND deleted_at IS NULL LIMIT 1",
+              [requestedProfileId, familyRow.id]
+            )
+          ).rows[0]
+        : getSqliteDb()
+            .prepare("SELECT * FROM users WHERE id = ? AND family_id = ? AND deleted_at IS NULL LIMIT 1")
+            .get(requestedProfileId, familyRow.id);
+      if (childRow && (childRow.status || "active") === "active") {
+        effectiveUserRow = childRow;
       }
     }
+
+    let academy = null;
+    if ((effectiveUserRow.account_type || "academy") === "academy" && effectiveUserRow.academy_id) {
+      const candAcademy = await getAcademyById(effectiveUserRow.academy_id);
+      if (candAcademy && candAcademy.status === "active") {
+        academy = candAcademy;
+      }
+    }
+
+    const unlockMs = sessionRow.parent_unlocked_until
+      ? new Date(sessionRow.parent_unlocked_until).getTime()
+      : 0;
+    const isUnlocked = Number.isFinite(unlockMs) && unlockMs > Date.now();
+
+    let familyAcademyIds = [];
+    if (isUnlocked) {
+      if (pgPool) {
+        const faRes = await pgPool.query(
+          `SELECT DISTINCT u.academy_id
+           FROM users u
+           JOIN academies a ON a.id = u.academy_id
+           WHERE u.family_id = $1 AND u.account_type = 'academy' AND u.deleted_at IS NULL AND a.status = 'active'`,
+          [familyRow.id]
+        );
+        familyAcademyIds = faRes.rows.map((r) => r.academy_id).filter(Boolean);
+      } else {
+        const faRows = getSqliteDb()
+          .prepare(
+            `SELECT DISTINCT u.academy_id
+             FROM users u
+             JOIN academies a ON a.id = u.academy_id
+             WHERE u.family_id = ? AND u.account_type = 'academy' AND u.deleted_at IS NULL AND a.status = 'active'`
+          )
+          .all(familyRow.id);
+        familyAcademyIds = faRows.map((r) => r.academy_id).filter(Boolean);
+      }
+    }
+
     return {
       tokenHash,
       actorType: "student",
-      actorId: uRow.id,
+      sessionActorId: baseUserRow.id,
+      sessionActorEmail: baseUserRow.email || null,
+      sessionActorName: baseUserRow.name || null,
+      actorId: effectiveUserRow.id,
       academyId: academy ? academy.id : null,
       academy,
       isSuperAdmin: false,
-      user: formatUserRow(uRow, { includeSecrets: false })
+      family: {
+        id: familyRow.id,
+        ownerUserId: familyRow.owner_user_id,
+        familyName: familyRow.family_name || `${baseUserRow.name} 가족`,
+        activeProfileUserId: effectiveUserRow.id,
+        isOwnerSession: true,
+        isOwnerProfile: effectiveUserRow.id === familyRow.owner_user_id,
+        isUnlocked,
+        unlockedUntil: isUnlocked ? new Date(unlockMs).toISOString() : null
+      },
+      familyAcademyIds,
+      user: formatUserRow(effectiveUserRow, { includeSecrets: false })
     };
   }
 
@@ -383,7 +516,10 @@ async function verifyAcademyStudentPinLogin(academyCode, identifier, pinCode) {
   };
 }
 
-async function registerPersonalStudent({ name, email, password, grade_label }, options = {}) {
+async function registerPersonalStudent(
+  { name, email, password, grade_label, isFamily = false, parentPin, familyName, childName, childGradeLabel },
+  options = {}
+) {
   const autoApprove = options.autoApprove !== undefined ? Boolean(options.autoApprove) : false;
   const initialStatus = autoApprove ? "active" : "pending";
   const nowIso = new Date().toISOString();
@@ -391,10 +527,18 @@ async function registerPersonalStudent({ name, email, password, grade_label }, o
   const cleanEmail = String(email || "").trim().toLowerCase().slice(0, 140);
   const rawPw = String(password || "").trim();
   const gradeLabel = String(grade_label || "초등 2학년").trim().slice(0, 40);
+  const createFamily = Boolean(isFamily);
+  const cleanPin = String(parentPin || "").trim();
+  const cleanFamilyName = String(familyName || "").trim().slice(0, 80);
+  const cleanChildName = String(childName || "").trim().slice(0, 30);
+  const cleanChildGrade = String(childGradeLabel || "초등 2학년").trim().slice(0, 40);
 
   if (!cleanName) throw new Error("이름을 입력해 주세요.");
   if (!EMAIL_REGEX.test(cleanEmail)) throw new Error("올바른 이메일 주소를 입력해 주세요.");
   if (rawPw.length < 6) throw new Error("비밀번호는 최소 6자 이상이어야 합니다.");
+  if (createFamily && !/^\d{4}$/.test(cleanPin)) {
+    throw new Error("보호자 PIN은 숫자 4자리로 입력해 주세요.");
+  }
   if (await isEmailTaken(cleanEmail)) {
     throw new Error("이미 사용 중인 이메일입니다.");
   }
@@ -405,30 +549,146 @@ async function registerPersonalStudent({ name, email, password, grade_label }, o
   const alphabetEnabled = age <= 7;
   const pwHash = hashPassword(rawPw);
   const id = `stu_${Date.now().toString(36)}_${crypto.randomBytes(2).toString("hex")}`;
+  const familyId = createFamily
+    ? `fam_${Date.now().toString(36)}_${crypto.randomBytes(2).toString("hex")}`
+    : null;
+  const pinHash = createFamily ? hashPassword(cleanPin) : null;
+  const resolvedFamilyName = cleanFamilyName || `${cleanName} 가족`;
+
+  const childMeta = createFamily && cleanChildName ? (() => {
+    const cg = mapGradeLabelToGroupAndAge(cleanChildGrade);
+    const cLevel = inferPersonalInitialLevel(cg.age);
+    return {
+      id: `stu_${Date.now().toString(36)}_${crypto.randomBytes(2).toString("hex")}`,
+      name: cleanChildName,
+      gradeLabel: cleanChildGrade,
+      grade_group: cg.grade_group,
+      age: cg.age,
+      level: cLevel,
+      classcard_level: mapLevelToDefaultClasscard(cLevel),
+      alphabetEnabled: cg.age <= 7
+    };
+  })() : null;
 
   const pgPool = getPgPool();
   if (pgPool) {
     const pubBookRes = await pgPool.query("SELECT id FROM books WHERE visibility = 'public' LIMIT 1");
     const firstPublicBookId = pubBookRes.rows[0]?.id || "";
-    await pgPool.query(
-      `INSERT INTO users (
-         id, name, grade_label, grade_group, age, level, current_book_id,
-         pin_code, teacher_id, classcard_level, alphabet_enabled,
-         progress_w1, progress_w2, progress_w3, progress_w4,
-         audio_w1_url, audio_w4_url, w1_wpm, w4_wpm, w1_accuracy, w4_accuracy,
-         strengths_json, weaknesses_json, daily_study_dates_json,
-         account_type, academy_id, email, password_hash, auth_provider,
-         status, created_at, last_login_at
-       ) VALUES (
-         $1,$2,$3,$4,$5,$6,$7,
-         '0000',NULL,$8,$9,
-         0,0,0,0,
-         '','',36,90,65,95,
-         '[]'::jsonb,'[]'::jsonb,'{}'::jsonb,
-         'personal',NULL,$10,$11,'local',
-         $12, NOW(), $13
-       )`,
-      [
+    const client = await pgPool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `INSERT INTO users (
+           id, name, grade_label, grade_group, age, level, current_book_id,
+           pin_code, teacher_id, classcard_level, alphabet_enabled,
+           progress_w1, progress_w2, progress_w3, progress_w4,
+           audio_w1_url, audio_w4_url, w1_wpm, w4_wpm, w1_accuracy, w4_accuracy,
+           strengths_json, weaknesses_json, daily_study_dates_json,
+           account_type, academy_id, email, password_hash, auth_provider,
+           family_id, status, created_at, last_login_at
+         ) VALUES (
+           $1,$2,$3,$4,$5,$6,$7,
+           '0000',NULL,$8,$9,
+           0,0,0,0,
+           '','',36,90,65,95,
+           '[]'::jsonb,'[]'::jsonb,'{}'::jsonb,
+           'personal',NULL,$10,$11,'local',
+           $12,$13, NOW(), $14
+         )`,
+        [
+          id,
+          cleanName,
+          gradeLabel,
+          grade_group,
+          age,
+          level,
+          firstPublicBookId,
+          classcard_level,
+          alphabetEnabled,
+          cleanEmail,
+          pwHash,
+          familyId,
+          initialStatus,
+          autoApprove ? nowIso : null
+        ]
+      );
+      if (familyId) {
+        await client.query(
+          `INSERT INTO families (id, owner_user_id, parent_pin_hash, family_name, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, NOW(), NOW())`,
+          [familyId, id, pinHash, resolvedFamilyName]
+        );
+        if (childMeta) {
+          await client.query(
+            `INSERT INTO users (
+               id, name, grade_label, grade_group, age, level, current_book_id,
+               pin_code, teacher_id, classcard_level, alphabet_enabled,
+               progress_w1, progress_w2, progress_w3, progress_w4,
+               audio_w1_url, audio_w4_url, w1_wpm, w4_wpm, w1_accuracy, w4_accuracy,
+               strengths_json, weaknesses_json, daily_study_dates_json,
+               account_type, academy_id, email, password_hash, auth_provider,
+               family_id, status, created_at
+             ) VALUES (
+               $1,$2,$3,$4,$5,$6,$7,
+               '0000',NULL,$8,$9,
+               0,0,0,0,
+               '','',36,90,65,95,
+               '[]'::jsonb,'[]'::jsonb,'{}'::jsonb,
+               'personal',NULL,NULL,NULL,'local',
+               $10,'active', NOW()
+             )`,
+            [
+              childMeta.id,
+              childMeta.name,
+              childMeta.gradeLabel,
+              childMeta.grade_group,
+              childMeta.age,
+              childMeta.level,
+              firstPublicBookId,
+              childMeta.classcard_level,
+              childMeta.alphabetEnabled,
+              familyId
+            ]
+          );
+        }
+      }
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+    const { rows } = await pgPool.query("SELECT * FROM users WHERE id = $1", [id]);
+    return formatUserRow(rows[0], { includeSecrets: false });
+  }
+
+  const sqliteDb = getSqliteDb();
+  const pubBook = sqliteDb.prepare("SELECT id FROM books WHERE visibility = 'public' LIMIT 1").get();
+  const firstPublicBookId = pubBook?.id || "";
+  sqliteDb.exec("BEGIN");
+  try {
+    sqliteDb
+      .prepare(
+        `INSERT INTO users (
+           id, name, grade_label, grade_group, age, level, current_book_id,
+           pin_code, teacher_id, classcard_level, alphabet_enabled,
+           progress_w1, progress_w2, progress_w3, progress_w4,
+           audio_w1_url, audio_w4_url, w1_wpm, w4_wpm, w1_accuracy, w4_accuracy,
+           strengths_json, weaknesses_json, daily_study_dates_json,
+           account_type, academy_id, email, password_hash, auth_provider,
+           family_id, status, created_at, last_login_at
+         ) VALUES (
+           ?, ?, ?, ?, ?, ?, ?,
+           '0000', NULL, ?, ?,
+           0, 0, 0, 0,
+           '', '', 36, 90, 65, 95,
+           '[]', '[]', '{}',
+           'personal', NULL, ?, ?, 'local',
+           ?, ?, ?, ?
+         )`
+      )
+      .run(
         id,
         cleanName,
         gradeLabel,
@@ -437,56 +697,64 @@ async function registerPersonalStudent({ name, email, password, grade_label }, o
         level,
         firstPublicBookId,
         classcard_level,
-        alphabetEnabled,
+        alphabetEnabled ? 1 : 0,
         cleanEmail,
         pwHash,
+        familyId,
         initialStatus,
+        nowIso,
         autoApprove ? nowIso : null
-      ]
-    );
-    const { rows } = await pgPool.query("SELECT * FROM users WHERE id = $1", [id]);
-    return formatUserRow(rows[0], { includeSecrets: false });
+      );
+    if (familyId) {
+      sqliteDb
+        .prepare(
+          `INSERT INTO families (id, owner_user_id, parent_pin_hash, family_name, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        )
+        .run(familyId, id, pinHash, resolvedFamilyName, nowIso, nowIso);
+      if (childMeta) {
+        sqliteDb
+          .prepare(
+            `INSERT INTO users (
+               id, name, grade_label, grade_group, age, level, current_book_id,
+               pin_code, teacher_id, classcard_level, alphabet_enabled,
+               progress_w1, progress_w2, progress_w3, progress_w4,
+               audio_w1_url, audio_w4_url, w1_wpm, w4_wpm, w1_accuracy, w4_accuracy,
+               strengths_json, weaknesses_json, daily_study_dates_json,
+               account_type, academy_id, email, password_hash, auth_provider,
+               family_id, status, created_at
+             ) VALUES (
+               ?, ?, ?, ?, ?, ?, ?,
+               '0000', NULL, ?, ?,
+               0, 0, 0, 0,
+               '', '', 36, 90, 65, 95,
+               '[]', '[]', '{}',
+               'personal', NULL, NULL, NULL, 'local',
+               ?, 'active', ?
+             )`
+          )
+          .run(
+            childMeta.id,
+            childMeta.name,
+            childMeta.gradeLabel,
+            childMeta.grade_group,
+            childMeta.age,
+            childMeta.level,
+            firstPublicBookId,
+            childMeta.classcard_level,
+            childMeta.alphabetEnabled ? 1 : 0,
+            familyId,
+            nowIso
+          );
+      }
+    }
+    sqliteDb.exec("COMMIT");
+  } catch (err) {
+    try {
+      sqliteDb.exec("ROLLBACK");
+    } catch (_) {}
+    throw err;
   }
-
-  const sqliteDb = getSqliteDb();
-  const pubBook = sqliteDb.prepare("SELECT id FROM books WHERE visibility = 'public' LIMIT 1").get();
-  const firstPublicBookId = pubBook?.id || "";
-  sqliteDb
-    .prepare(
-      `INSERT INTO users (
-         id, name, grade_label, grade_group, age, level, current_book_id,
-         pin_code, teacher_id, classcard_level, alphabet_enabled,
-         progress_w1, progress_w2, progress_w3, progress_w4,
-         audio_w1_url, audio_w4_url, w1_wpm, w4_wpm, w1_accuracy, w4_accuracy,
-         strengths_json, weaknesses_json, daily_study_dates_json,
-         account_type, academy_id, email, password_hash, auth_provider,
-         status, created_at, last_login_at
-       ) VALUES (
-         ?, ?, ?, ?, ?, ?, ?,
-         '0000', NULL, ?, ?,
-         0, 0, 0, 0,
-         '', '', 36, 90, 65, 95,
-         '[]', '[]', '{}',
-         'personal', NULL, ?, ?, 'local',
-         ?, ?, ?
-       )`
-    )
-    .run(
-      id,
-      cleanName,
-      gradeLabel,
-      grade_group,
-      age,
-      level,
-      firstPublicBookId,
-      classcard_level,
-      alphabetEnabled ? 1 : 0,
-      cleanEmail,
-      pwHash,
-      initialStatus,
-      nowIso,
-      autoApprove ? nowIso : null
-    );
   const created = sqliteDb.prepare("SELECT * FROM users WHERE id = ?").get(id);
   return formatUserRow(created, { includeSecrets: false });
 }
@@ -803,11 +1071,37 @@ async function deletePersonalAccount(userId, password) {
 
   const nowIso = new Date().toISOString();
   if (pgPool) {
+    const fam = (await pgPool.query("SELECT id FROM families WHERE owner_user_id = $1 LIMIT 1", [cleanUid])).rows[0];
+    if (fam) {
+      const pChildren = (
+        await pgPool.query(
+          "SELECT id FROM users WHERE family_id = $1 AND id != $2 AND account_type = 'personal' AND deleted_at IS NULL",
+          [fam.id, cleanUid]
+        )
+      ).rows;
+      for (const ch of pChildren) {
+        await pgPool.query(
+          `UPDATE users
+           SET deleted_at = NOW(), email = NULL, password_hash = NULL, login_id = NULL,
+               provider_uid = NULL, name = '탈퇴한 회원', pin_code = '0000',
+               academy_id = NULL, teacher_id = NULL, family_id = NULL
+           WHERE id = $1`,
+          [ch.id]
+        );
+        await pgPool.query("DELETE FROM academy_join_requests WHERE user_id = $1", [ch.id]);
+        await revokeSessionsForActor("student", ch.id);
+      }
+      await pgPool.query(
+        "UPDATE users SET family_id = NULL WHERE family_id = $1 AND account_type = 'academy' AND deleted_at IS NULL",
+        [fam.id]
+      );
+      await pgPool.query("DELETE FROM families WHERE id = $1", [fam.id]);
+    }
     await pgPool.query(
       `UPDATE users
        SET deleted_at = NOW(), email = NULL, password_hash = NULL, login_id = NULL,
            provider_uid = NULL, name = '탈퇴한 회원', pin_code = '0000',
-           academy_id = NULL, teacher_id = NULL
+           academy_id = NULL, teacher_id = NULL, family_id = NULL
        WHERE id = $1`,
       [cleanUid]
     );
@@ -817,12 +1111,35 @@ async function deletePersonalAccount(userId, password) {
   }
 
   const sqliteDb = getSqliteDb();
+  const fam = sqliteDb.prepare("SELECT id FROM families WHERE owner_user_id = ? LIMIT 1").get(cleanUid);
+  if (fam) {
+    const pChildren = sqliteDb
+      .prepare("SELECT id FROM users WHERE family_id = ? AND id != ? AND account_type = 'personal' AND deleted_at IS NULL")
+      .all(fam.id, cleanUid);
+    for (const ch of pChildren) {
+      sqliteDb
+        .prepare(
+          `UPDATE users
+           SET deleted_at = ?, email = NULL, password_hash = NULL, login_id = NULL,
+               provider_uid = NULL, name = '탈퇴한 회원', pin_code = '0000',
+               academy_id = NULL, teacher_id = NULL, family_id = NULL
+           WHERE id = ?`
+        )
+        .run(nowIso, ch.id);
+      sqliteDb.prepare("DELETE FROM academy_join_requests WHERE user_id = ?").run(ch.id);
+      await revokeSessionsForActor("student", ch.id);
+    }
+    sqliteDb
+      .prepare("UPDATE users SET family_id = NULL WHERE family_id = ? AND account_type = 'academy' AND deleted_at IS NULL")
+      .run(fam.id);
+    sqliteDb.prepare("DELETE FROM families WHERE id = ?").run(fam.id);
+  }
   sqliteDb
     .prepare(
       `UPDATE users
        SET deleted_at = ?, email = NULL, password_hash = NULL, login_id = NULL,
            provider_uid = NULL, name = '탈퇴한 회원', pin_code = '0000',
-           academy_id = NULL, teacher_id = NULL
+           academy_id = NULL, teacher_id = NULL, family_id = NULL
        WHERE id = ?`
     )
     .run(nowIso, cleanUid);
@@ -879,10 +1196,14 @@ async function adminResetPassword({ targetType = "teacher", email, tempPassword 
 }
 
 module.exports = {
+  hashSessionToken,
+  inferPersonalInitialLevel,
   isEmailTaken,
   createSession,
   revokeSession,
   revokeSessionsForActor,
+  setSessionActiveProfile,
+  setSessionParentUnlocked,
   getSessionContext,
   verifyEmailLogin,
   verifyAcademyStudentPinLogin,

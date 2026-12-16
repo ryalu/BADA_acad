@@ -19,6 +19,8 @@ export interface StudentUser {
   email?: string | null;
   login_id?: string | null;
   auth_provider?: string;
+  family_id?: string | null;
+  is_child_profile?: boolean;
   status?: "pending" | "active" | "suspended" | "rejected";
   last_login_at?: string | null;
   created_at?: string | null;
@@ -97,6 +99,8 @@ export interface AdminPersonalUser {
   grade_label: string;
   level: string;
   status: "pending" | "active" | "suspended" | "rejected";
+  is_family_owner?: boolean;
+  child_count?: number;
   last_login_at: string | null;
   created_at: string | null;
 }
@@ -111,8 +115,61 @@ export interface AdminStudentDirectoryRow {
   academy_name: string | null;
   email: string | null;
   login_id: string | null;
+  family_id?: string | null;
+  is_child_profile?: boolean;
   status: "pending" | "active" | "suspended" | "rejected";
   last_login_at: string | null;
+}
+
+export interface FamilySessionInfo {
+  id: string;
+  ownerUserId: string;
+  familyName: string;
+  activeProfileUserId: string;
+  isOwnerSession: boolean;
+  isOwnerProfile: boolean;
+  isUnlocked: boolean;
+  unlockedUntil: string | null;
+}
+
+export interface FamilyProfileSummary {
+  id: string;
+  name: string;
+  grade_label: string;
+  level: string;
+  classcard_level: number;
+  classcard_mode: "both" | "phonics_only" | "book_only";
+  alphabet_enabled: boolean;
+  current_book_id: string;
+  account_type: "academy" | "personal";
+  academy_id: string | null;
+  academy_name: string | null;
+  academy_active: boolean;
+  status: "pending" | "active" | "suspended" | "rejected";
+  is_owner: boolean;
+  is_child_profile: boolean;
+  last_login_at: string | null;
+  progress_w1?: number;
+  progress_w2?: number;
+  progress_w3?: number;
+  progress_w4?: number;
+  w1_wpm?: number;
+  w4_wpm?: number;
+  w1_accuracy?: number;
+  w4_accuracy?: number;
+  completed_books?: string[];
+  daily_study_dates?: Record<string, string>;
+  audio_w1_url?: string;
+  audio_w4_url?: string;
+}
+
+export interface FamilyPendingJoinRequest {
+  id: string;
+  user_id: string;
+  academy_id: string;
+  academy_name: string;
+  status: string;
+  requested_at: string | null;
 }
 
 export interface AdminAuditLog {

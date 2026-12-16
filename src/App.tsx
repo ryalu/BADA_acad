@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Compass, LogOut, Settings } from "lucide-react";
+import { ArrowLeft, Compass, Lock, LogOut, Settings, Users } from "lucide-react";
 import type {
   Academy,
   AcademyJoinRequest,
   Book,
+  FamilyProfileSummary,
+  FamilySessionInfo,
   PendingJoinRequest,
   PhonicsCurriculumTier,
   PlatformSettings,
@@ -17,6 +19,8 @@ import { clearAuthToken } from "./utils/auth";
 import { isPhonicsDecodableBookId } from "./data/phonicsKindergarten";
 import { EntryPortal } from "./components/EntryPortal";
 import { AdminConsole, type AdminTab } from "./components/AdminConsole";
+import { FamilyProfilePicker } from "./components/FamilyProfilePicker";
+import { FamilyDashboard } from "./components/FamilyDashboard";
 import { StudentHome } from "./components/StudentHome";
 import { StudentSettingsView } from "./components/StudentSettingsView";
 import { StorybookReader } from "./components/StorybookReader";
@@ -79,6 +83,8 @@ export default function App() {
   const [academy, setAcademy] = useState<Academy | null>(null);
   const [joinRequests, setJoinRequests] = useState<AcademyJoinRequest[]>([]);
   const [pendingJoinRequest, setPendingJoinRequest] = useState<PendingJoinRequest | null>(null);
+  const [family, setFamily] = useState<FamilySessionInfo | null>(null);
+  const [familyProfiles, setFamilyProfiles] = useState<FamilyProfileSummary[]>([]);
 
   const [users, setUsers] = useState<StudentUser[]>([]);
   const [teachers, setTeachers] = useState<TeacherAccount[]>([]);
@@ -130,6 +136,8 @@ export default function App() {
     setAcademy(null);
     setJoinRequests([]);
     setPendingJoinRequest(null);
+    setFamily(null);
+    setFamilyProfiles([]);
     setLoggedTeacher(null);
     setAdminVocabVisibility(undefined);
     setAdminPlatformSettings(undefined);
@@ -140,7 +148,7 @@ export default function App() {
     setSelectedUserId("");
   };
 
-  const loadBootstrap = async (): Promise<string | null> => {
+  const loadBootstrap = async (fromLogin = false): Promise<string | null> => {
     setApiError(false);
     try {
       const res = await fetch("/api/bootstrap");
@@ -158,6 +166,8 @@ export default function App() {
       setAcademy(data.academy || null);
       setJoinRequests(Array.isArray(data.joinRequests) ? data.joinRequests : []);
       setPendingJoinRequest(data.pendingJoinRequest || null);
+      setFamily(data.family || null);
+      setFamilyProfiles(Array.isArray(data.familyProfiles) ? data.familyProfiles : []);
       setAdminVocabVisibility(data.vocabVisibility || undefined);
       setAdminPlatformSettings(data.platformSettings || undefined);
 
@@ -194,6 +204,9 @@ export default function App() {
         setCurrentWeek(getStudentCurrentWeek(stu));
       } else {
         setSelectedUserId("");
+      }
+      if (fromLogin && data.family?.isOwnerSession) {
+        return "/family/profiles";
       }
       return "/student";
     } catch {
@@ -238,10 +251,18 @@ export default function App() {
       }
       return;
     }
-    if (authActorType === "student" && !route.startsWith("/student")) {
-      navigate("/student", true);
+    if (authActorType === "student") {
+      if (route.startsWith("/family")) {
+        if (!family?.isOwnerSession) {
+          navigate("/student", true);
+        }
+        return;
+      }
+      if (!route.startsWith("/student")) {
+        navigate(family?.isOwnerSession ? "/family/profiles" : "/student", true);
+      }
     }
-  }, [loading, isVocabGradingRoute, authActorType, loggedTeacher?.is_super_admin, route]);
+  }, [loading, isVocabGradingRoute, authActorType, loggedTeacher?.is_super_admin, family?.isOwnerSession, route]);
 
   const handleLogout = async () => {
     try {
@@ -372,7 +393,7 @@ export default function App() {
       <EntryPortal
         onAuthSuccess={async ({ actorType, isSuperAdmin }) => {
           setLoading(true);
-          const landingPath = await loadBootstrap();
+          const landingPath = await loadBootstrap(true);
           navigate(
             landingPath ||
               (actorType === "teacher" ? (isSuperAdmin ? "/admin" : "/teacher") : "/student"),
@@ -457,6 +478,58 @@ export default function App() {
           onLogout={() => void handleLogout()}
         />
       </>
+    );
+  }
+
+  // 2-C. Family Accounts: Netflix-style Profile Picker & PIN-locked Parent Console
+  const handleSelectFamilyProfile = async (profileUserId: string) => {
+    const res = await fetch("/api/family/select-profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ profileUserId })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || "프로필을 선택하지 못했습니다.");
+    }
+    await loadBootstrap(false);
+    navigate("/student");
+  };
+
+  if (authActorType === "student" && family?.isOwnerSession && route.startsWith("/family/profiles")) {
+    return (
+      <FamilyProfilePicker
+        family={family}
+        profiles={familyProfiles}
+        activeProfileId={family.activeProfileUserId || currentUser?.id || ""}
+        onSelectProfile={handleSelectFamilyProfile}
+        onOpenParentConsole={() => navigate("/family")}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
+  if (authActorType === "student" && family?.isOwnerSession && route.startsWith("/family")) {
+    return (
+      <FamilyDashboard
+        family={family}
+        profiles={familyProfiles}
+        books={books}
+        onUnlocked={async () => {
+          await loadBootstrap(false);
+        }}
+        onLocked={async () => {
+          await loadBootstrap(false);
+        }}
+        onSelectProfileAndStudy={handleSelectFamilyProfile}
+        onOpenProfilePicker={() => navigate("/family/profiles")}
+        onBackToStudy={() => navigate("/student")}
+        onDataUpdated={(payload) => {
+          if (payload.books) setBooks(payload.books);
+        }}
+        onAccountDeleted={() => handleLogout()}
+        onLogout={handleLogout}
+      />
     );
   }
 
@@ -547,18 +620,39 @@ export default function App() {
                   {currentBook?.title || academy?.name || "개인 학습"}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => navigate("/student/settings")}
-                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
-                  studentPage === "settings"
-                    ? "btn-water-glass"
-                    : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
-                }`}
-              >
-                <Settings className="w-3.5 h-3.5" />
-                설정
-              </button>
+              {family?.isOwnerSession ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => navigate("/family/profiles")}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700 text-xs font-bold transition cursor-pointer"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    프로필 전환
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate("/family")}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700 text-xs font-bold transition cursor-pointer"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    가족 관리
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => navigate("/student/settings")}
+                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+                    studentPage === "settings"
+                      ? "btn-water-glass"
+                      : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
+                  }`}
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                  설정
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void handleLogout()}
@@ -610,12 +704,18 @@ export default function App() {
             academy={academy}
             books={books}
             pendingJoinRequest={pendingJoinRequest}
+            family={family}
             onBackHome={() => navigate("/student")}
             onUserUpdated={(updatedUser) => {
               setUsers((prev) => prev.map((u) => (u.id === updatedUser.id ? updatedUser : u)));
               setCurrentWeek(getStudentCurrentWeek(updatedUser));
             }}
             onPendingJoinRequestChanged={setPendingJoinRequest}
+            onOpenFamilyConsole={() => navigate("/family")}
+            onFamilyConverted={async () => {
+              await loadBootstrap(false);
+              navigate("/family");
+            }}
             onAccountDeleted={() => handleLogout()}
           />
         )}

@@ -17,6 +17,8 @@ const {
   // Auth & sessions
   createSession,
   revokeSession,
+  setSessionActiveProfile,
+  setSessionParentUnlocked,
   getSessionContext,
   verifyEmailLogin,
   verifyAcademyStudentPinLogin,
@@ -27,6 +29,18 @@ const {
   detachStudentFromAcademy,
   deletePersonalAccount,
   adminResetPassword,
+  // Family Accounts & 1-Time 72h Transfer Codes
+  listFamilyProfiles,
+  listFamilyPendingJoinRequests,
+  setupFamilyForPersonalUser,
+  verifyParentUnlock,
+  updateFamilySettings,
+  addFamilyChild,
+  updateFamilyChild,
+  removeFamilyChild,
+  issueStudentTransferCode,
+  claimTransferCodeForAcademy,
+  claimTransferCodeForFamily,
   // Academies & visibility
   getAcademyById,
   getAcademyByJoinCode,
@@ -342,8 +356,20 @@ function canAccessBook(bookMeta, auth) {
   if (bookMeta.visibility === "public") return true;
   if (!auth) return false;
   if (auth.isSuperAdmin) return true;
-  if (bookMeta.visibility === "all_academies" && Boolean(auth.academyId)) return true;
-  return Boolean(auth.academyId && bookMeta.academy_id === auth.academyId);
+  const hasAnyAcademy = Boolean(
+    auth.academyId ||
+      (auth.family?.isUnlocked && Array.isArray(auth.familyAcademyIds) && auth.familyAcademyIds.length > 0)
+  );
+  if (bookMeta.visibility === "all_academies" && hasAnyAcademy) return true;
+  if (auth.academyId && bookMeta.academy_id === auth.academyId) return true;
+  if (
+    auth.family?.isUnlocked &&
+    Array.isArray(auth.familyAcademyIds) &&
+    auth.familyAcademyIds.includes(bookMeta.academy_id)
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function canEditBook(bookMeta, auth) {
@@ -364,9 +390,9 @@ function canAccessSong(songMeta, auth) {
 function audit(auth, action, targetType, targetId, detail = "") {
   if (!auth) return;
   recordAuditLog({
-    actorId: auth.actorId,
-    actorEmail: auth.teacher?.email || auth.user?.email || null,
-    actorName: auth.teacher?.name || auth.user?.name || null,
+    actorId: auth.sessionActorId || auth.actorId,
+    actorEmail: auth.teacher?.email || auth.sessionActorEmail || auth.user?.email || null,
+    actorName: auth.teacher?.name || auth.sessionActorName || auth.user?.name || null,
     action,
     targetType,
     targetId: targetId || null,
@@ -374,16 +400,22 @@ function audit(auth, action, targetType, targetId, detail = "") {
   }).catch(() => {});
 }
 
-async function resolveTargetStudentId(auth, requestedUserId) {
+async function resolveTargetStudentId(auth, requestedUserId, { allowUnlockedFamily = false } = {}) {
   if (!auth) {
     return { error: { status: 401, message: "로그인이 필요합니다." } };
   }
   const reqUid = String(requestedUserId || "").trim();
   if (auth.actorType === "student") {
-    if (reqUid && reqUid !== auth.actorId) {
-      return { error: { status: 403, message: "본인 학습 정보만 이용할 수 있습니다." } };
+    if (!reqUid || reqUid === auth.actorId) {
+      return { userId: auth.actorId };
     }
-    return { userId: auth.actorId };
+    if (allowUnlockedFamily && auth.family?.isOwnerSession && auth.family.isUnlocked) {
+      const target = await getUserRawById(reqUid);
+      if (target && target.family_id === auth.family.id && (target.status || "active") === "active") {
+        return { userId: target.id, targetRow: target };
+      }
+    }
+    return { error: { status: 403, message: "본인 학습 정보만 이용할 수 있습니다." } };
   }
   if (auth.actorType === "teacher") {
     if (!reqUid) {
@@ -499,6 +531,40 @@ const server = http.createServer(async (req, res) => {
     return true;
   };
 
+  const requireFamilyOwnerSession = (auth) => {
+    if (!requireAuth(auth)) return false;
+    if (auth.actorType !== "student" || !auth.family?.isOwnerSession || !auth.family?.id) {
+      reply(403, { ok: false, error: "가족 계정의 보호자 세션에서만 이용할 수 있습니다." });
+      return false;
+    }
+    return true;
+  };
+
+  const requireParentUnlocked = (auth) => {
+    if (!requireFamilyOwnerSession(auth)) return false;
+    if (!auth.family.isUnlocked) {
+      reply(403, { ok: false, locked: true, error: "보호자 잠금을 먼저 해제해 주세요." });
+      return false;
+    }
+    return true;
+  };
+
+  const requireNotLockedFamily = (auth) => {
+    if (!requireAuth(auth)) return false;
+    if (auth.actorType === "student") {
+      if (auth.family?.isOwnerSession) {
+        if (!auth.family.isUnlocked) {
+          reply(403, { ok: false, locked: true, error: "보호자 잠금 해제 후 이용할 수 있습니다." });
+          return false;
+        }
+      } else if (auth.user?.is_child_profile) {
+        reply(403, { ok: false, error: "자녀 프로필에서는 보호자 설정을 변경할 수 없습니다." });
+        return false;
+      }
+    }
+    return true;
+  };
+
   try {
     if (req.method === "OPTIONS") {
       return reply(200, { ok: true });
@@ -565,6 +631,9 @@ const server = http.createServer(async (req, res) => {
         auth.user.account_type === "personal"
           ? await getPendingJoinRequestForUser(auth.actorId)
           : null;
+      const familyProfiles = auth.family?.isOwnerSession && auth.family?.id
+        ? await listFamilyProfiles(auth.family.id, { includeProgress: false })
+        : [];
       return reply(
         200,
         {
@@ -573,6 +642,8 @@ const server = http.createServer(async (req, res) => {
           academy: auth.academy,
           currentUser: auth.user,
           pendingJoinRequest,
+          family: auth.family || null,
+          familyProfiles,
           ...data
         },
         { "Cache-Control": "no-store" }
@@ -684,13 +755,14 @@ const server = http.createServer(async (req, res) => {
 
     // 1-G. Personal Account Self Settings, Password Change, Deletion & Join Requests
     if (pathname === "/api/account/self-update" && req.method === "POST") {
-      if (!requireAuth(auth)) return;
+      if (!requireNotLockedFamily(auth)) return;
       if (auth.actorType !== "student") {
         return reply(403, { ok: false, error: "학생/개인 회원만 이용할 수 있습니다." });
       }
       try {
         const body = await parseJsonBody(req);
-        const user = await updatePersonalSelfSettings(auth.actorId, body);
+        const ownerId = auth.sessionActorId || auth.actorId;
+        const user = await updatePersonalSelfSettings(ownerId, body);
         return reply(200, { ok: true, user });
       } catch (err) {
         return reply(err.statusCode || 400, { ok: false, error: err.message });
@@ -698,10 +770,11 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/account/change-password" && req.method === "POST") {
-      if (!requireAuth(auth)) return;
+      if (!requireNotLockedFamily(auth)) return;
       try {
         const body = await parseJsonBody(req);
-        await changeOwnPassword(auth.actorType, auth.actorId, body.currentPassword, body.newPassword);
+        const targetActorId = auth.actorType === "student" ? (auth.sessionActorId || auth.actorId) : auth.actorId;
+        await changeOwnPassword(auth.actorType, targetActorId, body.currentPassword, body.newPassword);
         return reply(200, { ok: true });
       } catch (err) {
         return reply(400, { ok: false, error: err.message });
@@ -709,13 +782,13 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/account/delete" && req.method === "POST") {
-      if (!requireAuth(auth)) return;
+      if (!requireNotLockedFamily(auth)) return;
       if (auth.actorType !== "student") {
         return reply(403, { ok: false, error: "학생/개인 회원만 직접 탈퇴할 수 있습니다." });
       }
       try {
         const body = await parseJsonBody(req);
-        await deletePersonalAccount(auth.actorId, body.password);
+        await deletePersonalAccount(auth.sessionActorId || auth.actorId, body.password);
         return reply(200, { ok: true }, { "Set-Cookie": buildSessionCookie(req, "", 0) });
       } catch (err) {
         return reply(400, { ok: false, error: err.message });
@@ -723,13 +796,25 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/academy/join-request" && req.method === "POST") {
-      if (!requireAuth(auth)) return;
+      if (!requireNotLockedFamily(auth)) return;
       if (auth.actorType !== "student") {
         return reply(403, { ok: false, error: "개인 회원만 학원 가입 요청을 보낼 수 있습니다." });
       }
       try {
         const body = await parseJsonBody(req);
-        const pendingJoinRequest = await createJoinRequest(auth.actorId, body.academyCode);
+        let targetUserId = auth.sessionActorId || auth.actorId;
+        const requestedUid = String(body.userId || "").trim();
+        if (requestedUid && requestedUid !== targetUserId) {
+          if (!auth.family?.isUnlocked) {
+            return reply(403, { ok: false, error: "자녀 학원 가입 요청 권한이 없습니다." });
+          }
+          const childRow = await getUserRawById(requestedUid);
+          if (!childRow || childRow.family_id !== auth.family.id) {
+            return reply(403, { ok: false, error: "우리 가족 프로필에 대해서만 요청할 수 있습니다." });
+          }
+          targetUserId = childRow.id;
+        }
+        const pendingJoinRequest = await createJoinRequest(targetUserId, body.academyCode);
         return reply(200, { ok: true, pendingJoinRequest });
       } catch (err) {
         return reply(400, { ok: false, error: err.message });
@@ -737,12 +822,25 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/academy/join-request/cancel" && req.method === "POST") {
-      if (!requireAuth(auth)) return;
+      if (!requireNotLockedFamily(auth)) return;
       if (auth.actorType !== "student") {
         return reply(403, { ok: false, error: "권한이 없습니다." });
       }
       try {
-        await cancelJoinRequest(auth.actorId);
+        const body = await parseJsonBody(req);
+        let targetUserId = auth.sessionActorId || auth.actorId;
+        const requestedUid = String(body?.userId || "").trim();
+        if (requestedUid && requestedUid !== targetUserId) {
+          if (!auth.family?.isUnlocked) {
+            return reply(403, { ok: false, error: "권한이 없습니다." });
+          }
+          const childRow = await getUserRawById(requestedUid);
+          if (!childRow || childRow.family_id !== auth.family.id) {
+            return reply(403, { ok: false, error: "권한이 없습니다." });
+          }
+          targetUserId = childRow.id;
+        }
+        await cancelJoinRequest(targetUserId);
         return reply(200, { ok: true });
       } catch (err) {
         return reply(400, { ok: false, error: err.message });
@@ -779,6 +877,181 @@ const server = http.createServer(async (req, res) => {
         return reply(200, { ok: true, academy });
       } catch (err) {
         return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    // 1-G2. Family Account Profiles, PIN Gate, Children Management & Transfer Link
+    if (pathname === "/api/family/profiles" && req.method === "GET") {
+      if (!requireFamilyOwnerSession(auth)) return;
+      try {
+        const profiles = await listFamilyProfiles(auth.family.id, { includeProgress: false });
+        return reply(200, { ok: true, family: auth.family, profiles });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/family/setup" && req.method === "POST") {
+      if (!requireAuth(auth)) return;
+      if (auth.actorType !== "student" || auth.user?.account_type !== "personal" || auth.user?.is_child_profile) {
+        return reply(403, { ok: false, error: "개인 이메일 회원만 가족 계정을 시작할 수 있습니다." });
+      }
+      try {
+        const body = await parseJsonBody(req);
+        const result = await setupFamilyForPersonalUser(auth.sessionActorId || auth.actorId, body);
+        audit(auth, "family_setup", "family", result.familyId, `${result.familyName}`);
+        return reply(200, { ok: true, ...result });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/family/select-profile" && req.method === "POST") {
+      if (!requireFamilyOwnerSession(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const targetId = String(body.profileUserId || "").trim();
+        if (!targetId) {
+          return reply(400, { ok: false, error: "선택할 프로필을 지정해 주세요." });
+        }
+        const profiles = await listFamilyProfiles(auth.family.id, { includeProgress: false });
+        const matched = profiles.find((p) => p.id === targetId && p.status === "active");
+        if (!matched) {
+          return reply(404, { ok: false, error: "선택할 수 있는 가족 프로필을 찾을 수 없습니다." });
+        }
+        await setSessionActiveProfile(auth.tokenHash, matched.id);
+        return reply(200, { ok: true, activeProfileUserId: matched.id });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/family/unlock" && req.method === "POST") {
+      if (!requireFamilyOwnerSession(auth)) return;
+      const throttleKey = `family_unlock:${auth.sessionActorId}`;
+      if (isLoginThrottled(req, throttleKey)) {
+        return reply(429, { ok: false, error: "잠금 해제 시도가 너무 많습니다. 5분 뒤 다시 시도해 주세요." });
+      }
+      try {
+        const body = await parseJsonBody(req);
+        const result = await verifyParentUnlock(auth.sessionActorId, body);
+        clearLoginFailure(req, throttleKey);
+        await setSessionParentUnlocked(auth.tokenHash, result.unlockedUntil);
+        return reply(200, { ok: true, unlockedUntil: result.unlockedUntil });
+      } catch (err) {
+        if ((err.statusCode || 400) === 401) {
+          recordLoginFailure(req, throttleKey);
+        }
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/family/lock" && req.method === "POST") {
+      if (!requireFamilyOwnerSession(auth)) return;
+      await setSessionParentUnlocked(auth.tokenHash, null);
+      return reply(200, { ok: true });
+    }
+
+    if (pathname === "/api/family/overview" && req.method === "GET") {
+      if (!requireParentUnlocked(auth)) return;
+      try {
+        const [profiles, pendingJoinRequests] = await Promise.all([
+          listFamilyProfiles(auth.family.id, { includeProgress: true }),
+          listFamilyPendingJoinRequests(auth.family.id)
+        ]);
+        return reply(
+          200,
+          { ok: true, family: auth.family, profiles, pendingJoinRequests },
+          { "Cache-Control": "no-store" }
+        );
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/family/settings" && req.method === "POST") {
+      if (!requireParentUnlocked(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const result = await updateFamilySettings(auth.family.id, auth.sessionActorId, body);
+        audit(auth, "family_settings_update", "family", auth.family.id, result.familyName || "");
+        return reply(200, { ok: true, ...result });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/family/children/add" && req.method === "POST") {
+      if (!requireParentUnlocked(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const child = await addFamilyChild(auth.family.id, body);
+        audit(auth, "family_child_add", "user", child.id, `${child.name} (${child.grade_label})`);
+        const profiles = await listFamilyProfiles(auth.family.id, { includeProgress: true });
+        return reply(200, { ok: true, child, profiles });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/family/children/update" && req.method === "POST") {
+      if (!requireParentUnlocked(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const child = await updateFamilyChild(auth.family.id, auth.sessionActorId, body.childId, body);
+        const profiles = await listFamilyProfiles(auth.family.id, { includeProgress: true });
+        return reply(200, { ok: true, child, profiles });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/family/children/remove" && req.method === "POST") {
+      if (!requireParentUnlocked(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const result = await removeFamilyChild(auth.family.id, auth.sessionActorId, body.childId);
+        audit(
+          auth,
+          "family_child_remove",
+          "user",
+          result.childId,
+          `${result.name} (${result.mode === "unlinked" ? "가족 연결 해제" : "프로필 삭제"})`
+        );
+        const profiles = await listFamilyProfiles(auth.family.id, { includeProgress: true });
+        return reply(200, { ok: true, ...result, profiles });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/family/claim-transfer-code" && req.method === "POST") {
+      if (!requireParentUnlocked(auth)) return;
+      const throttleKey = `transfer_claim:${auth.sessionActorId}`;
+      if (isLoginThrottled(req, throttleKey)) {
+        return reply(429, { ok: false, error: "코드 입력 시도가 너무 많습니다. 5분 뒤 다시 시도해 주세요." });
+      }
+      try {
+        const body = await parseJsonBody(req);
+        const result = await claimTransferCodeForFamily({
+          code: body.code,
+          studentName: body.studentName,
+          familyId: auth.family.id,
+          ownerUserId: auth.sessionActorId
+        });
+        clearLoginFailure(req, throttleKey);
+        audit(
+          auth,
+          "transfer_code_claim_family",
+          "user",
+          result.student.id,
+          `${result.student.name} (학원: ${result.sourceAcademyId || "-"})`
+        );
+        const profiles = await listFamilyProfiles(auth.family.id, { includeProgress: true });
+        return reply(200, { ok: true, ...result, profiles });
+      } catch (err) {
+        recordLoginFailure(req, throttleKey);
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
       }
     }
 
@@ -1094,6 +1367,59 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (pathname === "/api/students/transfer-code" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      const body = await parseJsonBody(req);
+      try {
+        const result = await issueStudentTransferCode({
+          studentId: body.userId,
+          actorAcademyId: auth.academyId,
+          isSuperAdmin: auth.isSuperAdmin,
+          issuedByTeacherId: auth.actorId
+        });
+        audit(
+          auth,
+          "transfer_code_issue",
+          "user",
+          result.studentId,
+          `${result.studentName} (${result.sourceAcademyId || "-"}) 72시간 코드 발급`
+        );
+        return reply(200, { ok: true, ...result });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/students/claim-transfer-code" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      const throttleKey = `transfer_claim:${auth.academyId}`;
+      if (isLoginThrottled(req, throttleKey)) {
+        return reply(429, { ok: false, error: "코드 입력 시도가 너무 많습니다. 5분 뒤 다시 시도해 주세요." });
+      }
+      const body = await parseJsonBody(req);
+      try {
+        const result = await claimTransferCodeForAcademy({
+          code: body.code,
+          studentName: body.studentName,
+          targetAcademyId: auth.academyId,
+          claimedByTeacherId: auth.actorId
+        });
+        clearLoginFailure(req, throttleKey);
+        audit(
+          auth,
+          "transfer_code_claim_academy",
+          "user",
+          result.studentId,
+          `${result.studentName}: ${result.sourceAcademyId || "-"} -> ${result.targetAcademyId} (ID: ${result.loginId || "-"})`
+        );
+        const bootstrap = await getAllBootstrapData(auth);
+        return reply(200, { ok: true, ...result, users: bootstrap.users });
+      } catch (err) {
+        recordLoginFailure(req, throttleKey);
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
     // 1-J. Director Teacher Registration & Management CRUD (Academy Scoped)
     if (pathname === "/api/teachers/create" && req.method === "POST") {
       if (!requireDirector(auth)) return;
@@ -1366,7 +1692,13 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/books/worksheets" && req.method === "POST") {
-      if (!requireTeacher(auth)) return;
+      if (!requireAuth(auth)) return;
+      const isTeacherActor = auth.actorType === "teacher";
+      const isUnlockedParent =
+        auth.actorType === "student" && Boolean(auth.family?.isOwnerSession && auth.family.isUnlocked);
+      if (!isTeacherActor && !isUnlockedParent) {
+        return reply(403, { ok: false, error: "학습지 출력 권한이 없습니다." });
+      }
       try {
         const body = await parseJsonBody(req);
         const cleanBookId = String(body.bookId || "").trim();
@@ -1375,7 +1707,10 @@ const server = http.createServer(async (req, res) => {
         if (!canAccessBook(meta, auth)) {
           return reply(403, { ok: false, error: "원서 접근 권한이 없습니다." });
         }
-        const allowAi = canUseAiGeneration(auth);
+        if (isUnlockedParent && body.force) {
+          return reply(403, { ok: false, error: "가족 계정에서는 이미 생성된 학습지만 출력할 수 있습니다." });
+        }
+        const allowAi = isTeacherActor && canUseAiGeneration(auth);
         if (body.force && !allowAi) {
           return reply(403, { ok: false, error: "이 학원은 AI 학습지 생성 기능이 비활성화되어 있습니다." });
         }
@@ -1383,7 +1718,7 @@ const server = http.createServer(async (req, res) => {
           recordAiUsage({ academyId: auth.academyId, actorId: auth.actorId, action: "book_worksheets" });
         }
         const [worksheets, page_illustrations] = await Promise.all([
-          getOrCreateBookWorksheets(cleanBookId, Boolean(body.force), { allowAiGeneration: allowAi }),
+          getOrCreateBookWorksheets(cleanBookId, Boolean(body.force && isTeacherActor), { allowAiGeneration: allowAi }),
           getBookIllustrations(cleanBookId).catch(() => [])
         ]);
         return reply(200, {
@@ -2086,11 +2421,11 @@ const server = http.createServer(async (req, res) => {
       return reply(200, { ok: true, message });
     }
 
-    // 5.5 Student Voice Recordings (Tenant + Self Scoped)
+    // 5.5 Student Voice Recordings (Tenant + Self Scoped + Unlocked Family)
     if (pathname === "/api/recordings" && req.method === "GET") {
       const requestedUid = urlObj.searchParams.get("userId");
       if (requestedUid) {
-        const resolved = await resolveTargetStudentId(auth, requestedUid);
+        const resolved = await resolveTargetStudentId(auth, requestedUid, { allowUnlockedFamily: true });
         if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
         const recordings = await listStudentRecordings(resolved.userId);
         return reply(200, { ok: true, recordings });

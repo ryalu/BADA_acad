@@ -473,6 +473,27 @@ function initSqliteDatabase() {
       detail TEXT,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS families (
+      id TEXT PRIMARY KEY,
+      owner_user_id TEXT NOT NULL UNIQUE,
+      parent_pin_hash TEXT NOT NULL,
+      family_name TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS student_transfer_codes (
+      code TEXT PRIMARY KEY,
+      student_id TEXT NOT NULL,
+      source_academy_id TEXT,
+      created_by_teacher_id TEXT,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      used_by_actor_id TEXT,
+      used_mode TEXT,
+      created_at TEXT NOT NULL
+    );
   `);
 
   const upsertPhonicsStmt = sqliteDb.prepare(`
@@ -539,7 +560,10 @@ function initSqliteDatabase() {
     "ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'",
     "ALTER TABLE users ADD COLUMN last_login_at TEXT",
     "ALTER TABLE users ADD COLUMN created_at TEXT",
-    "ALTER TABLE teachers ADD COLUMN last_login_at TEXT"
+    "ALTER TABLE teachers ADD COLUMN last_login_at TEXT",
+    "ALTER TABLE users ADD COLUMN family_id TEXT",
+    "ALTER TABLE auth_sessions ADD COLUMN active_profile_user_id TEXT",
+    "ALTER TABLE auth_sessions ADD COLUMN parent_unlocked_until TEXT"
   ];
   for (const sql of alterStmts) {
     try {
@@ -557,7 +581,9 @@ function initSqliteDatabase() {
     "CREATE INDEX IF NOT EXISTS idx_join_requests_academy ON academy_join_requests (academy_id, status)",
     "CREATE INDEX IF NOT EXISTS idx_ai_usage_academy_created ON ai_usage_logs (academy_id, created_at)",
     "CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs (created_at DESC)",
-    "CREATE INDEX IF NOT EXISTS idx_users_account_status ON users (account_type, status) WHERE deleted_at IS NULL"
+    "CREATE INDEX IF NOT EXISTS idx_users_account_status ON users (account_type, status) WHERE deleted_at IS NULL",
+    "CREATE INDEX IF NOT EXISTS idx_users_family_id ON users (family_id) WHERE family_id IS NOT NULL AND deleted_at IS NULL",
+    "CREATE INDEX IF NOT EXISTS idx_transfer_codes_student ON student_transfer_codes (student_id, created_at DESC)"
   ];
   for (const sql of indexStmts) {
     try {

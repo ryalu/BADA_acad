@@ -98,6 +98,16 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
   const [codeCopied, setCodeCopied] = useState(false);
   const [regeneratingCode, setRegeneratingCode] = useState(false);
   const [resolvingRequestId, setResolvingRequestId] = useState<string | null>(null);
+  const [issuedTransferCode, setIssuedTransferCode] = useState<{
+    code: string;
+    studentName: string;
+    expiresAt: string;
+  } | null>(null);
+  const [transferCodeCopied, setTransferCodeCopied] = useState(false);
+  const [issuingCodeForId, setIssuingCodeForId] = useState<string | null>(null);
+  const [claimTransferCode, setClaimTransferCode] = useState("");
+  const [claimTransferName, setClaimTransferName] = useState("");
+  const [claimingTransfer, setClaimingTransfer] = useState(false);
 
   const [selfName, setSelfName] = useState(loggedTeacher.name || "");
   const [selfTitle, setSelfTitle] = useState(loggedTeacher.title_label || "");
@@ -376,6 +386,77 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
     }
   };
 
+  const handleIssueTransferCode = async (u: StudentUser) => {
+    setIssuingCodeForId(u.id);
+    try {
+      const res = await fetch("/api/students/transfer-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: u.id })
+      });
+      const data = await res.json();
+      if (res.ok && data.ok && data.code) {
+        setIssuedTransferCode({
+          code: data.code,
+          studentName: data.studentName || u.name,
+          expiresAt: data.expiresAt || ""
+        });
+        setTransferCodeCopied(false);
+        playSoftTone(760, 0.14);
+      } else {
+        setStuMsg(data.error || "이동 코드 발급에 실패했습니다.");
+      }
+    } finally {
+      setIssuingCodeForId(null);
+    }
+  };
+
+  const handleCopyTransferCode = async () => {
+    if (!issuedTransferCode?.code) return;
+    try {
+      await navigator.clipboard?.writeText(issuedTransferCode.code);
+      setTransferCodeCopied(true);
+      window.setTimeout(() => setTransferCodeCopied(false), 1800);
+    } catch {
+      setStuMsg(`이동 코드: ${issuedTransferCode.code}`);
+    }
+  };
+
+  const handleClaimTransferCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = claimTransferCode.trim().toUpperCase();
+    const studentName = claimTransferName.trim();
+    if (!code || !studentName) {
+      setStuMsg("전입할 학생의 이동 코드 8자리와 이름을 입력해 주세요.");
+      return;
+    }
+    setClaimingTransfer(true);
+    try {
+      const res = await fetch("/api/students/claim-transfer-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, studentName })
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        onDataUpdated({ users: data.users });
+        if (data.studentId) onSelectStudent(data.studentId);
+        setClaimTransferCode("");
+        setClaimTransferName("");
+        setStuMsg(
+          `'${data.studentName}' 학생이 학원으로 전입 등록되었습니다.${
+            data.loginId ? ` (로그인 ID: ${data.loginId})` : ""
+          }`
+        );
+        playSoftTone(780, 0.16);
+      } else {
+        setStuMsg(data.error || "전입 코드 등록에 실패했습니다.");
+      }
+    } finally {
+      setClaimingTransfer(false);
+    }
+  };
+
   const handleRegisterTeacher = async () => {
     if (!tchName.trim()) {
       setTchMsg("선생님 성함을 입력해 주세요.");
@@ -562,6 +643,85 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
             )}
           </div>
         </div>
+      )}
+
+      {issuedTransferCode && (
+        <div className="rounded-xl bg-[#fbf8f2] border border-[#0284c7] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="space-y-1">
+            <div className="font-bold text-slate-900">
+              {issuedTransferCode.studentName} 학생 일회용 이동 코드 (72시간 유효)
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-slate-600">
+              <code className="font-mono font-bold text-sm text-slate-900 bg-white border border-[#d8ceb8] px-2.5 py-0.5 rounded tracking-widest">
+                {issuedTransferCode.code}
+              </code>
+              {issuedTransferCode.expiresAt && (
+                <span>
+                  만료:{" "}
+                  {new Date(issuedTransferCode.expiresAt).toLocaleString("ko-KR", {
+                    month: "2-digit",
+                    day: "2-digit",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    hour12: false
+                  })}
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCopyTransferCode()}
+              className="px-3 py-1.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white font-semibold"
+            >
+              {transferCodeCopied ? "복사됨" : "코드 복사"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIssuedTransferCode(null)}
+              className="px-2.5 py-1.5 rounded-lg bg-white border border-[#d8ceb8] text-slate-600 hover:text-slate-900 font-semibold"
+            >
+              닫기
+            </button>
+          </div>
+        </div>
+      )}
+
+      {academy && (
+        <form
+          onSubmit={handleClaimTransferCode}
+          className="rounded-xl bg-white border border-[#e5dcc9] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+        >
+          <span className="font-bold text-slate-800">전입 학생 코드 등록</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              maxLength={12}
+              value={claimTransferCode}
+              onChange={(e) =>
+                setClaimTransferCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))
+              }
+              placeholder="이동 코드 8자리"
+              className="w-36 px-3 py-1.5 rounded-lg bg-[#fbf8f2] border border-[#d8ceb8] uppercase placeholder:normal-case focus:outline-none focus:border-[#0284c7]"
+            />
+            <input
+              type="text"
+              maxLength={30}
+              value={claimTransferName}
+              onChange={(e) => setClaimTransferName(e.target.value)}
+              placeholder="학생 이름"
+              className="w-32 px-3 py-1.5 rounded-lg bg-[#fbf8f2] border border-[#d8ceb8] focus:outline-none focus:border-[#0284c7]"
+            />
+            <button
+              type="submit"
+              disabled={claimingTransfer}
+              className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-semibold disabled:opacity-50"
+            >
+              {claimingTransfer ? "처리 중..." : "전입 수락"}
+            </button>
+          </div>
+        </form>
       )}
 
       {joinRequests.length > 0 && (
@@ -1170,6 +1330,15 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
                         title="1주차로 초기화"
                       >
                         <RotateCcw className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={issuingCodeForId === u.id}
+                        onClick={() => void handleIssueTransferCode(u)}
+                        className="inline-flex items-center px-2 py-1 rounded-full bg-[#fbf8f2] hover:bg-[#e8dfd1] border border-[#e5dcc9] text-slate-700 text-[11px] font-semibold disabled:opacity-50"
+                        title="일회용 72시간 전입/가족연결 코드 발급"
+                      >
+                        이동코드
                       </button>
                       <button
                         type="button"

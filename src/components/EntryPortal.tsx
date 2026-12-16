@@ -68,11 +68,16 @@ export const EntryPortal: React.FC<EntryPortalProps> = ({
   const [identifier, setIdentifier] = useState("");
   const [pinCode, setPinCode] = useState("");
 
-  // Personal signup state
+  // Personal / Family signup state
+  const [regMode, setRegMode] = useState<"personal" | "family">("personal");
   const [regName, setRegName] = useState("");
   const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
   const [regGrade, setRegGrade] = useState("초등 2학년");
+  const [regFamilyName, setRegFamilyName] = useState("");
+  const [regParentPin, setRegParentPin] = useState("");
+  const [regChildName, setRegChildName] = useState("");
+  const [regChildGrade, setRegChildGrade] = useState("초등 2학년");
   const [regDone, setRegDone] = useState(false);
 
   // Academy application state
@@ -165,6 +170,10 @@ export const EntryPortal: React.FC<EntryPortalProps> = ({
       setErrorMsg("이름, 이메일, 비밀번호를 모두 입력해 주세요.");
       return;
     }
+    if (regMode === "family" && !/^\d{4}$/.test(regParentPin.trim())) {
+      setErrorMsg("보호자 PIN은 숫자 4자리로 입력해 주세요.");
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch("/api/auth/register-personal", {
@@ -174,7 +183,12 @@ export const EntryPortal: React.FC<EntryPortalProps> = ({
           name: regName.trim(),
           email: regEmail.trim(),
           password: regPassword.trim(),
-          grade_label: regGrade
+          grade_label: regMode === "family" ? "성인·일반" : regGrade,
+          isFamily: regMode === "family",
+          parentPin: regMode === "family" ? regParentPin.trim() : undefined,
+          familyName: regMode === "family" ? regFamilyName.trim() || undefined : undefined,
+          childName: regMode === "family" ? regChildName.trim() || undefined : undefined,
+          childGradeLabel: regMode === "family" && regChildName.trim() ? regChildGrade : undefined
         })
       });
       const data = await res.json();
@@ -426,9 +440,40 @@ export const EntryPortal: React.FC<EntryPortalProps> = ({
                 </div>
               ) : (
                 <form onSubmit={handlePersonalRegister} className="space-y-3.5">
+                  <div className="grid grid-cols-2 rounded-lg bg-[#f3ede1] p-1 text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRegMode("personal");
+                        setErrorMsg("");
+                      }}
+                      className={`py-2 rounded-md transition cursor-pointer ${
+                        regMode === "personal"
+                          ? "bg-white text-slate-900 shadow-xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      개인 학습
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRegMode("family");
+                        setErrorMsg("");
+                      }}
+                      className={`py-2 rounded-md transition cursor-pointer ${
+                        regMode === "family"
+                          ? "bg-white text-slate-900 shadow-xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      가족 계정
+                    </button>
+                  </div>
+
                   <div>
                     <label htmlFor="regName" className="block text-xs font-semibold text-slate-700 mb-1">
-                      이름
+                      {regMode === "family" ? "보호자 이름" : "이름"}
                     </label>
                     <input
                       id="regName"
@@ -436,7 +481,7 @@ export const EntryPortal: React.FC<EntryPortalProps> = ({
                       maxLength={30}
                       value={regName}
                       onChange={(e) => setRegName(e.target.value)}
-                      placeholder="이름"
+                      placeholder={regMode === "family" ? "보호자 성함" : "이름"}
                       className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
                     />
                   </div>
@@ -468,23 +513,98 @@ export const EntryPortal: React.FC<EntryPortalProps> = ({
                       className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
                     />
                   </div>
-                  <div>
-                    <label htmlFor="regGrade" className="block text-xs font-semibold text-slate-700 mb-1">
-                      학년
-                    </label>
-                    <select
-                      id="regGrade"
-                      value={regGrade}
-                      onChange={(e) => setRegGrade(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
-                    >
-                      {GRADE_OPTIONS.map((g) => (
-                        <option key={g} value={g}>
-                          {g}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+
+                  {regMode === "personal" ? (
+                    <div>
+                      <label htmlFor="regGrade" className="block text-xs font-semibold text-slate-700 mb-1">
+                        학년
+                      </label>
+                      <select
+                        id="regGrade"
+                        value={regGrade}
+                        onChange={(e) => setRegGrade(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+                      >
+                        {GRADE_OPTIONS.map((g) => (
+                          <option key={g} value={g}>
+                            {g}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : (
+                    <div className="space-y-3 pt-1 border-t border-[#e5dcc9]">
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label htmlFor="regParentPin" className="block text-xs font-semibold text-slate-700 mb-1">
+                            보호자 PIN (4자리)
+                          </label>
+                          <input
+                            id="regParentPin"
+                            type="text"
+                            inputMode="numeric"
+                            autoComplete="off"
+                            maxLength={4}
+                            value={regParentPin}
+                            onChange={(e) =>
+                              setRegParentPin(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))
+                            }
+                            placeholder="숫자 4자리"
+                            style={{ WebkitTextSecurity: "disc" } as React.CSSProperties}
+                            className="w-full px-3 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="regFamilyName" className="block text-xs font-semibold text-slate-700 mb-1">
+                            가족 이름 (선택)
+                          </label>
+                          <input
+                            id="regFamilyName"
+                            type="text"
+                            maxLength={40}
+                            value={regFamilyName}
+                            onChange={(e) => setRegFamilyName(e.target.value)}
+                            placeholder="우리 가족"
+                            className="w-full px-3 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label htmlFor="regChildName" className="block text-xs font-semibold text-slate-700 mb-1">
+                            첫 자녀 이름 (선택)
+                          </label>
+                          <input
+                            id="regChildName"
+                            type="text"
+                            maxLength={30}
+                            value={regChildName}
+                            onChange={(e) => setRegChildName(e.target.value)}
+                            placeholder="나중에 추가 가능"
+                            className="w-full px-3 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="regChildGrade" className="block text-xs font-semibold text-slate-700 mb-1">
+                            자녀 학년
+                          </label>
+                          <select
+                            id="regChildGrade"
+                            value={regChildGrade}
+                            onChange={(e) => setRegChildGrade(e.target.value)}
+                            className="w-full px-2.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+                          >
+                            {GRADE_OPTIONS.map((g) => (
+                              <option key={g} value={g}>
+                                {g}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   {errorMsg && <p className="text-xs font-medium text-rose-600">{errorMsg}</p>}
                   <button
                     type="submit"

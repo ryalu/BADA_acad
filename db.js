@@ -9,6 +9,7 @@ const usersMod = require("./db/users");
 const academiesMod = require("./db/academies");
 const adminMod = require("./db/admin");
 const authMod = require("./db/auth");
+const familyMod = require("./db/family");
 const booksMod = require("./db/books");
 const mediaMod = require("./db/media");
 const vocabMod = require("./db/vocab");
@@ -65,10 +66,17 @@ async function getAllBootstrapData(scope = null) {
       teacherRows = teachersRes.rows;
     }
 
-    const booksRes = scopeAcademyId
+    const familyBookAcademies =
+      actorType === "student" && scope?.family?.isUnlocked && Array.isArray(scope.familyAcademyIds)
+        ? scope.familyAcademyIds.filter(Boolean)
+        : [];
+    const allowedBookAcademies = Array.from(
+      new Set([...(scopeAcademyId ? [scopeAcademyId] : []), ...familyBookAcademies])
+    );
+    const booksRes = allowedBookAcademies.length
       ? await pgPool.query(
-          "SELECT * FROM books WHERE visibility IN ('public', 'all_academies') OR academy_id = $1",
-          [scopeAcademyId]
+          "SELECT * FROM books WHERE visibility IN ('public', 'all_academies') OR academy_id = ANY($1::text[])",
+          [allowedBookAcademies]
         )
       : await pgPool.query("SELECT * FROM books WHERE visibility = 'public'");
 
@@ -224,10 +232,21 @@ async function getAllBootstrapData(scope = null) {
      FROM vocab_chunks WHERE text_hash = ?`
   );
 
-  const bookRows = scopeAcademyId
+  const familyBookAcademiesSqlite =
+    actorType === "student" && scope?.family?.isUnlocked && Array.isArray(scope.familyAcademyIds)
+      ? scope.familyAcademyIds.filter(Boolean)
+      : [];
+  const allowedBookAcademiesSqlite = Array.from(
+    new Set([...(scopeAcademyId ? [scopeAcademyId] : []), ...familyBookAcademiesSqlite])
+  );
+  const bookRows = allowedBookAcademiesSqlite.length
     ? sqliteDb
-        .prepare("SELECT * FROM books WHERE visibility IN ('public', 'all_academies') OR academy_id = ?")
-        .all(scopeAcademyId)
+        .prepare(
+          `SELECT * FROM books WHERE visibility IN ('public', 'all_academies') OR academy_id IN (${allowedBookAcademiesSqlite
+            .map(() => "?")
+            .join(",")})`
+        )
+        .all(...allowedBookAcademiesSqlite)
     : sqliteDb.prepare("SELECT * FROM books WHERE visibility = 'public'").all();
 
   const books = bookRows.map((b) => {
@@ -314,10 +333,13 @@ module.exports = {
   parseJsonField,
   getAllBootstrapData,
   // Auth & sessions
+  hashSessionToken: authMod.hashSessionToken,
   isEmailTaken: authMod.isEmailTaken,
   createSession: authMod.createSession,
   revokeSession: authMod.revokeSession,
   revokeSessionsForActor: authMod.revokeSessionsForActor,
+  setSessionActiveProfile: authMod.setSessionActiveProfile,
+  setSessionParentUnlocked: authMod.setSessionParentUnlocked,
   getSessionContext: authMod.getSessionContext,
   verifyEmailLogin: authMod.verifyEmailLogin,
   verifyAcademyStudentPinLogin: authMod.verifyAcademyStudentPinLogin,
@@ -328,6 +350,18 @@ module.exports = {
   detachStudentFromAcademy: authMod.detachStudentFromAcademy,
   deletePersonalAccount: authMod.deletePersonalAccount,
   adminResetPassword: authMod.adminResetPassword,
+  // Family Accounts & 1-Time 72h Transfer Codes
+  listFamilyProfiles: familyMod.listFamilyProfiles,
+  listFamilyPendingJoinRequests: familyMod.listFamilyPendingJoinRequests,
+  setupFamilyForPersonalUser: familyMod.setupFamilyForPersonalUser,
+  verifyParentUnlock: familyMod.verifyParentUnlock,
+  updateFamilySettings: familyMod.updateFamilySettings,
+  addFamilyChild: familyMod.addFamilyChild,
+  updateFamilyChild: familyMod.updateFamilyChild,
+  removeFamilyChild: familyMod.removeFamilyChild,
+  issueStudentTransferCode: familyMod.issueStudentTransferCode,
+  claimTransferCodeForAcademy: familyMod.claimTransferCodeForAcademy,
+  claimTransferCodeForFamily: familyMod.claimTransferCodeForFamily,
   // Academies & visibility
   getAcademyById: academiesMod.getAcademyById,
   getAcademyByJoinCode: academiesMod.getAcademyByJoinCode,

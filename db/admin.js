@@ -321,11 +321,14 @@ async function listPersonalUsersForAdmin() {
   const pgPool = getPgPool();
   if (pgPool) {
     const { rows } = await pgPool.query(
-      `SELECT id, name, email, grade_label, level, status, last_login_at, created_at
-       FROM users
-       WHERE account_type = 'personal' AND deleted_at IS NULL
-       ORDER BY CASE WHEN status = 'pending' THEN 0 WHEN status = 'active' THEN 1 ELSE 2 END,
-                created_at DESC NULLS LAST, id DESC`
+      `SELECT u.id, u.name, u.email, u.grade_label, u.level, u.status, u.last_login_at, u.created_at,
+              (f.id IS NOT NULL) AS is_family_owner,
+              COALESCE((SELECT COUNT(*) FROM users ch WHERE ch.family_id = f.id AND ch.id != u.id AND ch.deleted_at IS NULL), 0) AS child_count
+       FROM users u
+       LEFT JOIN families f ON f.owner_user_id = u.id
+       WHERE u.account_type = 'personal' AND u.deleted_at IS NULL AND (u.family_id IS NULL OR f.id IS NOT NULL)
+       ORDER BY CASE WHEN u.status = 'pending' THEN 0 WHEN u.status = 'active' THEN 1 ELSE 2 END,
+                u.created_at DESC NULLS LAST, u.id DESC`
     );
     return rows.map((r) => ({
       id: r.id,
@@ -334,6 +337,8 @@ async function listPersonalUsersForAdmin() {
       grade_label: r.grade_label || "",
       level: r.level || "Level 1",
       status: r.status || "active",
+      is_family_owner: Boolean(r.is_family_owner),
+      child_count: Number(r.child_count) || 0,
       last_login_at: toIsoOrNull(r.last_login_at),
       created_at: toIsoOrNull(r.created_at)
     }));
@@ -341,11 +346,14 @@ async function listPersonalUsersForAdmin() {
 
   const rows = getSqliteDb()
     .prepare(
-      `SELECT id, name, email, grade_label, level, status, last_login_at, created_at
-       FROM users
-       WHERE account_type = 'personal' AND deleted_at IS NULL
-       ORDER BY CASE WHEN status = 'pending' THEN 0 WHEN status = 'active' THEN 1 ELSE 2 END,
-                created_at DESC, id DESC`
+      `SELECT u.id, u.name, u.email, u.grade_label, u.level, u.status, u.last_login_at, u.created_at,
+              (f.id IS NOT NULL) AS is_family_owner,
+              COALESCE((SELECT COUNT(*) FROM users ch WHERE ch.family_id = f.id AND ch.id != u.id AND ch.deleted_at IS NULL), 0) AS child_count
+       FROM users u
+       LEFT JOIN families f ON f.owner_user_id = u.id
+       WHERE u.account_type = 'personal' AND u.deleted_at IS NULL AND (u.family_id IS NULL OR f.id IS NOT NULL)
+       ORDER BY CASE WHEN u.status = 'pending' THEN 0 WHEN u.status = 'active' THEN 1 ELSE 2 END,
+                u.created_at DESC, u.id DESC`
     )
     .all();
   return rows.map((r) => ({
@@ -355,6 +363,8 @@ async function listPersonalUsersForAdmin() {
     grade_label: r.grade_label || "",
     level: r.level || "Level 1",
     status: r.status || "active",
+    is_family_owner: Boolean(r.is_family_owner),
+    child_count: Number(r.child_count) || 0,
     last_login_at: toIsoOrNull(r.last_login_at),
     created_at: toIsoOrNull(r.created_at)
   }));
@@ -429,8 +439,29 @@ async function deletePersonalUserByAdmin(userId) {
     );
     if (r.rows.length === 0) throw new Error("개인 회원을 찾을 수 없습니다.");
     const target = r.rows[0];
+    const fam = (await pgPool.query("SELECT id FROM families WHERE owner_user_id = $1 LIMIT 1", [cleanUid])).rows[0];
+    if (fam) {
+      const pChildren = (
+        await pgPool.query(
+          "SELECT id FROM users WHERE family_id = $1 AND id != $2 AND account_type = 'personal'",
+          [fam.id, cleanUid]
+        )
+      ).rows;
+      for (const ch of pChildren) {
+        await pgPool.query("DELETE FROM academy_join_requests WHERE user_id = $1", [ch.id]);
+        await pgPool.query("DELETE FROM auth_sessions WHERE actor_type = 'student' AND actor_id = $1", [ch.id]);
+        await pgPool.query("UPDATE auth_sessions SET active_profile_user_id = NULL WHERE active_profile_user_id = $1", [ch.id]);
+        await pgPool.query("DELETE FROM users WHERE id = $1", [ch.id]);
+      }
+      await pgPool.query(
+        "UPDATE users SET family_id = NULL WHERE family_id = $1 AND account_type = 'academy'",
+        [fam.id]
+      );
+      await pgPool.query("DELETE FROM families WHERE id = $1", [fam.id]);
+    }
     await pgPool.query("DELETE FROM academy_join_requests WHERE user_id = $1", [cleanUid]);
     await pgPool.query("DELETE FROM auth_sessions WHERE actor_type = 'student' AND actor_id = $1", [cleanUid]);
+    await pgPool.query("UPDATE auth_sessions SET active_profile_user_id = NULL WHERE active_profile_user_id = $1", [cleanUid]);
     await pgPool.query("DELETE FROM users WHERE id = $1", [cleanUid]);
     return { deletedId: cleanUid, name: target.name, email: target.email || "" };
   }
@@ -440,8 +471,25 @@ async function deletePersonalUserByAdmin(userId) {
     .prepare("SELECT id, name, email FROM users WHERE id = ? AND account_type = 'personal' AND deleted_at IS NULL LIMIT 1")
     .get(cleanUid);
   if (!target) throw new Error("개인 회원을 찾을 수 없습니다.");
+  const fam = sqliteDb.prepare("SELECT id FROM families WHERE owner_user_id = ? LIMIT 1").get(cleanUid);
+  if (fam) {
+    const pChildren = sqliteDb
+      .prepare("SELECT id FROM users WHERE family_id = ? AND id != ? AND account_type = 'personal'")
+      .all(fam.id, cleanUid);
+    for (const ch of pChildren) {
+      sqliteDb.prepare("DELETE FROM academy_join_requests WHERE user_id = ?").run(ch.id);
+      sqliteDb.prepare("DELETE FROM auth_sessions WHERE actor_type = 'student' AND actor_id = ?").run(ch.id);
+      sqliteDb.prepare("UPDATE auth_sessions SET active_profile_user_id = NULL WHERE active_profile_user_id = ?").run(ch.id);
+      sqliteDb.prepare("DELETE FROM users WHERE id = ?").run(ch.id);
+    }
+    sqliteDb
+      .prepare("UPDATE users SET family_id = NULL WHERE family_id = ? AND account_type = 'academy'")
+      .run(fam.id);
+    sqliteDb.prepare("DELETE FROM families WHERE id = ?").run(fam.id);
+  }
   sqliteDb.prepare("DELETE FROM academy_join_requests WHERE user_id = ?").run(cleanUid);
   sqliteDb.prepare("DELETE FROM auth_sessions WHERE actor_type = 'student' AND actor_id = ?").run(cleanUid);
+  sqliteDb.prepare("UPDATE auth_sessions SET active_profile_user_id = NULL WHERE active_profile_user_id = ?").run(cleanUid);
   sqliteDb.prepare("DELETE FROM users WHERE id = ?").run(cleanUid);
   return { deletedId: cleanUid, name: target.name, email: target.email || "" };
 }
@@ -460,7 +508,7 @@ async function listStudentsDirectoryForAdmin({ academyId = "ALL" } = {}) {
     }
     const { rows } = await pgPool.query(
       `SELECT u.id, u.name, u.grade_label, u.level, u.account_type, u.academy_id,
-              a.name AS academy_name, u.email, u.login_id, u.status, u.last_login_at
+              a.name AS academy_name, u.email, u.login_id, u.family_id, u.status, u.last_login_at
        FROM users u
        LEFT JOIN academies a ON a.id = u.academy_id
        WHERE ${where}
@@ -477,6 +525,8 @@ async function listStudentsDirectoryForAdmin({ academyId = "ALL" } = {}) {
       academy_name: r.account_type === "personal" ? null : (r.academy_name || "소속 학원"),
       email: r.email || null,
       login_id: r.login_id || null,
+      family_id: r.family_id || null,
+      is_child_profile: Boolean(r.family_id && !r.email),
       status: r.status || "active",
       last_login_at: toIsoOrNull(r.last_login_at)
     }));
@@ -494,7 +544,7 @@ async function listStudentsDirectoryForAdmin({ academyId = "ALL" } = {}) {
   const rows = sqliteDb
     .prepare(
       `SELECT u.id, u.name, u.grade_label, u.level, u.account_type, u.academy_id,
-              a.name AS academy_name, u.email, u.login_id, u.status, u.last_login_at
+              a.name AS academy_name, u.email, u.login_id, u.family_id, u.status, u.last_login_at
        FROM users u
        LEFT JOIN academies a ON a.id = u.academy_id
        WHERE ${where}
@@ -511,6 +561,8 @@ async function listStudentsDirectoryForAdmin({ academyId = "ALL" } = {}) {
     academy_name: r.account_type === "personal" ? null : (r.academy_name || "소속 학원"),
     email: r.email || null,
     login_id: r.login_id || null,
+    family_id: r.family_id || null,
+    is_child_profile: Boolean(r.family_id && !r.email),
     status: r.status || "active",
     last_login_at: toIsoOrNull(r.last_login_at)
   }));
@@ -722,6 +774,7 @@ module.exports = {
   updatePersonalUserStatus,
   deletePersonalUserByAdmin,
   listStudentsDirectoryForAdmin,
+  resolveTransferLoginId,
   transferStudentsByAdmin,
   createActiveAcademyByAdmin
 };

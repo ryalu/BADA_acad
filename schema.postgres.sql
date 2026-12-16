@@ -434,3 +434,36 @@ CREATE INDEX IF NOT EXISTS idx_audit_logs_created
   ON audit_logs (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_users_account_status
   ON users (account_type, status) WHERE deleted_at IS NULL;
+
+-- ============================================================================
+-- PHASE 2: FAMILY ACCOUNTS & 1-TIME 72-HOUR STUDENT TRANSFER CODES
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS families (
+  id VARCHAR(80) PRIMARY KEY,
+  owner_user_id VARCHAR(80) NOT NULL UNIQUE,
+  parent_pin_hash TEXT NOT NULL,
+  family_name VARCHAR(80),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS student_transfer_codes (
+  code VARCHAR(20) PRIMARY KEY,
+  student_id VARCHAR(80) NOT NULL,
+  source_academy_id VARCHAR(80),
+  created_by_teacher_id VARCHAR(80),
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ,
+  used_by_actor_id VARCHAR(80),
+  used_mode VARCHAR(30),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS family_id VARCHAR(80);
+ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS active_profile_user_id VARCHAR(80);
+ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS parent_unlocked_until TIMESTAMPTZ;
+
+CREATE INDEX IF NOT EXISTS idx_users_family_id
+  ON users (family_id) WHERE family_id IS NOT NULL AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_transfer_codes_student
+  ON student_transfer_codes (student_id, created_at DESC);

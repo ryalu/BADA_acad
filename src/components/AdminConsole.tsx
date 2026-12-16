@@ -76,6 +76,13 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
   personal_user_status: "개인 회원 상태 변경",
   personal_user_delete: "개인 회원 삭제",
   student_transfer: "학생 소속 이동",
+  family_setup: "가족 계정 전환",
+  family_settings_update: "가족 설정 변경",
+  family_child_add: "가족 자녀 추가",
+  family_child_remove: "가족 자녀 해제·삭제",
+  transfer_code_issue: "전입·연결 코드 발급",
+  transfer_code_claim_academy: "코드로 학원 전입",
+  transfer_code_claim_family: "코드로 가족 연결",
   vocab_visibility: "어휘 공개 변경",
   book_visibility: "원서 공개 변경",
   song_visibility: "시즌송 공개 변경",
@@ -1083,6 +1090,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   <thead>
                     <tr className="border-b border-[#e5dcc9] text-slate-500">
                       <th className="py-2.5 pr-3 font-semibold">이름</th>
+                      <th className="py-2.5 px-2 font-semibold">유형</th>
                       <th className="py-2.5 px-2 font-semibold">이메일</th>
                       <th className="py-2.5 px-2 font-semibold">학년</th>
                       <th className="py-2.5 px-2 font-semibold">레벨</th>
@@ -1095,7 +1103,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   <tbody className="divide-y divide-[#e5dcc9]">
                     {filteredPersonalUsers.length === 0 ? (
                       <tr>
-                        <td colSpan={8} className="py-8 text-center text-slate-500">
+                        <td colSpan={9} className="py-8 text-center text-slate-500">
                           해당 조건의 개인 회원이 없습니다.
                         </td>
                       </tr>
@@ -1104,6 +1112,11 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                         <tr key={u.id} className="hover:bg-[#fbf8f2]">
                           <td className="py-3 pr-3 font-semibold text-slate-900 whitespace-nowrap">
                             {u.name}
+                          </td>
+                          <td className="py-3 px-2 text-slate-700 whitespace-nowrap">
+                            {u.is_family_owner
+                              ? `가족 대표 (자녀 ${u.child_count || 0}명)`
+                              : "개인"}
                           </td>
                           <td className="py-3 px-2 text-slate-700">{u.email || "-"}</td>
                           <td className="py-3 px-2 text-slate-600 whitespace-nowrap">
