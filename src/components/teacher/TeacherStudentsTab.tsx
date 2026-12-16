@@ -754,7 +754,7 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
                     type="button"
                     disabled={resolvingRequestId === req.id}
                     onClick={() => void handleResolveJoinRequest(req.id, "reject")}
-                    className="px-3 py-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-xs font-semibold disabled:opacity-50 transition"
+                    className="px-3 py-1.5 rounded-lg border border-danger-200 bg-white hover:bg-danger-50 text-danger-700 text-xs font-semibold disabled:opacity-50 transition"
                   >
                     거절
                   </button>
@@ -1041,7 +1041,7 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
                       <button
                         type="button"
                         onClick={() => void handleDeleteTeacher(t.id, t.name)}
-                        className="font-semibold text-rose-600 hover:underline"
+                        className="font-semibold text-danger-600 hover:underline"
                       >
                         삭제
                       </button>
@@ -1351,7 +1351,7 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
                       <button
                         type="button"
                         onClick={() => handleDeleteStudent(u)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full hover:bg-rose-50 text-rose-600 text-xs font-semibold"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full hover:bg-danger-50 text-danger-600 text-xs font-semibold"
                         title="학생 영구 삭제"
                       >
                         <Trash2 className="w-3 h-3" />

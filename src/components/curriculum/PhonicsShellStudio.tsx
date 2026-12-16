@@ -76,7 +76,7 @@ export const PhonicsShellStudio: React.FC<PhonicsShellStudioProps> = ({
 
           {remaining.length === 0 ? (
             <div className="py-10 text-center space-y-3">
-              <div className="text-base font-bold text-emerald-700">
+              <div className="text-base font-bold text-success-700">
                 {activeStage.stage}단계 물방울을 모두 터뜨렸어요!
               </div>
               <button
@@ -291,7 +291,7 @@ export const PhonicsShellStudio: React.FC<PhonicsShellStudioProps> = ({
               </div>
 
               {soundCheckMsg && (
-                <p className="text-xs font-bold text-emerald-700">{soundCheckMsg}</p>
+                <p className="text-xs font-bold text-success-700">{soundCheckMsg}</p>
               )}
 
               <div className="flex flex-wrap justify-center gap-3">
@@ -332,7 +332,7 @@ export const PhonicsShellStudio: React.FC<PhonicsShellStudioProps> = ({
                   <button
                     type="button"
                     onClick={onOpenClassCard}
-                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold"
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-success-600 hover:bg-success-700 text-white text-sm font-bold"
                   >
                     클카 단어장에서 이어서 복습하기
                     <ArrowRight className="w-4 h-4" />

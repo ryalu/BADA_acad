@@ -44,7 +44,7 @@ function renderHighlightedWord(
   return (
     <span className={`${sizeClass} font-black tracking-tight text-slate-900`}>
       {prefix}
-      <span className="text-rose-600 underline decoration-rose-400 decoration-4 underline-offset-4 bg-rose-50/80 px-1 rounded-md">
+      <span className="text-danger-600 underline decoration-danger-400 decoration-4 underline-offset-4 bg-danger-50/80 px-1 rounded-md">
         {focus}
       </span>
       {suffix}
@@ -492,7 +492,7 @@ export const PronunciationFocusView: React.FC<PronunciationFocusViewProps> = ({
   if (errorMsg && items.length === 0) {
     return (
       <div className="max-w-xl mx-auto p-6 card-water-glass rounded-3xl text-center space-y-4">
-        <p className="text-rose-600 font-bold">{errorMsg}</p>
+        <p className="text-danger-600 font-bold">{errorMsg}</p>
         <button
           type="button"
           onClick={() => void loadSession()}
@@ -508,8 +508,8 @@ export const PronunciationFocusView: React.FC<PronunciationFocusViewProps> = ({
   if (completedPhase === "day1_done") {
     return (
       <div className="max-w-2xl mx-auto p-6 sm:p-8 card-water-glass rounded-3xl space-y-6 text-center">
-        <div className="w-20 h-20 rounded-full bg-emerald-100/90 border-2 border-emerald-300 flex items-center justify-center mx-auto shadow-md">
-          <Sparkles className="w-10 h-10 text-emerald-600" />
+        <div className="w-20 h-20 rounded-full bg-success-100/90 border-2 border-success-300 flex items-center justify-center mx-auto shadow-md">
+          <Sparkles className="w-10 h-10 text-success-600" />
         </div>
         <div className="space-y-2">
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-100 text-sky-800 text-xs font-extrabold">
@@ -530,7 +530,7 @@ export const PronunciationFocusView: React.FC<PronunciationFocusViewProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-sky-200 text-slate-800 font-bold text-sm shadow-xs"
             >
               <span>{it.word}</span>
-              <span className="text-xs text-rose-600 font-extrabold">({it.phonicsLabel})</span>
+              <span className="text-xs text-danger-600 font-extrabold">({it.phonicsLabel})</span>
             </span>
           ))}
         </div>
@@ -542,7 +542,7 @@ export const PronunciationFocusView: React.FC<PronunciationFocusViewProps> = ({
             onClick={() => savedNextState && onComplete(savedNextState)}
             className="px-6 py-3.5 rounded-2xl btn-water-glass font-black text-base text-slate-900 inline-flex items-center justify-center gap-2 shadow-md"
           >
-            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+            <CheckCircle2 className="w-5 h-5 text-success-600" />
             탐험 완료! 학습 맵으로 돌아가기
           </button>
 
@@ -584,7 +584,7 @@ export const PronunciationFocusView: React.FC<PronunciationFocusViewProps> = ({
           onClick={() => savedNextState && onComplete(savedNextState)}
           className="px-7 py-4 rounded-2xl btn-water-glass font-black text-base text-slate-900 inline-flex items-center justify-center gap-2 shadow-md"
         >
-          <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+          <CheckCircle2 className="w-5 h-5 text-success-600" />
           탐험 완료! 학습 맵으로 돌아가기
         </button>
       </div>
@@ -660,7 +660,7 @@ export const PronunciationFocusView: React.FC<PronunciationFocusViewProps> = ({
             />
           )}
           <div className="flex-1 text-center sm:text-left space-y-2">
-            <span className="inline-block px-3 py-1 rounded-full bg-rose-100 text-rose-700 text-xs font-black">
+            <span className="inline-block px-3 py-1 rounded-full bg-danger-100 text-danger-700 text-xs font-black">
               {currentItem.phonicsLabel}
             </span>
             <div>
@@ -751,9 +751,9 @@ export const PronunciationFocusView: React.FC<PronunciationFocusViewProps> = ({
                     onClick={() => handleEarOptionClick(opt.word, opt.isCorrect, opt.meaningKr)}
                     className={`p-4 rounded-2xl border-2 text-center transition space-y-1 ${
                       isCorrectHighlight
-                        ? "bg-emerald-50/90 border-emerald-400 shadow-md"
+                        ? "bg-success-50/90 border-success-400 shadow-md"
                         : isWrongSelected
-                          ? "bg-rose-50/90 border-rose-400"
+                          ? "bg-danger-50/90 border-danger-400"
                           : "bg-white/45 hover:bg-white/75 border-white/80"
                     }`}
                   >
@@ -767,21 +767,21 @@ export const PronunciationFocusView: React.FC<PronunciationFocusViewProps> = ({
             </div>
 
             {earQuizFeedback === "wrong" && wrongOptionMessage && (
-              <p className="text-sm font-bold text-rose-700 bg-rose-50/80 border border-rose-200 rounded-xl px-4 py-2.5">
+              <p className="text-sm font-bold text-danger-700 bg-danger-50/80 border border-danger-200 rounded-xl px-4 py-2.5">
                 {wrongOptionMessage}
               </p>
             )}
 
             {earQuizFeedback === "correct" && (
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-emerald-50/90 border border-emerald-300 rounded-2xl p-4">
-                <p className="text-sm font-black text-emerald-900">
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-success-50/90 border border-success-300 rounded-2xl p-4">
+                <p className="text-sm font-black text-success-900">
                   정답이에요! &ldquo;{currentItem.word}&rdquo;({currentItem.meaningKr}) 발음을 정확히 구별했어요!
                 </p>
                 <button
                   type="button"
                   disabled={completing}
                   onClick={advanceToNextWord}
-                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm inline-flex items-center justify-center gap-1.5 shrink-0"
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-success-600 hover:bg-success-700 text-white font-black text-sm inline-flex items-center justify-center gap-1.5 shrink-0"
                 >
                   {currentIndex + 1 < items.length ? "다음 단어로" : "Day 1 완료하기!"}
                   <ArrowRight className="w-4 h-4" />
@@ -807,7 +807,7 @@ export const PronunciationFocusView: React.FC<PronunciationFocusViewProps> = ({
                       <button
                         type="button"
                         onClick={stopRecordingEarly}
-                        className="px-6 py-3.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-black text-base inline-flex items-center gap-2 shadow-md animate-pulse"
+                        className="px-6 py-3.5 rounded-2xl bg-danger-600 hover:bg-danger-700 text-white font-black text-base inline-flex items-center gap-2 shadow-md animate-pulse"
                       >
                         <Square className="w-4 h-4 fill-current" />
                         녹음 중... 다 말했으면 누르기
@@ -819,7 +819,7 @@ export const PronunciationFocusView: React.FC<PronunciationFocusViewProps> = ({
                         onClick={() => void startRecordingWord()}
                         className="px-6 py-3.5 rounded-2xl btn-water-glass font-black text-base text-slate-900 inline-flex items-center gap-2 disabled:opacity-60"
                       >
-                        <Mic className="w-5 h-5 text-rose-600" />
+                        <Mic className="w-5 h-5 text-danger-600" />
                         {recStatus === "evaluating"
                           ? "포포가 발음을 듣고 있어요..."
                           : recStatus === "retry"
@@ -846,7 +846,7 @@ export const PronunciationFocusView: React.FC<PronunciationFocusViewProps> = ({
                     <div className="space-y-1">
                       <div className="w-full h-3 rounded-full bg-slate-200/80 overflow-hidden">
                         <div
-                          className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-sky-500 to-rose-500 transition-all duration-75"
+                          className="h-full rounded-full bg-gradient-to-r from-success-400 via-sky-500 to-danger-500 transition-all duration-75"
                           style={{ width: `${Math.max(10, micLevel)}%` }}
                         />
                       </div>
@@ -862,7 +862,7 @@ export const PronunciationFocusView: React.FC<PronunciationFocusViewProps> = ({
                   <div
                     className={`rounded-2xl p-4 border space-y-2 ${
                       evalResult.passed
-                        ? "bg-emerald-50/90 border-emerald-300 text-emerald-950"
+                        ? "bg-success-50/90 border-success-300 text-success-950"
                         : "bg-amber-50/90 border-amber-300 text-amber-950"
                     }`}
                   >
@@ -889,7 +889,7 @@ export const PronunciationFocusView: React.FC<PronunciationFocusViewProps> = ({
                           type="button"
                           disabled={completing}
                           onClick={advanceToNextWord}
-                          className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm inline-flex items-center gap-1.5"
+                          className="px-5 py-2.5 rounded-xl bg-success-600 hover:bg-success-700 text-white font-black text-sm inline-flex items-center gap-1.5"
                         >
                           {currentIndex + 1 < items.length ? "다음 단어 발음하기" : "Day 2 완료하기!"}
                           <ArrowRight className="w-4 h-4" />
@@ -934,7 +934,7 @@ export const PronunciationFocusView: React.FC<PronunciationFocusViewProps> = ({
                     type="button"
                     disabled={!noMicReady || completing}
                     onClick={advanceToNextWord}
-                    className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white text-sm font-black inline-flex items-center gap-1.5 transition"
+                    className="px-5 py-2.5 rounded-xl bg-success-600 hover:bg-success-700 disabled:bg-slate-300 text-white text-sm font-black inline-flex items-center gap-1.5 transition"
                   >
                     <CheckCircle2 className="w-4 h-4" />
                     {currentIndex + 1 < items.length

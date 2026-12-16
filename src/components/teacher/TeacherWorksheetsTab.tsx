@@ -28,7 +28,7 @@ const GOAL_BADGE_MAP: Record<string, { label: string; cls: string }> = {
   },
   sight_fluency: {
     label: "유창성·낭독형",
-    cls: "bg-emerald-50 text-emerald-800 border-emerald-200"
+    cls: "bg-success-50 text-success-800 border-success-200"
   },
   grammar_expression: {
     label: "문장·표현확장형",
@@ -324,7 +324,7 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
                         <span
                           className={`inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
                             hasCached
-                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                              ? "bg-success-50 text-success-700 border border-success-200"
                               : "bg-[#f2ece1] text-slate-600"
                           }`}
                         >

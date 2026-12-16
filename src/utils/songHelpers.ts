@@ -82,7 +82,7 @@ export function getSeasonVisualMeta(seasonKey: string): SeasonVisualMeta {
         iconEmoji: "🎄",
         cardClass: "card-season-christmas",
         ctaBtnClass: "btn-season-christmas",
-        progressDoneClass: "bg-emerald-600/95 border-emerald-700 text-white shadow-xs",
+        progressDoneClass: "bg-success-600/95 border-success-700 text-white shadow-xs",
         playerAccentClass: "border-rose-200/80 bg-gradient-to-br from-white/75 via-sky-50/50 to-rose-50/50"
       };
     case "spring":

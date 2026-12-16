@@ -355,8 +355,8 @@ export const StudentSettingsView: React.FC<StudentSettingsViewProps> = ({
               알파벳 A-Z 기초 학습 사용
             </label>
 
-            {profileErr && <p className="text-xs font-medium text-rose-600">{profileErr}</p>}
-            {profileMsg && <p className="text-xs font-medium text-emerald-700">{profileMsg}</p>}
+            {profileErr && <p className="text-xs font-medium text-danger-600">{profileErr}</p>}
+            {profileMsg && <p className="text-xs font-medium text-success-700">{profileMsg}</p>}
 
             <div className="pt-1">
               <button
@@ -437,8 +437,8 @@ export const StudentSettingsView: React.FC<StudentSettingsViewProps> = ({
               </button>
             </form>
           )}
-          {joinErr && <p className="text-xs font-medium text-rose-600">{joinErr}</p>}
-          {joinMsg && <p className="text-xs font-medium text-emerald-700">{joinMsg}</p>}
+          {joinErr && <p className="text-xs font-medium text-danger-600">{joinErr}</p>}
+          {joinMsg && <p className="text-xs font-medium text-success-700">{joinMsg}</p>}
         </section>
       )}
 
@@ -494,7 +494,7 @@ export const StudentSettingsView: React.FC<StudentSettingsViewProps> = ({
                 ))}
               </select>
             </div>
-            {famErr && <p className="text-xs font-medium text-rose-600">{famErr}</p>}
+            {famErr && <p className="text-xs font-medium text-danger-600">{famErr}</p>}
             <button
               type="submit"
               disabled={famSaving}
@@ -533,8 +533,8 @@ export const StudentSettingsView: React.FC<StudentSettingsViewProps> = ({
               {savingPw ? "변경 중..." : "비밀번호 변경"}
             </button>
           </form>
-          {pwErr && <p className="text-xs font-medium text-rose-600">{pwErr}</p>}
-          {pwMsg && <p className="text-xs font-medium text-emerald-700">{pwMsg}</p>}
+          {pwErr && <p className="text-xs font-medium text-danger-600">{pwErr}</p>}
+          {pwMsg && <p className="text-xs font-medium text-success-700">{pwMsg}</p>}
         </section>
       )}
 
@@ -548,17 +548,17 @@ export const StudentSettingsView: React.FC<StudentSettingsViewProps> = ({
               value={delPw}
               onChange={(e) => setDelPw(e.target.value)}
               placeholder="비밀번호 확인"
-              className="w-48 px-3 py-2 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-rose-500"
+              className="w-48 px-3 py-2 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-danger-500"
             />
             <button
               type="submit"
               disabled={deleting}
-              className="px-4 py-2 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition disabled:opacity-50 cursor-pointer"
+              className="px-4 py-2 rounded-lg border border-danger-300 bg-danger-50 hover:bg-danger-100 text-danger-700 text-xs font-semibold transition disabled:opacity-50 cursor-pointer"
             >
               {deleting ? "처리 중..." : "계정 삭제"}
             </button>
           </form>
-          {delErr && <p className="text-xs font-medium text-rose-600">{delErr}</p>}
+          {delErr && <p className="text-xs font-medium text-danger-600">{delErr}</p>}
         </section>
       )}
     </div>

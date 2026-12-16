@@ -271,11 +271,11 @@ export const TeacherVocabPanel: React.FC<TeacherVocabPanelProps> = ({ student })
                 key={a.id}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border ${
                   a.passed
-                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                    ? "bg-success-50 border-success-200 text-success-800"
                     : "bg-amber-50 border-amber-200 text-amber-900"
                 }`}
               >
-                {a.passed && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
+                {a.passed && <CheckCircle2 className="w-3.5 h-3.5 text-success-600" />}
                 <span>
                   {a.stage}단계 · {a.unit_key} (
                   {a.attempt_type === "final_test" ? "파이널" : "퀴즈"})

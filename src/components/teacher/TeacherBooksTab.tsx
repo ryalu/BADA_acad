@@ -531,7 +531,7 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({
           </div>
 
           {bookResultMsg && (
-            <p className="text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3">
+            <p className="text-xs font-semibold text-success-800 bg-success-50 border border-success-200 rounded-xl px-4 py-3">
               {bookResultMsg}
             </p>
           )}

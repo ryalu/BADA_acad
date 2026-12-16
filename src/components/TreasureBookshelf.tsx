@@ -174,7 +174,7 @@ export const TreasureBookshelf: React.FC<TreasureBookshelfProps> = ({
               >
                 <div className="relative">
                   <BookCover book={book} size="md" />
-                  <span className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shadow-xs">
+                  <span className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-success-600 text-white text-[10px] font-bold shadow-xs">
                     4주 완주
                   </span>
                 </div>
@@ -224,7 +224,7 @@ export const TreasureBookshelf: React.FC<TreasureBookshelfProps> = ({
                   onClick={handleToggleFullPlay}
                   className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer transition ${
                     isFullPlaying
-                      ? "bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300"
+                      ? "bg-danger-100 hover:bg-danger-200 text-danger-800 border border-danger-300"
                       : "btn-water-glass"
                   }`}
                 >

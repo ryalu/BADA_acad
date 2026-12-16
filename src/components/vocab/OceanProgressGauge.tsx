@@ -28,7 +28,7 @@ export const OceanProgressGauge: React.FC<OceanProgressGaugeProps> = ({
             alt="진주 목표"
             className={`w-11 h-11 rounded-full object-cover border-2 transition-all duration-500 ${
               isComplete
-                ? "border-emerald-400 ring-4 ring-emerald-200/80 scale-110 opacity-100"
+                ? "border-success-400 ring-4 ring-success-200/80 scale-110 opacity-100"
                 : "border-white/90 opacity-65 grayscale-[25%]"
             }`}
           />
@@ -39,7 +39,7 @@ export const OceanProgressGauge: React.FC<OceanProgressGaugeProps> = ({
           <div
             className={`absolute inset-x-0 bottom-0 transition-all duration-500 ease-out ${
               isComplete
-                ? "bg-gradient-to-t from-emerald-500 via-teal-400 to-cyan-200"
+                ? "bg-gradient-to-t from-success-500 via-teal-400 to-cyan-200"
                 : "bg-gradient-to-t from-cyan-500 via-sky-400 to-sky-200"
             }`}
             style={{ height: `${pct}%` }}
@@ -65,7 +65,7 @@ export const OceanProgressGauge: React.FC<OceanProgressGaugeProps> = ({
           <div className="text-xs font-black text-slate-800">
             {seenCount} / {totalCount}
           </div>
-          <div className={`text-[11px] font-extrabold ${isComplete ? "text-emerald-700" : "text-sky-700"}`}>
+          <div className={`text-[11px] font-extrabold ${isComplete ? "text-success-700" : "text-sky-700"}`}>
             {pct}%
           </div>
           {!isComplete && onJumpUnseen && remaining > 0 && (
@@ -105,7 +105,7 @@ export const OceanProgressGauge: React.FC<OceanProgressGaugeProps> = ({
           <div className="w-full h-2.5 rounded-full bg-[#efe7d6] overflow-hidden">
             <div
               className={`h-full rounded-full transition-all duration-500 ${
-                isComplete ? "bg-emerald-500" : "bg-sky-500"
+                isComplete ? "bg-success-500" : "bg-sky-500"
               }`}
               style={{ width: `${pct}%` }}
             />
@@ -115,7 +115,7 @@ export const OceanProgressGauge: React.FC<OceanProgressGaugeProps> = ({
           src="/assets/pearl-badge-3d.jpg"
           alt="진주"
           className={`w-7 h-7 rounded-full object-cover border shrink-0 ${
-            isComplete ? "border-emerald-400" : "border-white opacity-60 grayscale-[30%]"
+            isComplete ? "border-success-400" : "border-white opacity-60 grayscale-[30%]"
           }`}
         />
       </div>

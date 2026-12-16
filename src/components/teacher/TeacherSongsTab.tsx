@@ -338,7 +338,7 @@ export const TeacherSongsTab: React.FC<TeacherSongsTabProps> = ({
           <span
             className={`px-3 py-1.5 rounded-full text-xs font-extrabold border ${
               anyActive
-                ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                ? "bg-success-50 border-success-200 text-success-800"
                 : "bg-slate-100 border-slate-200 text-slate-500"
             }`}
           >
@@ -422,7 +422,7 @@ export const TeacherSongsTab: React.FC<TeacherSongsTabProps> = ({
                         onClick={() => handleToggleOne(s)}
                         className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border shrink-0 ${
                           s.is_active
-                            ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                            ? "bg-success-50 border-success-200 text-success-700"
                             : "bg-slate-100 border-slate-200 text-slate-500"
                         }`}
                       >
@@ -464,7 +464,7 @@ export const TeacherSongsTab: React.FC<TeacherSongsTabProps> = ({
                     <button
                       type="button"
                       onClick={() => handleDeleteSong(s)}
-                      className="p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200"
+                      className="p-1.5 rounded-xl bg-danger-50 hover:bg-danger-100 text-danger-600 border border-danger-200"
                       title="삭제"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -588,7 +588,7 @@ export const TeacherSongsTab: React.FC<TeacherSongsTabProps> = ({
                 className="w-full rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs"
               />
               {ytPreviewId && (
-                <div className="text-[11px] font-bold text-emerald-700">
+                <div className="text-[11px] font-bold text-success-700">
                   ✓ 유튜브 ID 인식됨: {ytPreviewId}
                 </div>
               )}
@@ -607,7 +607,7 @@ export const TeacherSongsTab: React.FC<TeacherSongsTabProps> = ({
                       setAudioFilename("");
                       setClearAudio(true);
                     }}
-                    className="text-[11px] font-bold text-rose-600 hover:underline"
+                    className="text-[11px] font-bold text-danger-600 hover:underline"
                   >
                     음원 제거
                   </button>
@@ -784,7 +784,7 @@ export const TeacherSongsTab: React.FC<TeacherSongsTabProps> = ({
                             key={w.label}
                             className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold ${
                               w.done
-                                ? "bg-emerald-100 text-emerald-800"
+                                ? "bg-success-100 text-success-800"
                                 : "bg-slate-100 text-slate-400"
                             }`}
                           >

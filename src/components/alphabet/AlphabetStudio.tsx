@@ -749,9 +749,9 @@ export const AlphabetStudio: React.FC<AlphabetStudioProps> = ({ user, onBackHome
                   onClick={() => handleStep3Pick(ch)}
                   className={`alphabet-font min-h-[84px] rounded-2xl border-2 text-4xl font-bold transition cursor-pointer ${
                     isHit
-                      ? "bg-emerald-500 text-white border-emerald-600 scale-[1.03]"
+                      ? "bg-success-500 text-white border-success-600 scale-[1.03]"
                       : isWrong
-                        ? "animate-gentle-shake bg-rose-50 text-rose-700 border-rose-300"
+                        ? "animate-gentle-shake bg-danger-50 text-danger-700 border-danger-300"
                         : "bg-[#fdfaf2] hover:bg-sky-50 text-slate-900 border-[#e5dcc9]"
                   }`}
                 >
@@ -799,7 +799,7 @@ export const AlphabetStudio: React.FC<AlphabetStudioProps> = ({ user, onBackHome
                 onClick={() => handleStep4Pick(ch)}
                 className={`alphabet-font w-20 h-20 rounded-2xl border-2 text-4xl font-bold transition cursor-pointer ${
                   step4Wrong === ch
-                    ? "animate-gentle-shake bg-rose-50 text-rose-700 border-rose-300"
+                    ? "animate-gentle-shake bg-danger-50 text-danger-700 border-danger-300"
                     : "bg-[#fdfaf2] hover:bg-sky-50 text-slate-900 border-[#e5dcc9] shadow-sm"
                 }`}
               >
@@ -884,9 +884,9 @@ export const AlphabetStudio: React.FC<AlphabetStudioProps> = ({ user, onBackHome
                   onClick={() => handleFinalPart1Pick(ch)}
                   className={`alphabet-font min-h-[84px] rounded-2xl border-2 text-4xl font-bold transition cursor-pointer ${
                     isHit
-                      ? "bg-emerald-500 text-white border-emerald-600 scale-[1.03]"
+                      ? "bg-success-500 text-white border-success-600 scale-[1.03]"
                       : isShake
-                        ? "animate-gentle-shake bg-rose-50 text-rose-700 border-rose-300"
+                        ? "animate-gentle-shake bg-danger-50 text-danger-700 border-danger-300"
                         : "bg-[#fdfaf2] hover:bg-sky-50 text-slate-900 border-[#e5dcc9]"
                   }`}
                 >
@@ -945,7 +945,7 @@ export const AlphabetStudio: React.FC<AlphabetStudioProps> = ({ user, onBackHome
                 onClick={() => handleFinalBankPick(ch)}
                 className={`alphabet-font w-16 h-16 rounded-2xl border-2 text-3xl font-bold transition cursor-pointer ${
                   finalBankShake === ch
-                    ? "animate-gentle-shake bg-rose-50 text-rose-700 border-rose-300"
+                    ? "animate-gentle-shake bg-danger-50 text-danger-700 border-danger-300"
                     : "bg-[#fdfaf2] hover:bg-sky-50 text-slate-900 border-[#e5dcc9] shadow-sm"
                 }`}
               >

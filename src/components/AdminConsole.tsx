@@ -725,7 +725,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       <main className="flex-1 p-6 md:p-10 space-y-6 overflow-y-auto bg-[#fdfaf2]">
         {(msg || errMsg) && (
           <div className="space-y-1">
-            {errMsg && <p className="text-xs font-semibold text-rose-700">{errMsg}</p>}
+            {errMsg && <p className="text-xs font-semibold text-danger-700">{errMsg}</p>}
             {msg && <p className="text-xs font-semibold text-[#0284c7]">{msg}</p>}
           </div>
         )}
@@ -968,7 +968,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                 type="button"
                                 disabled={busyKey === `st:${a.id}`}
                                 onClick={() => void handleAcademyStatus(a.id, "rejected")}
-                                className="px-2.5 py-1 rounded border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold disabled:opacity-50 cursor-pointer"
+                                className="px-2.5 py-1 rounded border border-danger-200 text-danger-700 hover:bg-danger-50 font-semibold disabled:opacity-50 cursor-pointer"
                               >
                                 반려
                               </button>
@@ -1147,7 +1147,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                   type="button"
                                   disabled={busyKey === `pu:${u.id}`}
                                   onClick={() => void handlePersonalUserStatus(u, "rejected")}
-                                  className="px-2.5 py-1 rounded border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold disabled:opacity-50 cursor-pointer"
+                                  className="px-2.5 py-1 rounded border border-danger-200 text-danger-700 hover:bg-danger-50 font-semibold disabled:opacity-50 cursor-pointer"
                                 >
                                   반려
                                 </button>
@@ -1177,7 +1177,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                               type="button"
                               disabled={busyKey === `pudel:${u.id}`}
                               onClick={() => void handleDeletePersonalUser(u)}
-                              className="px-2.5 py-1 rounded border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold disabled:opacity-50 cursor-pointer"
+                              className="px-2.5 py-1 rounded border border-danger-200 text-danger-700 hover:bg-danger-50 font-semibold disabled:opacity-50 cursor-pointer"
                             >
                               삭제
                             </button>
@@ -1517,8 +1517,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   {resetting ? "처리 중..." : "초기화"}
                 </button>
               </form>
-              {resetErr && <p className="text-xs font-medium text-rose-600">{resetErr}</p>}
-              {resetMsg && <p className="text-xs font-medium text-emerald-700">{resetMsg}</p>}
+              {resetErr && <p className="text-xs font-medium text-danger-600">{resetErr}</p>}
+              {resetMsg && <p className="text-xs font-medium text-success-700">{resetMsg}</p>}
             </section>
 
             <section className="bg-white border border-[#e5dcc9] rounded-xl p-5 space-y-3">

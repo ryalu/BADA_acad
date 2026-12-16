@@ -761,7 +761,7 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            <FileText className="w-3.5 h-3.5 text-emerald-700" />
+            <FileText className="w-3.5 h-3.5 text-success-700" />
             단어 테스트지 (뜻 / 스펠링)
           </button>
           <button
@@ -1255,7 +1255,7 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
               ) : (
                 <div className="space-y-1 text-xs sm:col-span-2">
                   <span className="font-bold text-slate-600 block">출제 범위 요약 (다중 단원 통합)</span>
-                  <div className="w-full px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50/70 font-extrabold text-emerald-900 truncate">
+                  <div className="w-full px-3 py-2 rounded-xl border border-success-200 bg-success-50/70 font-extrabold text-success-900 truncate">
                     {loadingMultiTest
                       ? "선택한 단원 단어를 불러오는 중..."
                       : selectedTestUnitKeys.length === 0
@@ -1521,7 +1521,7 @@ export const TeacherVocabWorksheetStudio: React.FC<TeacherVocabWorksheetStudioPr
                 {documentMode === "activity" ? (
                   <Sparkles className="w-4 h-4 text-sky-600" />
                 ) : (
-                  <FileText className="w-4 h-4 text-emerald-700" />
+                  <FileText className="w-4 h-4 text-success-700" />
                 )}
                 <h3 className="text-base font-bold text-slate-900">
                   {documentMode === "activity"

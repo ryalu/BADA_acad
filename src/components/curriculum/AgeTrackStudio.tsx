@@ -249,7 +249,7 @@ export const AgeTrackStudio: React.FC<AgeTrackStudioProps> = ({
                         type="button"
                         onClick={() => handlePracticeSpeak(s.en, key)}
                         className={`inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full text-xs font-bold ${
-                          done ? "bg-emerald-600 text-white" : "btn-water-glass"
+                          done ? "bg-success-600 text-white" : "btn-water-glass"
                         }`}
                       >
                         <Mic className="w-3.5 h-3.5" />
@@ -297,7 +297,7 @@ export const AgeTrackStudio: React.FC<AgeTrackStudioProps> = ({
                         type="button"
                         onClick={() => handlePracticeSpeak(b.ex, key)}
                         className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold ${
-                          done ? "bg-emerald-600 text-white" : "btn-water-glass"
+                          done ? "bg-success-600 text-white" : "btn-water-glass"
                         }`}
                       >
                         <Mic className="w-3.5 h-3.5" />
@@ -470,7 +470,7 @@ export const AgeTrackStudio: React.FC<AgeTrackStudioProps> = ({
                         type="button"
                         onClick={() => handlePracticeSpeak(p.en, key)}
                         className={`inline-flex items-center justify-center gap-1 px-3 py-1 rounded-full text-xs font-bold ${
-                          done ? "bg-emerald-600 text-white" : "btn-water-glass"
+                          done ? "bg-success-600 text-white" : "btn-water-glass"
                         }`}
                       >
                         <Mic className="w-3.5 h-3.5" />

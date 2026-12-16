@@ -357,7 +357,7 @@ export const Stage1UnitView: React.FC<Stage1UnitViewProps> = ({
                         </span>
                       )}
                       {seenSet.has(activeWord.id) ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100/70 border border-emerald-300/70 text-emerald-800">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-success-100/70 border border-success-300/70 text-success-800">
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           확인 완료
                         </span>
@@ -506,7 +506,7 @@ export const Stage1UnitView: React.FC<Stage1UnitViewProps> = ({
                   </div>
 
                   {visibleGridWords.length === 0 ? (
-                    <div className="py-6 text-center text-xs font-bold text-emerald-700">
+                    <div className="py-6 text-center text-xs font-bold text-success-700">
                       모든 단어를 다 확인했어요!
                     </div>
                   ) : (
@@ -530,7 +530,7 @@ export const Stage1UnitView: React.FC<Stage1UnitViewProps> = ({
                               origIdx === wordIdx
                                 ? "bg-white/65 border-2 border-slate-500 backdrop-blur-md shadow-sm"
                                 : isChecked
-                                  ? "bg-emerald-50/55 border border-emerald-300/80 backdrop-blur-md"
+                                  ? "bg-success-50/55 border border-success-300/80 backdrop-blur-md"
                                   : "btn-clear-glass"
                             }`}
                           >
@@ -549,7 +549,7 @@ export const Stage1UnitView: React.FC<Stage1UnitViewProps> = ({
                                 </span>
                               </div>
                               {isChecked && (
-                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                <CheckCircle2 className="w-3.5 h-3.5 text-success-600 shrink-0" />
                               )}
                             </div>
                             <div className="text-xs font-semibold truncate mt-0.5">
@@ -616,7 +616,7 @@ export const Stage1UnitView: React.FC<Stage1UnitViewProps> = ({
             <div
               className={`w-14 h-14 rounded-2xl flex items-center justify-center mx-auto ${
                 attemptResult.passed
-                  ? "bg-emerald-100 text-emerald-700"
+                  ? "bg-success-100 text-success-700"
                   : "bg-amber-100 text-amber-700"
               }`}
             >
@@ -644,20 +644,20 @@ export const Stage1UnitView: React.FC<Stage1UnitViewProps> = ({
 
             {wrongWords.length > 0 && (
               <div className="text-left space-y-2 pt-2 border-t border-white/60">
-                <div className="text-xs font-bold text-rose-700">다시 볼 단어 ({wrongWords.length})</div>
+                <div className="text-xs font-bold text-danger-700">다시 볼 단어 ({wrongWords.length})</div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {wrongWords.map((w) => (
                     <button
                       key={w.wordId}
                       type="button"
                       onClick={() => speakEnglish(w.word, 0.85, 1.04)}
-                      className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-rose-50/60 border border-rose-200/80 backdrop-blur-sm text-left"
+                      className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-danger-50/60 border border-danger-200/80 backdrop-blur-sm text-left"
                     >
                       <div>
                         <span className="storybook-font font-extrabold text-slate-900">{w.word}</span>
                         <span className="ml-2 text-xs font-semibold text-slate-600">{w.correctMeaning}</span>
                       </div>
-                      <Volume2 className="w-4 h-4 text-rose-600 shrink-0" />
+                      <Volume2 className="w-4 h-4 text-danger-600 shrink-0" />
                     </button>
                   ))}
                 </div>
@@ -773,9 +773,9 @@ export const Stage1UnitView: React.FC<Stage1UnitViewProps> = ({
                     let style = "btn-clear-glass";
                     if (selectedOption) {
                       if (isCorrect) {
-                        style = "bg-emerald-100/75 border-2 border-emerald-500 text-emerald-950 backdrop-blur-md";
+                        style = "bg-success-100/75 border-2 border-success-500 text-success-950 backdrop-blur-md";
                       } else if (isPicked) {
-                        style = "bg-rose-100/75 border-2 border-rose-500 text-rose-950 backdrop-blur-md";
+                        style = "bg-danger-100/75 border-2 border-danger-500 text-danger-950 backdrop-blur-md";
                       } else {
                         style = "bg-white/25 border border-white/50 text-slate-400 backdrop-blur-sm";
                       }

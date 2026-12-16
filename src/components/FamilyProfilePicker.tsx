@@ -72,7 +72,7 @@ export const FamilyProfilePicker: React.FC<FamilyProfilePickerProps> = ({
         </header>
 
         {errorMsg && (
-          <p className="text-xs font-medium text-rose-600 text-center">{errorMsg}</p>
+          <p className="text-xs font-medium text-danger-600 text-center">{errorMsg}</p>
         )}
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">

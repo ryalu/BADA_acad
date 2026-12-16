@@ -525,7 +525,7 @@ export const SeasonalSongStudio: React.FC<SeasonalSongStudioProps> = ({
                   weekTab === item.wk
                     ? meta.ctaBtnClass
                     : item.done
-                      ? "bg-emerald-50/90 border border-emerald-200 text-emerald-800"
+                      ? "bg-success-50/90 border border-success-200 text-success-800"
                       : "bg-white/70 border border-white/90 text-slate-700 hover:bg-white"
                 }`}
               >
@@ -685,7 +685,7 @@ export const SeasonalSongStudio: React.FC<SeasonalSongStudioProps> = ({
                   <div
                     key={group.idx}
                     className={`rounded-2xl border p-4 space-y-3 transition ${
-                      done ? "bg-emerald-50/70 border-emerald-200" : "bg-white/75 border-white/90"
+                      done ? "bg-success-50/70 border-success-200" : "bg-white/75 border-white/90"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -693,7 +693,7 @@ export const SeasonalSongStudio: React.FC<SeasonalSongStudioProps> = ({
                         소절 {group.idx + 1} · {group.section}
                       </span>
                       {done && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-extrabold">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-success-100 text-success-800 text-[11px] font-extrabold">
                           <Check className="w-3 h-3" /> 연습 완료
                         </span>
                       )}
@@ -746,7 +746,7 @@ export const SeasonalSongStudio: React.FC<SeasonalSongStudioProps> = ({
                         type="button"
                         onClick={() => handlePracticePhraseMic(group)}
                         className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition ${
-                          isListening ? "bg-rose-500 text-white animate-pulse" : "btn-water-glass"
+                          isListening ? "bg-danger-500 text-white animate-pulse" : "btn-water-glass"
                         }`}
                       >
                         <Mic className="w-3.5 h-3.5" />
@@ -826,8 +826,8 @@ export const SeasonalSongStudio: React.FC<SeasonalSongStudioProps> = ({
                           const isRight = opt.toLowerCase() === q.answer.toLowerCase();
                           let cls = "bg-white border-slate-200 text-slate-800 hover:bg-sky-50";
                           if (quizSubmitted) {
-                            if (isRight) cls = "bg-emerald-100 border-emerald-400 text-emerald-900";
-                            else if (isPicked && !isRight) cls = "bg-rose-100 border-rose-300 text-rose-800";
+                            if (isRight) cls = "bg-success-100 border-success-400 text-success-900";
+                            else if (isPicked && !isRight) cls = "bg-danger-100 border-danger-300 text-danger-800";
                           } else if (isPicked) {
                             cls = "bg-sky-100 border-sky-400 text-sky-900 ring-2 ring-sky-200";
                           }
@@ -928,7 +928,7 @@ export const SeasonalSongStudio: React.FC<SeasonalSongStudioProps> = ({
                     <button
                       type="button"
                       onClick={handleStartFullRecording}
-                      className="px-5 py-3 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white text-sm font-extrabold inline-flex items-center gap-2 shadow-sm transition"
+                      className="px-5 py-3 rounded-2xl bg-danger-500 hover:bg-danger-600 text-white text-sm font-extrabold inline-flex items-center gap-2 shadow-sm transition"
                     >
                       <Mic className="w-4 h-4" />
                       완창 녹음 시작하기

@@ -307,7 +307,7 @@ export const BookPageStudioPanel: React.FC<BookPageStudioPanelProps> = ({
               <button
                 type="button"
                 onClick={() => onChangePagesDraft([])}
-                className="px-2.5 py-1 rounded-full bg-white hover:bg-rose-50 border border-[#e5dcc9] text-slate-500 hover:text-rose-700 text-[11px] font-bold"
+                className="px-2.5 py-1 rounded-full bg-white hover:bg-danger-50 border border-[#e5dcc9] text-slate-500 hover:text-danger-700 text-[11px] font-bold"
               >
                 자동 분할로 되돌리기
               </button>
@@ -379,7 +379,7 @@ export const BookPageStudioPanel: React.FC<BookPageStudioPanelProps> = ({
                           const next = pagesDraft.filter((_, i) => i !== idx);
                           applyPagesAndSync(next);
                         }}
-                        className="p-1 rounded hover:bg-rose-50 text-slate-400 hover:text-rose-600"
+                        className="p-1 rounded hover:bg-danger-50 text-slate-400 hover:text-danger-600"
                         title="페이지 삭제"
                       >
                         <Trash2 className="w-3 h-3" />
@@ -426,7 +426,7 @@ export const BookPageStudioPanel: React.FC<BookPageStudioPanelProps> = ({
         <div className="rounded-xl border border-[#e5dcc9] bg-[#faf6ee] p-3.5 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
-              <ImageIcon className="w-4 h-4 text-emerald-700" />
+              <ImageIcon className="w-4 h-4 text-success-700" />
               <span className="text-xs font-extrabold text-slate-800">
                 표지 · 페이지별 삽화 관리 (준비된 그림 첨부 또는 1장씩 다시 그리기)
               </span>
@@ -467,7 +467,7 @@ export const BookPageStudioPanel: React.FC<BookPageStudioPanelProps> = ({
                       <span
                         className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                           ill?.source === "uploaded" || ill?.source === "prepared"
-                            ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                            ? "bg-success-50 text-success-800 border border-success-200"
                             : ill?.image_url
                               ? "bg-sky-50 text-sky-800 border border-sky-200"
                               : "bg-slate-100 text-slate-500"

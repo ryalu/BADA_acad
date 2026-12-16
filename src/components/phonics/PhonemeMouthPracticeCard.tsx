@@ -346,7 +346,7 @@ export const PhonemeMouthPracticeCard: React.FC<PhonemeMouthPracticeCardProps> =
 
           {/* Top-Right Practiced Checkmark */}
           {practiced && (
-            <div className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500 text-white text-[11px] font-black shadow-xs">
+            <div className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-success-500 text-white text-[11px] font-black shadow-xs">
               <CheckCircle2 className="w-3.5 h-3.5" />
               완료
             </div>
@@ -408,7 +408,7 @@ export const PhonemeMouthPracticeCard: React.FC<PhonemeMouthPracticeCardProps> =
           <button
             type="button"
             onClick={() => completeFollowAlong(phoneme.symbol)}
-            className="px-4 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+            className="px-4 py-2.5 rounded-2xl bg-success-500 hover:bg-success-600 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
           >
             <CheckCircle2 className="w-4 h-4" />
             따라 말했어요!
@@ -419,8 +419,8 @@ export const PhonemeMouthPracticeCard: React.FC<PhonemeMouthPracticeCardProps> =
             onClick={() => void handleToggleMic()}
             className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer ${
               micStatus === "listening"
-                ? "bg-rose-500 hover:bg-rose-600 text-white shadow-sm animate-pulse"
-                : "bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-300 text-emerald-900"
+                ? "bg-danger-500 hover:bg-danger-600 text-white shadow-sm animate-pulse"
+                : "bg-success-50 hover:bg-success-100 border-2 border-success-300 text-success-900"
             }`}
           >
             {micStatus === "listening" ? (
@@ -430,7 +430,7 @@ export const PhonemeMouthPracticeCard: React.FC<PhonemeMouthPracticeCardProps> =
               </>
             ) : (
               <>
-                <Mic className="w-4 h-4 text-emerald-700" />
+                <Mic className="w-4 h-4 text-success-700" />
                 따라 말하기
               </>
             )}
@@ -462,33 +462,33 @@ export const PhonemeMouthPracticeCard: React.FC<PhonemeMouthPracticeCardProps> =
 
       {/* Real-time 7-Bar Mic Waveform / Praise Pill */}
       {micStatus === "listening" && (
-        <div className="rounded-2xl bg-rose-50/90 border border-rose-200 px-4 py-2.5 flex items-center justify-center gap-3">
+        <div className="rounded-2xl bg-danger-50/90 border border-danger-200 px-4 py-2.5 flex items-center justify-center gap-3">
           <div className="flex items-end gap-1 h-7" aria-label="목소리 크기 파형">
             {WAVEFORM_WEIGHTS.map((weight, idx) => {
               const barPct = Math.max(18, Math.min(100, Math.round(micLevel * weight)));
               return (
                 <span
                   key={idx}
-                  className="w-2 rounded-full bg-rose-500 transition-all duration-75"
+                  className="w-2 rounded-full bg-danger-500 transition-all duration-75"
                   style={{ height: `${barPct}%` }}
                 />
               );
             })}
           </div>
-          <span className="text-xs font-black text-rose-800">
+          <span className="text-xs font-black text-danger-800">
             큰 소리로 &ldquo;{mouthMeta.shortSoundKr}&rdquo; 따라해 보세요!
           </span>
         </div>
       )}
 
       {micStatus === "praised" && (
-        <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 flex items-center justify-center gap-2.5">
+        <div className="rounded-2xl bg-success-50 border border-success-200 px-3.5 py-2 flex items-center justify-center gap-2.5">
           <img
             src="/assets/popo-3d.jpg"
             alt="포포"
-            className="w-7 h-7 rounded-full object-cover border border-emerald-300 shrink-0"
+            className="w-7 h-7 rounded-full object-cover border border-success-300 shrink-0"
           />
-          <span className="text-xs font-black text-emerald-900">참 잘 따라했어요!</span>
+          <span className="text-xs font-black text-success-900">참 잘 따라했어요!</span>
         </div>
       )}
 

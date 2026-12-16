@@ -213,7 +213,7 @@ export const ClassCardStudio: React.FC<ClassCardStudioProps> = ({
             <button
               type="button"
               onClick={onBackToHub}
-              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-bold"
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-success-600 text-white text-sm font-bold"
             >
               <CheckCircle2 className="w-4 h-4" />
               훈련소 홈으로 돌아가기

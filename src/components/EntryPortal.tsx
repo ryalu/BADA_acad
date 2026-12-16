@@ -321,7 +321,7 @@ export const EntryPortal: React.FC<EntryPortalProps> = ({
                       className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#0284c7]"
                     />
                   </div>
-                  {errorMsg && <p className="text-xs font-medium text-rose-600">{errorMsg}</p>}
+                  {errorMsg && <p className="text-xs font-medium text-danger-600">{errorMsg}</p>}
                   <button
                     type="submit"
                     disabled={submitting}
@@ -382,7 +382,7 @@ export const EntryPortal: React.FC<EntryPortalProps> = ({
                       className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm tracking-widest text-slate-900 placeholder-slate-400 placeholder:tracking-normal focus:outline-none focus:border-[#0284c7]"
                     />
                   </div>
-                  {errorMsg && <p className="text-xs font-medium text-rose-600">{errorMsg}</p>}
+                  {errorMsg && <p className="text-xs font-medium text-danger-600">{errorMsg}</p>}
                   <button
                     type="submit"
                     disabled={submitting}
@@ -605,7 +605,7 @@ export const EntryPortal: React.FC<EntryPortalProps> = ({
                     </div>
                   )}
 
-                  {errorMsg && <p className="text-xs font-medium text-rose-600">{errorMsg}</p>}
+                  {errorMsg && <p className="text-xs font-medium text-danger-600">{errorMsg}</p>}
                   <button
                     type="submit"
                     disabled={submitting}
@@ -700,7 +700,7 @@ export const EntryPortal: React.FC<EntryPortalProps> = ({
                       className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
                     />
                   </div>
-                  {errorMsg && <p className="text-xs font-medium text-rose-600">{errorMsg}</p>}
+                  {errorMsg && <p className="text-xs font-medium text-danger-600">{errorMsg}</p>}
                   <button
                     type="submit"
                     disabled={submitting}

@@ -65,8 +65,8 @@ export const SightWordDeckView: React.FC<SightWordDeckViewProps> = ({
     const box = Number(rec?.box) || 0;
     const seen = Number(rec?.seen) || 0;
     const isWeak = weakSet.has(word.toLowerCase());
-    if (isWeak) return { box: 0, label: "다시 복습", tone: "bg-rose-50 border-rose-200 text-rose-700" };
-    if (box >= 2) return { box, label: "완전 마스터", tone: "bg-emerald-50 border-emerald-200 text-emerald-700" };
+    if (isWeak) return { box: 0, label: "다시 복습", tone: "bg-danger-50 border-danger-200 text-danger-700" };
+    if (box >= 2) return { box, label: "완전 마스터", tone: "bg-success-50 border-success-200 text-success-700" };
     if (box === 1) return { box, label: "복습 중", tone: "bg-sky-50 border-sky-200 text-sky-700" };
     if (seen > 0) return { box, label: "연습 중", tone: "bg-amber-50 border-amber-200 text-amber-800" };
     return { box: 0, label: "새 단어", tone: "bg-white/70 border-slate-200 text-slate-500" };
@@ -177,8 +177,8 @@ export const SightWordDeckView: React.FC<SightWordDeckViewProps> = ({
                 key={`${r.word}_${i}`}
                 className={`px-3 py-1.5 rounded-full text-xs font-extrabold border ${
                   r.ok
-                    ? "bg-emerald-50 border-emerald-200 text-emerald-700"
-                    : "bg-rose-50 border-rose-200 text-rose-700"
+                    ? "bg-success-50 border-success-200 text-success-700"
+                    : "bg-danger-50 border-danger-200 text-danger-700"
                 }`}
               >
                 {r.word} · {r.ok ? "정답" : "한 번 더"}
@@ -267,9 +267,9 @@ export const SightWordDeckView: React.FC<SightWordDeckViewProps> = ({
               "bg-white/85 hover:bg-sky-50 border-2 border-white hover:border-sky-300 text-slate-900";
             if (quizChoice) {
               if (isTarget) {
-                cardCls = "bg-emerald-100 border-2 border-emerald-500 text-emerald-950 scale-[1.02]";
+                cardCls = "bg-success-100 border-2 border-success-500 text-success-950 scale-[1.02]";
               } else if (isPicked) {
-                cardCls = "bg-rose-100 border-2 border-rose-400 text-rose-900 opacity-90";
+                cardCls = "bg-danger-100 border-2 border-danger-400 text-danger-900 opacity-90";
               } else {
                 cardCls = "bg-white/50 border-2 border-white text-slate-400";
               }

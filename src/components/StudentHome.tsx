@@ -677,7 +677,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
           />
           <div className="space-y-0.5">
             <p
-              className={`text-xs font-extrabold ${completedMissionCount === 3 ? "text-emerald-700" : "text-cyan-700"
+              className={`text-xs font-extrabold ${completedMissionCount === 3 ? "text-success-700" : "text-cyan-700"
                 }`}
             >
               {completedMissionCount === 3

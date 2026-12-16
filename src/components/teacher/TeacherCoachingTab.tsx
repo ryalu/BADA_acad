@@ -272,7 +272,7 @@ export const TeacherCoachingTab: React.FC<TeacherCoachingTabProps> = ({
                         {isSongRec ? `시즌송 · ${recSong?.title || rec.book_id.slice(5)}` : recBook?.title || rec.book_id}
                       </span>
                       {typeof rec.ai_feedback?.score === "number" && (
-                        <span className="text-xs font-bold text-emerald-700">
+                        <span className="text-xs font-bold text-success-700">
                           AI 점수 {rec.ai_feedback.score}점
                         </span>
                       )}
@@ -310,11 +310,11 @@ export const TeacherCoachingTab: React.FC<TeacherCoachingTabProps> = ({
                       )}
                       {rec.ai_feedback.weak_words && rec.ai_feedback.weak_words.length > 0 && (
                         <div className="flex flex-wrap items-center gap-1 pt-1">
-                          <span className="font-bold text-rose-700">집중 단어:</span>
+                          <span className="font-bold text-danger-700">집중 단어:</span>
                           {rec.ai_feedback.weak_words.map((w) => (
                             <span
                               key={w}
-                              className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-semibold"
+                              className="px-2 py-0.5 rounded-full bg-danger-50 text-danger-700 border border-danger-200 font-semibold"
                             >
                               {w}
                             </span>

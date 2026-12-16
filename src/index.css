@@ -1,5 +1,32 @@
 @import "tailwindcss";
 
+@theme {
+  /* BADA semantic feedback & status palette (C: Seaglass & Coral) */
+  --color-success-50: #f0f7f6;
+  --color-success-100: #dcece9;
+  --color-success-200: #b9d9d3;
+  --color-success-300: #8dc0b7;
+  --color-success-400: #5ea196;
+  --color-success-500: #3b8278;
+  --color-success-600: #2b6960;
+  --color-success-700: #23554e;
+  --color-success-800: #1e4540;
+  --color-success-900: #1a3935;
+  --color-success-950: #0d211f;
+
+  --color-danger-50: #fcf3f1;
+  --color-danger-100: #f9e4df;
+  --color-danger-200: #f2c9bf;
+  --color-danger-300: #e7a495;
+  --color-danger-400: #d87a66;
+  --color-danger-500: #c85641;
+  --color-danger-600: #ae422f;
+  --color-danger-700: #903425;
+  --color-danger-800: #772c20;
+  --color-danger-900: #63261d;
+  --color-danger-950: #36120c;
+}
+
 @layer base {
   body {
     font-family: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif;

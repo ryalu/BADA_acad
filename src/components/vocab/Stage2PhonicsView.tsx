@@ -464,7 +464,7 @@ export const Stage2PhonicsView: React.FC<Stage2PhonicsViewProps> = ({
                         </span>
                       )}
                       {seenSet.has(activeWord.id) && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100/70 border border-emerald-300/70 text-emerald-800">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-success-100/70 border border-success-300/70 text-success-800">
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           확인 완료
                         </span>
@@ -614,7 +614,7 @@ export const Stage2PhonicsView: React.FC<Stage2PhonicsViewProps> = ({
                   </div>
 
                   {visibleGridWords.length === 0 ? (
-                    <div className="py-6 text-center text-xs font-bold text-emerald-700">
+                    <div className="py-6 text-center text-xs font-bold text-success-700">
                       모든 단어를 다 확인했어요!
                     </div>
                   ) : (
@@ -638,7 +638,7 @@ export const Stage2PhonicsView: React.FC<Stage2PhonicsViewProps> = ({
                               origIdx === wordIdx
                                 ? "bg-white/65 border-2 border-slate-500 backdrop-blur-md shadow-sm"
                                 : isChecked
-                                  ? "bg-emerald-50/55 border border-emerald-300/80 backdrop-blur-md"
+                                  ? "bg-success-50/55 border border-success-300/80 backdrop-blur-md"
                                   : "btn-clear-glass"
                             }`}
                           >
@@ -650,7 +650,7 @@ export const Stage2PhonicsView: React.FC<Stage2PhonicsViewProps> = ({
                                 size="sm"
                               />
                               {isChecked && (
-                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                <CheckCircle2 className="w-3.5 h-3.5 text-success-600 shrink-0" />
                               )}
                             </div>
                             <div className="text-xs font-semibold truncate mt-1">
@@ -683,7 +683,7 @@ export const Stage2PhonicsView: React.FC<Stage2PhonicsViewProps> = ({
             <div
               className={`w-14 h-14 rounded-2xl flex items-center justify-center mx-auto ${
                 attemptResult.passed
-                  ? "bg-emerald-100 text-emerald-700"
+                  ? "bg-success-100 text-success-700"
                   : "bg-amber-100 text-amber-700"
               }`}
             >
@@ -704,17 +704,17 @@ export const Stage2PhonicsView: React.FC<Stage2PhonicsViewProps> = ({
 
             {wrongWords.length > 0 && (
               <div className="text-left space-y-2 pt-2 border-t border-white/60">
-                <div className="text-xs font-bold text-rose-700">다시 볼 단어 ({wrongWords.length})</div>
+                <div className="text-xs font-bold text-danger-700">다시 볼 단어 ({wrongWords.length})</div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {wrongWords.map((w) => (
                     <button
                       key={w.wordId}
                       type="button"
                       onClick={() => speakEnglish(w.word, 0.85, 1.04)}
-                      className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-rose-50/60 border border-rose-200/80 backdrop-blur-sm text-left"
+                      className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-danger-50/60 border border-danger-200/80 backdrop-blur-sm text-left"
                     >
                       <PhonicsWordDisplay word={w.word} mode="phonics" span={w.span} size="sm" />
-                      <Volume2 className="w-4 h-4 text-rose-600 shrink-0" />
+                      <Volume2 className="w-4 h-4 text-danger-600 shrink-0" />
                     </button>
                   ))}
                 </div>
@@ -811,7 +811,7 @@ export const Stage2PhonicsView: React.FC<Stage2PhonicsViewProps> = ({
                   <button
                     type="button"
                     onClick={handleClearLastLetter}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-rose-50/80 hover:bg-rose-100/80 border border-rose-200 text-xs font-bold text-rose-700 backdrop-blur-sm"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-danger-50/80 hover:bg-danger-100/80 border border-danger-200 text-xs font-bold text-danger-700 backdrop-blur-sm"
                   >
                     <Delete className="w-3.5 h-3.5" />
                     하나 지우기
@@ -823,8 +823,8 @@ export const Stage2PhonicsView: React.FC<Stage2PhonicsViewProps> = ({
                 <div
                   className={`px-4 py-2 rounded-xl text-sm font-extrabold ${
                     answerFeedback.correct
-                      ? "bg-emerald-100/80 text-emerald-900 border border-emerald-300"
-                      : "bg-rose-100/80 text-rose-900 border border-rose-300"
+                      ? "bg-success-100/80 text-success-900 border border-success-300"
+                      : "bg-danger-100/80 text-danger-900 border border-danger-300"
                   }`}
                 >
                   {answerFeedback.message}

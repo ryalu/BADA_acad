@@ -448,7 +448,7 @@ export const PhonicsStepTestPlayer: React.FC<PhonicsStepTestPlayerProps> = ({
           <span
             className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-black border ${
               result.passed
-                ? "bg-emerald-100 border-emerald-300 text-emerald-900"
+                ? "bg-success-100 border-success-300 text-success-900"
                 : "bg-amber-100 border-amber-300 text-amber-900"
             }`}
           >
@@ -532,9 +532,9 @@ export const PhonicsStepTestPlayer: React.FC<PhonicsStepTestPlayerProps> = ({
                     key={`miss_sw_${sw}`}
                     type="button"
                     onClick={() => speakEnglish(sw, 0.78, 1.06)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-rose-200 text-xs font-black text-rose-900 hover:bg-rose-50"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-danger-200 text-xs font-black text-danger-900 hover:bg-danger-50"
                   >
-                    <Volume2 className="w-3.5 h-3.5 text-rose-600" />
+                    <Volume2 className="w-3.5 h-3.5 text-danger-600" />
                     {sw} {meta ? `(${meta.shortMeaningKr})` : ""}
                   </button>
                 );
@@ -629,12 +629,12 @@ export const PhonicsStepTestPlayer: React.FC<PhonicsStepTestPlayerProps> = ({
       </div>
 
       {submitError && (
-        <div className="rounded-2xl bg-rose-50 border border-rose-200 p-3 text-xs font-bold text-rose-700 flex items-center justify-between">
+        <div className="rounded-2xl bg-danger-50 border border-danger-200 p-3 text-xs font-bold text-danger-700 flex items-center justify-between">
           <span>{submitError}</span>
           <button
             type="button"
             onClick={() => void advanceOrSubmit(correctCount)}
-            className="px-3 py-1 rounded-full bg-rose-600 text-white"
+            className="px-3 py-1 rounded-full bg-danger-600 text-white"
           >
             다시 저장
           </button>
@@ -669,9 +669,9 @@ export const PhonicsStepTestPlayer: React.FC<PhonicsStepTestPlayerProps> = ({
                 "surface-water-glass border-2 border-white hover:scale-105 text-slate-900";
               if (selectedChoice) {
                 if (isTarget) {
-                  cls = "bg-emerald-100 border-2 border-emerald-500 text-emerald-950 scale-105";
+                  cls = "bg-success-100 border-2 border-success-500 text-success-950 scale-105";
                 } else if (isPicked) {
-                  cls = "bg-rose-100 border-2 border-rose-400 text-rose-900";
+                  cls = "bg-danger-100 border-2 border-danger-400 text-danger-900";
                 } else {
                   cls = "bg-white/50 border-2 border-white text-slate-400 opacity-65";
                 }
@@ -733,9 +733,9 @@ export const PhonicsStepTestPlayer: React.FC<PhonicsStepTestPlayerProps> = ({
                 "bg-white/75 border-2 border-dashed border-sky-300 text-slate-400";
               if (letter) {
                 if (blendLocked === "correct") {
-                  slotCls = "bg-emerald-100 border-2 border-emerald-500 text-emerald-950 scale-105";
+                  slotCls = "bg-success-100 border-2 border-success-500 text-success-950 scale-105";
                 } else if (blendLocked === "wrong") {
-                  slotCls = "bg-rose-100 border-2 border-rose-400 text-rose-900";
+                  slotCls = "bg-danger-100 border-2 border-danger-400 text-danger-900";
                 } else {
                   slotCls = "bg-sky-100 border-2 border-sky-500 text-sky-950 shadow-sm";
                 }
@@ -763,8 +763,8 @@ export const PhonicsStepTestPlayer: React.FC<PhonicsStepTestPlayerProps> = ({
             <div
               className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-black ${
                 blendLocked === "correct"
-                  ? "bg-emerald-100 text-emerald-800"
-                  : "bg-rose-100 text-rose-800"
+                  ? "bg-success-100 text-success-800"
+                  : "bg-danger-100 text-danger-800"
               }`}
             >
               {blendLocked === "correct" ? (
@@ -831,8 +831,8 @@ export const PhonicsStepTestPlayer: React.FC<PhonicsStepTestPlayerProps> = ({
               let cls =
                 "bg-white/85 hover:bg-sky-50 border-2 border-white hover:border-sky-300 text-slate-900";
               if (selectedChoice) {
-                if (isTarget) cls = "bg-emerald-100 border-2 border-emerald-500 text-emerald-950 scale-105";
-                else if (isPicked) cls = "bg-rose-100 border-2 border-rose-400 text-rose-900";
+                if (isTarget) cls = "bg-success-100 border-2 border-success-500 text-success-950 scale-105";
+                else if (isPicked) cls = "bg-danger-100 border-2 border-danger-400 text-danger-900";
                 else cls = "bg-white/50 border-2 border-white text-slate-400";
               }
               return (
@@ -857,7 +857,7 @@ export const PhonicsStepTestPlayer: React.FC<PhonicsStepTestPlayerProps> = ({
       {(currentQ.kind === "sight_listen" || currentQ.kind === "sight_meaning") && (
         <div className="space-y-6 text-center">
           <div className="space-y-2">
-            <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-900 text-xs font-black">
+            <span className="px-3 py-1 rounded-full bg-success-100 text-success-900 text-xs font-black">
               사이트워드 챌린지
             </span>
             {currentQ.kind === "sight_listen" ? (
@@ -903,8 +903,8 @@ export const PhonicsStepTestPlayer: React.FC<PhonicsStepTestPlayerProps> = ({
               let cls =
                 "bg-white/85 hover:bg-sky-50 border-2 border-white hover:border-sky-300 text-slate-900";
               if (selectedChoice) {
-                if (isTarget) cls = "bg-emerald-100 border-2 border-emerald-500 text-emerald-950 scale-[1.02]";
-                else if (isPicked) cls = "bg-rose-100 border-2 border-rose-400 text-rose-900";
+                if (isTarget) cls = "bg-success-100 border-2 border-success-500 text-success-950 scale-[1.02]";
+                else if (isPicked) cls = "bg-danger-100 border-2 border-danger-400 text-danger-900";
                 else cls = "bg-white/50 border-2 border-white text-slate-400";
               }
               return (

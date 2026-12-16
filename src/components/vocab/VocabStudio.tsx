@@ -67,7 +67,7 @@ export const VocabStudio: React.FC<VocabStudioProps> = ({ user, onBackHome }) =>
         </div>
       ) : errorMsg || !vocabState ? (
         <div className="py-12 text-center space-y-3">
-          <p className="text-sm font-bold text-rose-700">
+          <p className="text-sm font-bold text-danger-700">
             {errorMsg || "데이터를 불러오지 못했습니다."}
           </p>
           <button

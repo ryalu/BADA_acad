@@ -15,9 +15,9 @@ function getBinTheme(color: "sky" | "rose" | "emerald" | "amber", isHovered: boo
   const ring = isHovered ? "ring-4 ring-sky-300 scale-[1.02]" : "";
   switch (color) {
     case "rose":
-      return `bg-rose-50/90 border-rose-300 text-rose-950 ${ring}`;
+      return `bg-danger-50/90 border-danger-300 text-danger-950 ${ring}`;
     case "emerald":
-      return `bg-emerald-50/90 border-emerald-300 text-emerald-950 ${ring}`;
+      return `bg-success-50/90 border-success-300 text-success-950 ${ring}`;
     case "amber":
       return `bg-amber-50/90 border-amber-300 text-amber-950 ${ring}`;
     default:
@@ -284,7 +284,7 @@ export const GrammarGameRoundView: React.FC<GrammarGameRoundViewProps> = ({
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-center gap-3.5 min-h-[108px] rounded-2xl bg-white/55 border border-white p-4">
               {remaining.length === 0 ? (
-                <span className="text-sm font-extrabold text-emerald-700">
+                <span className="text-sm font-extrabold text-success-700">
                   모두 알맞은 상자에 넣었어요!
                 </span>
               ) : (
@@ -470,14 +470,14 @@ export const GrammarGameRoundView: React.FC<GrammarGameRoundViewProps> = ({
       {round.type === "drag_jump" && (
         <div className="space-y-5">
           {jumpDone ? (
-            <div className="rounded-3xl bg-emerald-50/90 border-2 border-emerald-400 p-6 flex flex-wrap items-center justify-center gap-2.5">
+            <div className="rounded-3xl bg-success-50/90 border-2 border-success-400 p-6 flex flex-wrap items-center justify-center gap-2.5">
               {round.resultTokens.map((t, i) => (
                 <span
                   key={`${t}-${i}`}
                   className={`px-4 py-2.5 rounded-2xl storybook-font text-xl md:text-2xl font-black ${
                     i === 0
                       ? "bg-amber-100 border-2 border-amber-400 text-amber-950 scale-105"
-                      : "bg-white border border-emerald-200 text-slate-900"
+                      : "bg-white border border-success-200 text-slate-900"
                   }`}
                 >
                   {t}
@@ -574,7 +574,7 @@ export const GrammarGameRoundView: React.FC<GrammarGameRoundViewProps> = ({
                       isHovered
                         ? "surface-water-glass border-sky-500 ring-4 ring-sky-200 scale-[1.03]"
                         : matched
-                          ? "bg-emerald-50/90 border-emerald-400"
+                          ? "bg-success-50/90 border-success-400"
                           : "bg-white/85 border-white shadow-xs"
                     }`}
                   >
@@ -588,13 +588,13 @@ export const GrammarGameRoundView: React.FC<GrammarGameRoundViewProps> = ({
                     <div
                       className={`w-full min-h-[46px] rounded-2xl border-2 flex items-center justify-center px-3 py-1.5 ${
                         matched
-                          ? "bg-emerald-100 border-emerald-400 text-emerald-950"
+                          ? "bg-success-100 border-success-400 text-success-950"
                           : "border-dashed border-slate-300 bg-slate-50/80 text-slate-400"
                       }`}
                     >
                       {matched ? (
                         <span className="storybook-font text-xl font-black inline-flex items-center gap-1">
-                          <Check className="w-4 h-4 text-emerald-600" />
+                          <Check className="w-4 h-4 text-success-600" />
                           {matched}
                         </span>
                       ) : (
@@ -642,9 +642,9 @@ export const GrammarGameRoundView: React.FC<GrammarGameRoundViewProps> = ({
               const hit = tappedIndices.includes(idx);
               const colorCls =
                 round.badgeColor === "rose"
-                  ? "bg-rose-100 border-rose-500 text-rose-950"
+                  ? "bg-danger-100 border-danger-500 text-danger-950"
                   : round.badgeColor === "emerald"
-                    ? "bg-emerald-100 border-emerald-500 text-emerald-950"
+                    ? "bg-success-100 border-success-500 text-success-950"
                     : round.badgeColor === "amber"
                       ? "bg-amber-100 border-amber-500 text-amber-950"
                       : "bg-sky-100 border-sky-500 text-sky-950";
@@ -697,10 +697,10 @@ export const GrammarGameRoundView: React.FC<GrammarGameRoundViewProps> = ({
                     onClick={() => handleTapZone("fix-slot")}
                     className={`min-w-[100px] min-h-[52px] px-4 py-2 rounded-2xl border-2 storybook-font text-xl font-black inline-flex items-center justify-center transition ${
                       fixedWord
-                        ? "bg-emerald-100 border-emerald-500 text-emerald-950"
+                        ? "bg-success-100 border-success-500 text-success-950"
                         : isHovered
                           ? "bg-sky-100 border-sky-500 ring-4 ring-sky-200 text-sky-900"
-                          : "bg-rose-50 border-dashed border-rose-400 text-rose-700"
+                          : "bg-danger-50 border-dashed border-danger-400 text-danger-700"
                     }`}
                   >
                     {fixedWord || tok}
@@ -732,9 +732,9 @@ export const GrammarGameRoundView: React.FC<GrammarGameRoundViewProps> = ({
                   onPointerDown={(e) => startDrag(e, payload)}
                   className={`select-none min-h-[56px] px-6 py-3 rounded-2xl border-2 storybook-font text-lg md:text-xl font-black cursor-grab active:cursor-grabbing transition ${
                     isRight
-                      ? "bg-emerald-100 border-emerald-500 text-emerald-950"
+                      ? "bg-success-100 border-success-500 text-success-950"
                       : pickedOption === opt && feedbackState === "wrong"
-                        ? "bg-rose-50 border-rose-300 text-rose-800"
+                        ? "bg-danger-50 border-danger-300 text-danger-800"
                         : isLifted
                           ? "opacity-25 scale-95"
                           : "bg-white hover:bg-sky-50 border-white hover:border-sky-300 text-slate-900 shadow-xs"
@@ -808,9 +808,9 @@ export const GrammarGameRoundView: React.FC<GrammarGameRoundViewProps> = ({
                     opt.image ? "flex-col" : ""
                   } ${
                     isRight
-                      ? "bg-emerald-100 border-emerald-500 text-emerald-950 scale-[1.02]"
+                      ? "bg-success-100 border-success-500 text-success-950 scale-[1.02]"
                       : isSelected && feedbackState === "wrong"
-                        ? "bg-rose-50 border-rose-300 text-rose-800"
+                        ? "bg-danger-50 border-danger-300 text-danger-800"
                         : "bg-white/90 hover:bg-white border-white hover:border-sky-300 text-slate-900 shadow-xs"
                   }`}
                 >
@@ -831,8 +831,8 @@ export const GrammarGameRoundView: React.FC<GrammarGameRoundViewProps> = ({
 
       {/* Feedback Strip: Correct OR Popo Wrong Hint (ONLY on wrong attempt!) */}
       {feedbackState === "correct" && (
-        <div className="rounded-2xl bg-emerald-100/90 border border-emerald-300 px-4 py-3 flex items-center gap-2.5 text-sm font-black text-emerald-900">
-          <Check className="w-5 h-5 text-emerald-600 shrink-0" />
+        <div className="rounded-2xl bg-success-100/90 border border-success-300 px-4 py-3 flex items-center gap-2.5 text-sm font-black text-success-900">
+          <Check className="w-5 h-5 text-success-600 shrink-0" />
           <span>잘했어요! 다음 놀이로 넘어가요</span>
         </div>
       )}

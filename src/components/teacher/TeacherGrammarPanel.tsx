@@ -137,7 +137,7 @@ export const TeacherGrammarPanel: React.FC<TeacherGrammarPanelProps> = ({ studen
           <span
             className={`px-2.5 py-1 rounded-full font-bold border ${
               warmupDoneToday
-                ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                ? "bg-success-50 border-success-200 text-success-700"
                 : "bg-slate-50 border-slate-200 text-slate-500"
             }`}
           >
@@ -168,7 +168,7 @@ export const TeacherGrammarPanel: React.FC<TeacherGrammarPanelProps> = ({ studen
               key={stNum}
               className={`px-2.5 py-1 rounded-full text-[11px] font-bold border inline-flex items-center gap-1 ${
                 passed
-                  ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                  ? "bg-success-50 border-success-200 text-success-800"
                   : "bg-white border-[#e5dcc9] text-slate-500"
               }`}
             >
@@ -306,7 +306,7 @@ export const TeacherGrammarPanel: React.FC<TeacherGrammarPanelProps> = ({ studen
                 return (
                   <span
                     key={tag}
-                    className="px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800"
+                    className="px-2.5 py-1 rounded-full bg-danger-50 border border-danger-200 text-xs font-bold text-danger-800"
                   >
                     {tag} ({cnt}회{streak > 0 ? ` · 연속정답 ${streak}/3` : ""})
                   </span>

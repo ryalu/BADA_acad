@@ -443,7 +443,7 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
                 onClick={resetAndStartDaily}
                 className="py-3 px-4 rounded-2xl bg-white/85 hover:bg-white border border-slate-200 text-slate-800 text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <RotateCcw className="w-4 h-4 text-emerald-700" />
+                <RotateCcw className="w-4 h-4 text-success-700" />
                 파닉스 놀이 한 번 더 연습
               </button>
             </div>
@@ -502,12 +502,12 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
                       isSel
                         ? "btn-water-glass scale-110 ring-4 ring-sky-200 shadow-lg"
                         : isPracticed
-                          ? "surface-water-glass border-2 border-emerald-400 hover:scale-105"
+                          ? "surface-water-glass border-2 border-success-400 hover:scale-105"
                           : "surface-water-glass hover:scale-105"
                     }`}
                   >
                     {isPracticed && (
-                      <span className="absolute -top-1 -right-1 w-7 h-7 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-sm border-2 border-white">
+                      <span className="absolute -top-1 -right-1 w-7 h-7 rounded-full bg-success-500 text-white flex items-center justify-center shadow-sm border-2 border-white">
                         <CheckCircle2 className="w-4 h-4" />
                       </span>
                     )}
@@ -616,8 +616,8 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
               let cls =
                 "surface-water-glass border-2 border-white hover:scale-105 text-slate-900";
               if (phonemePicked) {
-                if (isTarget) cls = "bg-emerald-100 border-2 border-emerald-500 text-emerald-950 scale-105";
-                else if (isPicked) cls = "bg-rose-100 border-2 border-rose-400 text-rose-900";
+                if (isTarget) cls = "bg-success-100 border-2 border-success-500 text-success-950 scale-105";
+                else if (isPicked) cls = "bg-danger-100 border-2 border-danger-400 text-danger-900";
                 else cls = "bg-white/50 border-2 border-white text-slate-400 opacity-60";
               }
               return (
@@ -749,9 +749,9 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
               let slotCls = "bg-white/75 border-2 border-dashed border-sky-300 text-slate-400";
               if (letter) {
                 if (blendLocked === "correct") {
-                  slotCls = "bg-emerald-100 border-2 border-emerald-500 text-emerald-950 scale-105";
+                  slotCls = "bg-success-100 border-2 border-success-500 text-success-950 scale-105";
                 } else if (blendLocked === "wrong") {
-                  slotCls = "bg-rose-100 border-2 border-rose-400 text-rose-900";
+                  slotCls = "bg-danger-100 border-2 border-danger-400 text-danger-900";
                 } else {
                   slotCls = "bg-sky-100 border-2 border-sky-500 text-sky-950";
                 }
@@ -779,8 +779,8 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
             <div
               className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-black ${
                 blendLocked === "correct"
-                  ? "bg-emerald-100 text-emerald-800"
-                  : "bg-rose-100 text-rose-800"
+                  ? "bg-success-100 text-success-800"
+                  : "bg-danger-100 text-danger-800"
               }`}
             >
               {blendLocked === "correct" ? (
@@ -893,7 +893,7 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
       <div className="space-y-5">
         <div className="card-clear-glass rounded-3xl p-6 sm:p-8 max-w-2xl mx-auto text-center space-y-6">
           <div className="flex items-center justify-between">
-            <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-900 text-xs font-black">
+            <span className="px-3 py-1 rounded-full bg-success-100 text-success-900 text-xs font-black">
               3교시 · 오늘의 사이트워드 보고·말하기 ({sw.queueRole === "weak" ? "복습 단어" : "핵심 단어"})
             </span>
             <span className="px-3 py-1 rounded-full bg-white/80 text-sky-900 text-xs font-black">
@@ -949,7 +949,7 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
           </div>
 
           {cardSpeakingStatus && (
-            <div className="px-4 py-2 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-black text-emerald-800 inline-block">
+            <div className="px-4 py-2 rounded-full bg-success-50 border border-success-200 text-xs font-black text-success-800 inline-block">
               {cardSpeakingStatus}
             </div>
           )}
@@ -1041,8 +1041,8 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
               let cls =
                 "bg-white/85 hover:bg-sky-50 border-2 border-white hover:border-sky-300 text-slate-900";
               if (sightListenPicked) {
-                if (isTarget) cls = "bg-emerald-100 border-2 border-emerald-500 text-emerald-950 scale-[1.03]";
-                else if (isPicked) cls = "bg-rose-100 border-2 border-rose-400 text-rose-900";
+                if (isTarget) cls = "bg-success-100 border-2 border-success-500 text-success-950 scale-[1.03]";
+                else if (isPicked) cls = "bg-danger-100 border-2 border-danger-400 text-danger-900";
                 else cls = "bg-white/50 border-2 border-white text-slate-400";
               }
               return (
@@ -1093,7 +1093,7 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
       <div className="space-y-5">
         <div className="card-clear-glass rounded-3xl p-6 sm:p-8 max-w-2xl mx-auto text-center space-y-6">
           <div className="flex items-center justify-between">
-            <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-900 text-xs font-black">
+            <span className="px-3 py-1 rounded-full bg-success-100 text-success-900 text-xs font-black">
               3교시 · 사이트워드 뜻 찾기 퀴즈
             </span>
             <span className="px-3 py-1 rounded-full bg-white/80 text-sky-900 text-xs font-black">
@@ -1127,8 +1127,8 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
               let cls =
                 "bg-white/85 hover:bg-sky-50 border-2 border-white hover:border-sky-300 text-slate-900";
               if (sightMeaningPicked) {
-                if (isTarget) cls = "bg-emerald-100 border-2 border-emerald-500 text-emerald-950 scale-[1.03]";
-                else if (isPicked) cls = "bg-rose-100 border-2 border-rose-400 text-rose-900";
+                if (isTarget) cls = "bg-success-100 border-2 border-success-500 text-success-950 scale-[1.03]";
+                else if (isPicked) cls = "bg-danger-100 border-2 border-danger-400 text-danger-900";
                 else cls = "bg-white/50 border-2 border-white text-slate-400";
               }
               return (

@@ -396,10 +396,10 @@ export const GrammarUnitPlayer: React.FC<GrammarUnitPlayerProps> = ({
                 <span className="w-2.5 h-2.5 rounded-full bg-sky-500" /> 이름 말
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose-500" /> 움직임 말
+                <span className="w-2.5 h-2.5 rounded-full bg-danger-500" /> 움직임 말
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> 꾸며주는 말
+                <span className="w-2.5 h-2.5 rounded-full bg-success-500" /> 꾸며주는 말
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-amber-400" /> 위치 말

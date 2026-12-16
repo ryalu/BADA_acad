@@ -565,7 +565,7 @@ export const VocabGradingPage: React.FC = () => {
               <span className="text-xs font-semibold text-slate-700">{academyName}</span>
             )}
             {appliedAcademyCode && academyValid === false && (
-              <span className="text-xs font-medium text-rose-600">유효하지 않은 학원 코드입니다.</span>
+              <span className="text-xs font-medium text-danger-600">유효하지 않은 학원 코드입니다.</span>
             )}
           </form>
         )}
@@ -595,7 +595,7 @@ export const VocabGradingPage: React.FC = () => {
               </div>
             ) : catalogError ? (
               <div className="py-12 text-center space-y-3">
-                <p className="text-sm font-bold text-rose-700">{catalogError}</p>
+                <p className="text-sm font-bold text-danger-700">{catalogError}</p>
                 <button
                   type="button"
                   onClick={() => void loadCatalog()}
@@ -739,7 +739,7 @@ export const VocabGradingPage: React.FC = () => {
               </div>
             ) : unitError ? (
               <div className="py-12 text-center space-y-3">
-                <p className="text-sm font-bold text-rose-700">{unitError}</p>
+                <p className="text-sm font-bold text-danger-700">{unitError}</p>
                 <button
                   type="button"
                   onClick={clearSelectionState}

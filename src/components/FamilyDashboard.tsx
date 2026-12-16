@@ -352,7 +352,7 @@ export const FamilyDashboard: React.FC<FamilyDashboardProps> = ({
               </div>
             )}
 
-            {unlockErr && <p className="text-xs font-medium text-rose-600">{unlockErr}</p>}
+            {unlockErr && <p className="text-xs font-medium text-danger-600">{unlockErr}</p>}
 
             <button
               type="submit"
@@ -859,12 +859,12 @@ export const FamilyDashboard: React.FC<FamilyDashboardProps> = ({
         {activeTab === "manage" && (
           <div className="space-y-5">
             {manageErr && (
-              <div className="px-4 py-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+              <div className="px-4 py-2.5 rounded-lg bg-danger-50 border border-danger-200 text-xs font-medium text-danger-700">
                 {manageErr}
               </div>
             )}
             {manageMsg && (
-              <div className="px-4 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-700">
+              <div className="px-4 py-2.5 rounded-lg bg-success-50 border border-success-200 text-xs font-medium text-success-700">
                 {manageMsg}
               </div>
             )}
@@ -969,7 +969,7 @@ export const FamilyDashboard: React.FC<FamilyDashboardProps> = ({
                             type="button"
                             disabled={busyKey === `rm:${p.id}`}
                             onClick={() => void handleRemoveChild(p)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-danger-200 text-danger-700 hover:bg-danger-50 text-xs font-semibold cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" />
                             {isAcademyChild ? "연결 해제" : "프로필 삭제"}
@@ -1169,12 +1169,12 @@ export const FamilyDashboard: React.FC<FamilyDashboardProps> = ({
         {activeTab === "settings" && (
           <div className="max-w-2xl space-y-5">
             {settingsErr && (
-              <div className="px-4 py-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+              <div className="px-4 py-2.5 rounded-lg bg-danger-50 border border-danger-200 text-xs font-medium text-danger-700">
                 {settingsErr}
               </div>
             )}
             {settingsMsg && (
-              <div className="px-4 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-700">
+              <div className="px-4 py-2.5 rounded-lg bg-success-50 border border-success-200 text-xs font-medium text-success-700">
                 {settingsMsg}
               </div>
             )}
@@ -1289,7 +1289,7 @@ export const FamilyDashboard: React.FC<FamilyDashboardProps> = ({
                 <button
                   type="submit"
                   disabled={busyKey === "fam_del"}
-                  className="px-4 py-2 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer"
+                  className="px-4 py-2 rounded-lg border border-danger-300 bg-danger-50 hover:bg-danger-100 text-danger-700 text-xs font-semibold cursor-pointer"
                 >
                   가족 계정 삭제
                 </button>

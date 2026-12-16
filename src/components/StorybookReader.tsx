@@ -1251,7 +1251,7 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
                 onClick={handleToggleFullPlay}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
                   isFullPlaying
-                    ? "bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300"
+                    ? "bg-danger-100 hover:bg-danger-200 text-danger-800 border border-danger-300"
                     : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
                 }`}
               >
@@ -1297,7 +1297,7 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
                   className={`pt-4 first:pt-0 pl-3.5 py-1.5 border-l-2 transition cursor-pointer ${isActSent
                     ? "border-sky-600 bg-amber-50/45 rounded-r-lg"
                     : isDoneSent
-                      ? "border-emerald-400/70 text-slate-600"
+                      ? "border-success-400/70 text-slate-600"
                       : "border-transparent hover:border-stone-300"
                     }`}
                 >
@@ -1352,7 +1352,7 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
                               : isChunkActive
                                 ? "bg-sky-100 border-sky-600 text-sky-950"
                                 : isDoneWord
-                                  ? "text-teal-700 border-emerald-400"
+                                  ? "text-teal-700 border-success-400"
                                   : info.isCore
                                     ? "bg-sky-50/80 border-sky-400 text-slate-900 hover:bg-amber-100"
                                     : "border-dotted border-stone-300 hover:bg-amber-100"
@@ -1450,9 +1450,9 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
         {voiceStatus !== "idle" && (
           <div
             className={`text-xs font-semibold px-3 py-1.5 rounded-full border flex items-center gap-1.5 ${voiceStatus === "listening"
-              ? "bg-rose-50 text-rose-700 border-rose-200 animate-pulse"
+              ? "bg-danger-50 text-danger-700 border-danger-200 animate-pulse"
               : voiceStatus === "matched"
-                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                ? "bg-success-50 text-success-700 border-success-200"
                 : voiceStatus === "retry" || voiceStatus === "unsupported"
                   ? "bg-amber-50 text-amber-800 border-amber-200"
                   : "bg-sky-50 text-sky-700 border-sky-200"
@@ -1473,11 +1473,11 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
             </span>
             {voiceStatus === "listening" && (
               <span
-                className="w-14 h-2 rounded-full bg-rose-200/80 overflow-hidden inline-block"
+                className="w-14 h-2 rounded-full bg-danger-200/80 overflow-hidden inline-block"
                 aria-label="마이크 입력 세기"
               >
                 <span
-                  className="block h-full bg-rose-500 transition-all duration-75"
+                  className="block h-full bg-danger-500 transition-all duration-75"
                   style={{ width: `${Math.max(12, micLevel)}%` }}
                 />
               </span>
@@ -1504,7 +1504,7 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
             type="button"
             onClick={handleToggleVoicePractice}
             className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs md:text-sm font-bold transition shadow-sm ${
-              isAutoLoop ? "bg-rose-600 hover:bg-rose-700 text-white" : "btn-water-glass"
+              isAutoLoop ? "bg-danger-600 hover:bg-danger-700 text-white" : "btn-water-glass"
             }`}
           >
             {isAutoLoop ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -1541,7 +1541,7 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
               <button
                 type="button"
                 onClick={onGoToFlashcards}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs md:text-sm font-bold transition shadow-sm"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-success-600 hover:bg-success-700 text-white text-xs md:text-sm font-bold transition shadow-sm"
               >
                 단어 플래시카드
                 <ArrowRight className="w-4 h-4" />
