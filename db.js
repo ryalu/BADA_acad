@@ -473,5 +473,6 @@ module.exports = {
   recordStudyLog: studyLogsMod.recordStudyLog,
   recordAlphabetTraceLog: studyLogsMod.recordAlphabetTraceLog,
   resolveVocabWordLabels: studyLogsMod.resolveVocabWordLabels,
-  listStudentStudyLogs: studyLogsMod.listStudentStudyLogs
+  listStudentStudyLogs: studyLogsMod.listStudentStudyLogs,
+  getAcademyStudyLogSummary: studyLogsMod.getAcademyStudyLogSummary
 };

@@ -542,10 +542,135 @@ async function listStudentStudyLogs({
   return { logs, dailySummary, weakItemCounts };
 }
 
+async function getAcademyStudyLogSummary({
+  academyId,
+  startDate,
+  endDate
+} = {}) {
+  const cleanAcad = String(academyId || "").trim();
+  if (!cleanAcad) {
+    return { summaries: {} };
+  }
+
+  const safeStart = startDate ? normalizeDateStr(startDate) : null;
+  const safeEnd = endDate ? normalizeDateStr(endDate) : null;
+  const pgPool = getPgPool();
+
+  let rawRows = [];
+  if (pgPool) {
+    const conds = ["u.academy_id = $1", "u.deleted_at IS NULL"];
+    const params = [cleanAcad];
+    if (safeStart) {
+      params.push(safeStart);
+      conds.push(`l.study_date >= $${params.length}`);
+    }
+    if (safeEnd) {
+      params.push(safeEnd);
+      conds.push(`l.study_date <= $${params.length}`);
+    }
+    const { rows } = await pgPool.query(
+      `SELECT l.user_id, l.study_date, l.session_type, l.score_pct, l.weak_items_json
+       FROM student_study_logs l
+       INNER JOIN users u ON u.id = l.user_id
+       WHERE ${conds.join(" AND ")}
+       ORDER BY l.study_date DESC, l.id DESC`,
+      params
+    );
+    rawRows = rows;
+  } else {
+    const conds = ["u.academy_id = ?", "u.deleted_at IS NULL"];
+    const params = [cleanAcad];
+    if (safeStart) {
+      conds.push("l.study_date >= ?");
+      params.push(safeStart);
+    }
+    if (safeEnd) {
+      conds.push("l.study_date <= ?");
+      params.push(safeEnd);
+    }
+    rawRows = getSqliteDb()
+      .prepare(
+        `SELECT l.user_id, l.study_date, l.session_type, l.score_pct, l.weak_items_json
+         FROM student_study_logs l
+         INNER JOIN users u ON u.id = l.user_id
+         WHERE ${conds.join(" AND ")}
+         ORDER BY l.study_date DESC, l.id DESC`
+      )
+      .all(...params);
+  }
+
+  const userAgg = new Map();
+  for (const row of rawRows) {
+    const uid = String(row.user_id || "").trim();
+    if (!uid) continue;
+    let agg = userAgg.get(uid);
+    if (!agg) {
+      agg = {
+        dateSet: new Set(),
+        sessionSet: new Set(),
+        logCount: 0,
+        scoreSum: 0,
+        scoreCount: 0,
+        lastStudyDate: null,
+        weakMap: new Map()
+      };
+      userAgg.set(uid, agg);
+    }
+    const studyDate = String(row.study_date || "").trim();
+    if (studyDate) {
+      agg.dateSet.add(studyDate);
+      if (!agg.lastStudyDate || studyDate > agg.lastStudyDate) {
+        agg.lastStudyDate = studyDate;
+      }
+    }
+    if (row.session_type) {
+      agg.sessionSet.add(String(row.session_type));
+    }
+    agg.logCount += 1;
+    if (row.score_pct !== null && row.score_pct !== undefined) {
+      const scoreVal = Number(row.score_pct);
+      if (Number.isFinite(scoreVal)) {
+        agg.scoreSum += scoreVal;
+        agg.scoreCount += 1;
+      }
+    }
+    const weakList = parseJsonField(row.weak_items_json, []);
+    for (const rawWeak of Array.isArray(weakList) ? weakList : []) {
+      const display = String(rawWeak || "").trim();
+      if (!display) continue;
+      const key = display.toLowerCase();
+      const cur = agg.weakMap.get(key);
+      if (cur) {
+        cur.count += 1;
+      } else {
+        agg.weakMap.set(key, { item: display, count: 1 });
+      }
+    }
+  }
+
+  const summaries = {};
+  for (const [uid, agg] of userAgg.entries()) {
+    const topWeakItems = Array.from(agg.weakMap.values())
+      .sort((a, b) => b.count - a.count || a.item.localeCompare(b.item))
+      .slice(0, 3);
+    summaries[uid] = {
+      study_days: agg.dateSet.size,
+      log_count: agg.logCount,
+      avg_score_pct: agg.scoreCount > 0 ? Math.round(agg.scoreSum / agg.scoreCount) : null,
+      last_study_date: agg.lastStudyDate,
+      session_types: Array.from(agg.sessionSet),
+      top_weak_items: topWeakItems
+    };
+  }
+
+  return { summaries };
+}
+
 module.exports = {
   VALID_STUDY_SESSION_TYPES,
   resolveVocabWordLabels,
   recordStudyLog,
   recordAlphabetTraceLog,
-  listStudentStudyLogs
+  listStudentStudyLogs,
+  getAcademyStudyLogSummary
 };

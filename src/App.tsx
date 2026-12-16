@@ -441,15 +441,19 @@ export default function App() {
   // 2-B. Teacher Dashboard (/teacher*)
   if (authActorType === "teacher" && loggedTeacher) {
     const teacherTab: TeacherTab =
-      route.includes("/coaching") || route.includes("/reports")
+      route.includes("/coaching")
         ? "coaching"
-        : route.includes("/worksheets")
-          ? "worksheets"
-          : route.includes("/songs")
-            ? "songs"
-            : route.includes("/database")
-              ? "database"
-              : "home";
+        : route.includes("/reports")
+          ? "reports"
+          : route.includes("/worksheets")
+            ? "worksheets"
+            : route.includes("/songs")
+              ? "songs"
+              : route.includes("/database")
+                ? "database"
+                : route.includes("/settings")
+                  ? "settings"
+                  : "home";
 
     return (
       <>

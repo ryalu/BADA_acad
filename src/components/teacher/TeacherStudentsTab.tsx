@@ -1,17 +1,27 @@
 import React, { useEffect, useState } from "react";
-import { GraduationCap, RotateCcw, Save, Trash2, Upload, UserPlus } from "lucide-react";
+import { GraduationCap, RotateCcw, Save, Settings, Trash2, Upload, UserPlus, X } from "lucide-react";
 import type {
   Academy,
   AcademyJoinRequest,
+  AcademyStudySummaryMap,
   Book,
   StudentUser,
   TeacherAccount
 } from "../../types";
+import type { TeacherTab } from "../TeacherDashboard";
 import { ALL_BADA_LEVELS, getStudentCurrentWeek } from "../../utils/bookHelpers";
+import {
+  formatSimpleStageLabel,
+  getStageBandForLevel,
+  getWeekRangeForOffset,
+  STAGE_BANDS,
+  type StageBandId
+} from "../../utils/teacherHelpers";
 import { playSoftTone } from "../../utils/speech";
 import { StudentBulkImportModal } from "./StudentBulkImportModal";
 
 interface TeacherStudentsTabProps {
+  mode?: "students" | "settings";
   users: StudentUser[];
   teachers: TeacherAccount[];
   books: Book[];
@@ -20,7 +30,7 @@ interface TeacherStudentsTabProps {
   loggedTeacher: TeacherAccount;
   selectedUserId: string;
   onSelectStudent: (userId: string) => void;
-  onChangeTab: (tab: "home" | "coaching" | "worksheets" | "songs" | "database") => void;
+  onChangeTab: (tab: TeacherTab) => void;
   onDataUpdated: (payload: {
     users?: StudentUser[];
     teachers?: TeacherAccount[];
@@ -47,6 +57,7 @@ function toggleCcMode(
 }
 
 export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
+  mode = "students",
   users,
   teachers,
   books,
@@ -88,14 +99,16 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
   >({});
 
   const [showNewStudentForm, setShowNewStudentForm] = useState(false);
+  const [showNewStudentAdvanced, setShowNewStudentAdvanced] = useState(false);
   const [showBulkImportModal, setShowBulkImportModal] = useState(false);
   const [togglingAlphabetId, setTogglingAlphabetId] = useState<string | null>(null);
-  const [showTeacherSettings, setShowTeacherSettings] = useState(false);
+  const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
   const [studentSearch, setStudentSearch] = useState("");
-  const [studentLevelFilter, setStudentLevelFilter] = useState("ALL");
+  const [stageBandFilter, setStageBandFilter] = useState<"ALL" | StageBandId>("ALL");
   const [teacherFilter, setTeacherFilter] = useState<string>(
     isDirectorOrAdmin ? "ALL" : loggedTeacher.id
   );
+  const [weeklySummary, setWeeklySummary] = useState<AcademyStudySummaryMap>({});
 
   const [codeCopied, setCodeCopied] = useState(false);
   const [regeneratingCode, setRegeneratingCode] = useState(false);
@@ -161,6 +174,32 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
     setEdits(map);
   }, [users, teachers]);
 
+  useEffect(() => {
+    if (mode !== "students") return;
+    let active = true;
+    const week0 = getWeekRangeForOffset(0);
+    const loadWeeklySummary = async () => {
+      try {
+        const res = await fetch(
+          `/api/students/study-logs/summary?startDate=${encodeURIComponent(
+            week0.startDate
+          )}&endDate=${encodeURIComponent(week0.endDate)}`
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active && data.ok && data.summaries) {
+          setWeeklySummary(data.summaries as AcademyStudySummaryMap);
+        }
+      } catch {
+        // ignore transient network error
+      }
+    };
+    void loadWeeklySummary();
+    return () => {
+      active = false;
+    };
+  }, [mode, users.length]);
+
   const handleRegisterStudent = async () => {
     if (!stuName.trim()) {
       setStuMsg("등록할 학생 이름을 입력해 주세요.");
@@ -218,6 +257,7 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
     const data = await res.json();
     if (res.ok && data.ok) {
       onDataUpdated({ users: data.users });
+      setEditingStudentId(null);
       setStuMsg(
         data.bookChanged
           ? `'${u.name}' 학생의 원서가 변경되어 1주차부터 새로 시작합니다.`
@@ -283,6 +323,7 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
     const data = await res.json();
     if (res.ok && data.ok) {
       onDataUpdated({ users: data.users });
+      if (editingStudentId === u.id) setEditingStudentId(null);
       if (selectedUserId === u.id) {
         onSelectStudent(data.users?.[0]?.id || "");
       }
@@ -314,6 +355,7 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
     const data = await res.json();
     if (res.ok && data.ok) {
       onDataUpdated({ users: data.users });
+      if (editingStudentId === u.id) setEditingStudentId(null);
       if (selectedUserId === u.id) {
         onSelectStudent(data.users?.[0]?.id || "");
       }
@@ -556,7 +598,11 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
     teacherFilter === "ALL" ? users : users.filter((u) => u.teacher_id === teacherFilter);
   const myStudentCount = users.filter((u) => u.teacher_id === loggedTeacher.id).length;
   const filteredUsers = teacherFilteredUsers
-    .filter((u) => studentLevelFilter === "ALL" || u.level === studentLevelFilter)
+    .filter(
+      (u) =>
+        stageBandFilter === "ALL" ||
+        getStageBandForLevel(u.level).id === stageBandFilter
+    )
     .filter((u) => {
       const q = studentSearch.trim().toLowerCase();
       if (!q) return true;
@@ -566,390 +612,187 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
       );
     });
 
-  return (
-    <div className="space-y-6 max-w-6xl">
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#e5dcc9]">
-        <div>
-          <h2 className="text-2xl font-bold text-slate-900">학생 관리 &amp; 원서 배정</h2>
-          <p className="text-xs text-slate-600 mt-1">
-            재원생 {users.length}명 · 등록 원서 {books.length}권 · 원서를 새로 배정하면 1주차부터 자동 시작됩니다.
-          </p>
+  const transferBannerEl = issuedTransferCode && (
+    <div className="rounded-xl bg-[#fbf8f2] border border-[#0284c7] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div className="space-y-1">
+        <div className="font-bold text-slate-900">
+          {issuedTransferCode.studentName} 학생 일회용 이동 코드 (72시간 유효)
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setShowNewStudentForm((v) => !v);
-              setShowTeacherSettings(false);
-            }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full btn-slate-glass text-xs font-bold"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            {showNewStudentForm ? "등록 창 닫기" : "+ 신규 학생 등록"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowBulkImportModal(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold transition cursor-pointer"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            명단 일괄 등록
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setShowTeacherSettings((v) => !v);
-              setShowNewStudentForm(false);
-            }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-800 text-xs font-bold transition"
-          >
-            <GraduationCap className="w-3.5 h-3.5 text-sky-700" />
-            {showTeacherSettings
-              ? "계정 설정 닫기"
-              : isDirectorOrAdmin
-                ? "원장 · 강사 계정 설정"
-                : "내 강사 계정 설정"}
-          </button>
+        <div className="flex flex-wrap items-center gap-2 text-slate-600">
+          <code className="font-mono font-bold text-sm text-slate-900 bg-white border border-[#d8ceb8] px-2.5 py-0.5 rounded tracking-widest">
+            {issuedTransferCode.code}
+          </code>
+          {issuedTransferCode.expiresAt && (
+            <span>
+              만료:{" "}
+              {new Date(issuedTransferCode.expiresAt).toLocaleString("ko-KR", {
+                month: "2-digit",
+                day: "2-digit",
+                hour: "2-digit",
+                minute: "2-digit",
+                hour12: false
+              })}
+            </span>
+          )}
         </div>
       </div>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void handleCopyTransferCode()}
+          className="px-3 py-1.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white font-semibold cursor-pointer"
+        >
+          {transferCodeCopied ? "복사됨" : "코드 복사"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setIssuedTransferCode(null)}
+          className="px-2.5 py-1.5 rounded-lg bg-white border border-[#d8ceb8] text-slate-600 hover:text-slate-900 font-semibold cursor-pointer"
+        >
+          닫기
+        </button>
+      </div>
+    </div>
+  );
 
-      {academy && (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white border border-[#e5dcc9]">
-          <div className="flex flex-wrap items-center gap-3 text-xs">
-            <span className="font-bold text-slate-900">{academy.name}</span>
-            {academy.status !== "active" && (
-              <span className="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
-                {academy.status === "pending" ? "승인 대기" : "일시 정지"}
-              </span>
-            )}
-            <span className="text-slate-600">학원 초대 코드:</span>
-            {academy.join_code ? (
-              <code className="font-mono font-bold text-slate-900 bg-[#f2ece1] px-2.5 py-1 rounded-md tracking-wider">
-                {academy.join_code}
-              </code>
-            ) : (
-              <span className="text-slate-500 font-semibold">승인 후 자동 발급</span>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            {academy.join_code && (
-              <button
-                type="button"
-                onClick={handleCopyAcademyCode}
-                className="px-3 py-1.5 rounded-lg bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-800 text-xs font-semibold transition"
-              >
-                {codeCopied ? "복사됨" : "복사"}
-              </button>
-            )}
-            {isDirectorOrAdmin && (
-              <button
-                type="button"
-                onClick={handleRegenerateCode}
-                disabled={regeneratingCode}
-                className="px-3 py-1.5 rounded-lg border border-[#e5dcc9] bg-[#fbf8f2] hover:bg-[#f2ece1] text-slate-800 text-xs font-semibold disabled:opacity-60 transition"
-              >
-                {regeneratingCode ? "재발급 중..." : "코드 재발급"}
-              </button>
-            )}
-          </div>
+  if (mode === "settings") {
+    return (
+      <div className="space-y-6 max-w-5xl">
+        <div className="pb-4 border-b border-[#e5dcc9]">
+          <h2 className="text-2xl font-bold text-slate-900">학원 · 계정 설정</h2>
+          <p className="text-xs text-slate-600 mt-1">
+            학원 초대 코드 관리, 학생 가입 승인·전입 코드 등록, 원장 및 강사 계정을 관리합니다.
+          </p>
         </div>
-      )}
 
-      {issuedTransferCode && (
-        <div className="rounded-xl bg-[#fbf8f2] border border-[#0284c7] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="space-y-1">
-            <div className="font-bold text-slate-900">
-              {issuedTransferCode.studentName} 학생 일회용 이동 코드 (72시간 유효)
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-slate-600">
-              <code className="font-mono font-bold text-sm text-slate-900 bg-white border border-[#d8ceb8] px-2.5 py-0.5 rounded tracking-widest">
-                {issuedTransferCode.code}
-              </code>
-              {issuedTransferCode.expiresAt && (
-                <span>
-                  만료:{" "}
-                  {new Date(issuedTransferCode.expiresAt).toLocaleString("ko-KR", {
-                    month: "2-digit",
-                    day: "2-digit",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    hour12: false
-                  })}
+        {stuMsg && <p className="text-xs font-semibold text-sky-800">{stuMsg}</p>}
+        {tchMsg && <p className="text-xs font-semibold text-sky-700">{tchMsg}</p>}
+
+        {academy && (
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white border border-[#e5dcc9]">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <span className="font-bold text-slate-900">{academy.name}</span>
+              {academy.status !== "active" && (
+                <span className="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
+                  {academy.status === "pending" ? "승인 대기" : "일시 정지"}
                 </span>
+              )}
+              <span className="text-slate-600">학원 초대 코드:</span>
+              {academy.join_code ? (
+                <code className="font-mono font-bold text-slate-900 bg-[#f2ece1] px-2.5 py-1 rounded-md tracking-wider">
+                  {academy.join_code}
+                </code>
+              ) : (
+                <span className="text-slate-500 font-semibold">승인 후 자동 발급</span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              {academy.join_code && (
+                <button
+                  type="button"
+                  onClick={handleCopyAcademyCode}
+                  className="px-3 py-1.5 rounded-lg bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-800 text-xs font-semibold transition cursor-pointer"
+                >
+                  {codeCopied ? "복사됨" : "복사"}
+                </button>
+              )}
+              {isDirectorOrAdmin && (
+                <button
+                  type="button"
+                  onClick={handleRegenerateCode}
+                  disabled={regeneratingCode}
+                  className="px-3 py-1.5 rounded-lg border border-[#e5dcc9] bg-[#fbf8f2] hover:bg-[#f2ece1] text-slate-800 text-xs font-semibold disabled:opacity-60 transition cursor-pointer"
+                >
+                  {regeneratingCode ? "재발급 중..." : "코드 재발급"}
+                </button>
               )}
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleCopyTransferCode()}
-              className="px-3 py-1.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white font-semibold"
-            >
-              {transferCodeCopied ? "복사됨" : "코드 복사"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setIssuedTransferCode(null)}
-              className="px-2.5 py-1.5 rounded-lg bg-white border border-[#d8ceb8] text-slate-600 hover:text-slate-900 font-semibold"
-            >
-              닫기
-            </button>
-          </div>
-        </div>
-      )}
+        )}
 
-      {academy && (
-        <form
-          onSubmit={handleClaimTransferCode}
-          className="rounded-xl bg-white border border-[#e5dcc9] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
-        >
-          <span className="font-bold text-slate-800">전입 학생 코드 등록</span>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="text"
-              maxLength={12}
-              value={claimTransferCode}
-              onChange={(e) =>
-                setClaimTransferCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))
-              }
-              placeholder="이동 코드 8자리"
-              className="w-36 px-3 py-1.5 rounded-lg bg-[#fbf8f2] border border-[#d8ceb8] uppercase placeholder:normal-case focus:outline-none focus:border-[#0284c7]"
-            />
-            <input
-              type="text"
-              maxLength={30}
-              value={claimTransferName}
-              onChange={(e) => setClaimTransferName(e.target.value)}
-              placeholder="학생 이름"
-              className="w-32 px-3 py-1.5 rounded-lg bg-[#fbf8f2] border border-[#d8ceb8] focus:outline-none focus:border-[#0284c7]"
-            />
-            <button
-              type="submit"
-              disabled={claimingTransfer}
-              className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-semibold disabled:opacity-50"
-            >
-              {claimingTransfer ? "처리 중..." : "전입 수락"}
-            </button>
-          </div>
-        </form>
-      )}
+        {transferBannerEl}
 
-      {joinRequests.length > 0 && (
-        <div className="rounded-xl bg-white border border-[#e5dcc9] p-4 space-y-2.5">
-          <h3 className="text-sm font-bold text-slate-900">
-            학원 가입 승인 요청 ({joinRequests.length}건)
-          </h3>
-          <div className="divide-y divide-[#e5dcc9] border-t border-[#e5dcc9]">
-            {joinRequests.map((req) => (
-              <div
-                key={req.id}
-                className="py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <strong className="text-slate-900 text-sm">{req.student_name}</strong>
-                  <span className="text-slate-600">· {req.grade_label}</span>
-                  <span className="text-slate-600">· {req.level}</span>
-                  {req.email && <span className="text-slate-500">· {req.email}</span>}
+        {joinRequests.length > 0 && (
+          <div className="rounded-xl bg-white border border-[#e5dcc9] p-4 space-y-2.5">
+            <h3 className="text-sm font-bold text-slate-900">
+              학원 가입 승인 요청 ({joinRequests.length}건)
+            </h3>
+            <div className="divide-y divide-[#e5dcc9] border-t border-[#e5dcc9]">
+              {joinRequests.map((req) => (
+                <div
+                  key={req.id}
+                  className="py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <strong className="text-slate-900 text-sm">{req.student_name}</strong>
+                    <span className="text-slate-600">· {req.grade_label}</span>
+                    <span className="text-slate-600">· {req.level}</span>
+                    {req.email && <span className="text-slate-500">· {req.email}</span>}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={resolvingRequestId === req.id}
+                      onClick={() => void handleResolveJoinRequest(req.id, "approve")}
+                      className="px-3 py-1.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-semibold disabled:opacity-50 transition cursor-pointer"
+                    >
+                      수락
+                    </button>
+                    <button
+                      type="button"
+                      disabled={resolvingRequestId === req.id}
+                      onClick={() => void handleResolveJoinRequest(req.id, "reject")}
+                      className="px-3 py-1.5 rounded-lg border border-danger-200 bg-white hover:bg-danger-50 text-danger-700 text-xs font-semibold disabled:opacity-50 transition cursor-pointer"
+                    >
+                      거절
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={resolvingRequestId === req.id}
-                    onClick={() => void handleResolveJoinRequest(req.id, "approve")}
-                    className="px-3 py-1.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-semibold disabled:opacity-50 transition"
-                  >
-                    수락
-                  </button>
-                  <button
-                    type="button"
-                    disabled={resolvingRequestId === req.id}
-                    onClick={() => void handleResolveJoinRequest(req.id, "reject")}
-                    className="px-3 py-1.5 rounded-lg border border-danger-200 bg-white hover:bg-danger-50 text-danger-700 text-xs font-semibold disabled:opacity-50 transition"
-                  >
-                    거절
-                  </button>
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {showNewStudentForm && (
-        <div className="pb-6 border-b border-[#e5dcc9] space-y-4">
-          <h3 className="text-sm font-bold text-slate-900">신규 학생 등록</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">학생 이름</label>
+        {academy && (
+          <form
+            onSubmit={handleClaimTransferCode}
+            className="rounded-xl bg-white border border-[#e5dcc9] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+          >
+            <span className="font-bold text-slate-800">전입 학생 코드 등록</span>
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 type="text"
-                value={stuName}
-                onChange={(e) => setStuName(e.target.value)}
-                placeholder="예: 최유나"
-                className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-sky-500 text-sm"
+                maxLength={12}
+                value={claimTransferCode}
+                onChange={(e) =>
+                  setClaimTransferCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))
+                }
+                placeholder="이동 코드 8자리"
+                className="w-36 px-3 py-1.5 rounded-lg bg-[#fbf8f2] border border-[#d8ceb8] uppercase placeholder:normal-case focus:outline-none focus:border-[#0284c7]"
               />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
-                로그인 아이디 (선택)
-              </label>
               <input
                 type="text"
-                value={stuLoginId}
-                onChange={(e) => setStuLoginId(e.target.value)}
-                placeholder="동명이인 구분용"
-                className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-sky-500 text-sm"
+                maxLength={30}
+                value={claimTransferName}
+                onChange={(e) => setClaimTransferName(e.target.value)}
+                placeholder="학생 이름"
+                className="w-32 px-3 py-1.5 rounded-lg bg-[#fbf8f2] border border-[#d8ceb8] focus:outline-none focus:border-[#0284c7]"
               />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">학년</label>
-              <select
-                value={stuGrade}
-                onChange={(e) => {
-                  const nextG = e.target.value;
-                  setStuGrade(nextG);
-                  if (nextG.includes("유치부")) {
-                    setStuLevel("Pre-Level");
-                    if (books.some((b) => b.id === "ph_s1_b1")) {
-                      setStuBookId("ph_s1_b1");
-                    }
-                  }
-                }}
-                className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-sky-500 text-sm"
-              >
-                {[
-                  "유치부 (5세)",
-                  "유치부 (6세)",
-                  "유치부 (7세)",
-                  "초등 1학년",
-                  "초등 2학년",
-                  "초등 3학년",
-                  "초등 4학년",
-                  "초등 5학년",
-                  "초등 6학년",
-                  "중등 1학년",
-                  "중등 2학년",
-                  "중등 3학년"
-                ].map(
-                  (g) => (
-                    <option key={g} value={g}>
-                      {g}
-                    </option>
-                  )
-                )}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">배정 등급</label>
-              <select
-                value={stuLevel}
-                onChange={(e) => setStuLevel(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-sky-500 text-sm"
-              >
-                {ALL_BADA_LEVELS.map((lv) => (
-                  <option key={lv} value={lv}>
-                    {lv}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">배정 원서</label>
-              <select
-                value={stuBookId}
-                onChange={(e) => setStuBookId(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-sky-500 text-sm"
-              >
-                <option value="">미배정</option>
-                {books.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    [{b.level}] {b.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">클카 레벨</label>
-              <select
-                value={stuCc}
-                onChange={(e) => setStuCc(Number(e.target.value))}
-                className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-sky-500 text-sm"
-              >
-                {Array.from({ length: 26 }, (_, i) => i + 1).map((lv) => (
-                  <option key={lv} value={lv}>
-                    Level {lv}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">클카 단어 구성</label>
-              <div className="flex items-center gap-4 px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] text-sm">
-                <label className="inline-flex items-center gap-1.5 cursor-pointer select-none font-semibold text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={stuCcMode === "both" || stuCcMode === "phonics_only"}
-                    onChange={(e) =>
-                      setStuCcMode(toggleCcMode(stuCcMode, "phonics", e.target.checked))
-                    }
-                    className="w-4 h-4 accent-slate-700 rounded focus:outline-none"
-                  />
-                  파닉스
-                </label>
-                <label className="inline-flex items-center gap-1.5 cursor-pointer select-none font-semibold text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={stuCcMode === "both" || stuCcMode === "book_only"}
-                    onChange={(e) =>
-                      setStuCcMode(toggleCcMode(stuCcMode, "book", e.target.checked))
-                    }
-                    className="w-4 h-4 accent-slate-700 rounded focus:outline-none"
-                  />
-                  원서
-                </label>
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">담당 선생님</label>
-              <select
-                value={stuTeacherId}
-                onChange={(e) => setStuTeacherId(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-sky-500 text-sm"
-              >
-                {teachers.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">출석번호 (4자리)</label>
-              <input
-                type="text"
-                maxLength={4}
-                value={stuPin}
-                onChange={(e) => setStuPin(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-slate-500 text-sm"
-              />
-            </div>
-            <div className="flex items-end">
               <button
-                type="button"
-                onClick={handleRegisterStudent}
-                className="w-full py-2 px-4 rounded-full btn-slate-glass text-sm font-bold"
+                type="submit"
+                disabled={claimingTransfer}
+                className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-semibold disabled:opacity-50 cursor-pointer"
               >
-                등록 완료
+                {claimingTransfer ? "처리 중..." : "전입 수락"}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </form>
+        )}
 
-      {showTeacherSettings && (
-        <div className="pb-6 border-b border-[#e5dcc9] space-y-6">
+        <div className="bg-white border border-[#e5dcc9] rounded-2xl p-5 space-y-6">
           <div className="space-y-3">
-            <h3 className="text-sm font-bold text-slate-900">
+            <h3 className="text-sm font-bold text-slate-900 inline-flex items-center gap-1.5">
+              <GraduationCap className="w-4 h-4 text-sky-700" />
               {isDirectorOrAdmin ? "원장 계정 정보 수정" : "내 강사 계정 정보 수정"}
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
@@ -985,7 +828,7 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
                 type="button"
                 onClick={handleUpdateSelfProfile}
                 disabled={selfSaving}
-                className="py-2 px-4 rounded-full btn-slate-glass text-xs font-bold disabled:opacity-60"
+                className="py-2 px-4 rounded-full btn-slate-glass text-xs font-bold disabled:opacity-60 cursor-pointer"
               >
                 {selfSaving ? "저장 중..." : "계정 정보 저장"}
               </button>
@@ -1035,7 +878,7 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
                 <button
                   type="button"
                   onClick={handleRegisterTeacher}
-                  className="py-2 px-4 rounded-full btn-slate-glass text-xs font-bold"
+                  className="py-2 px-4 rounded-full btn-slate-glass text-xs font-bold cursor-pointer"
                 >
                   선생님 등록
                 </button>
@@ -1051,7 +894,7 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
                       <button
                         type="button"
                         onClick={() => void handleDeleteTeacher(t.id, t.name)}
-                        className="font-semibold text-danger-600 hover:underline"
+                        className="font-semibold text-danger-600 hover:underline cursor-pointer"
                       >
                         삭제
                       </button>
@@ -1061,19 +904,264 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
               </div>
             </div>
           )}
-          {tchMsg && <p className="text-xs font-semibold text-sky-700">{tchMsg}</p>}
+        </div>
+      </div>
+    );
+  }
+
+  const editingUser = editingStudentId
+    ? users.find((u) => u.id === editingStudentId) || null
+    : null;
+  const editingEd = editingUser
+    ? edits[editingUser.id] || {
+        level: editingUser.level,
+        bookId: editingUser.current_book_id || "",
+        cc: editingUser.classcard_level || 2,
+        ccMode: editingUser.classcard_mode || "both",
+        teacherId: editingUser.teacher_id || teachers[0]?.id || "",
+        pin: editingUser.pin_code || "1234",
+        loginId: editingUser.login_id || ""
+      }
+    : null;
+
+  return (
+    <div className="space-y-6 max-w-6xl">
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#e5dcc9]">
+        <div>
+          <h2 className="text-2xl font-bold text-slate-900">내 학생</h2>
+          <p className="text-xs text-slate-600 mt-1">
+            담당 {myStudentCount}명 · 전체 {users.length}명 · 학생 이름을 누르면 일별 진척도와 주간 리포트를 볼 수 있습니다.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowNewStudentForm((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full btn-slate-glass text-xs font-bold cursor-pointer"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            {showNewStudentForm ? "등록 창 닫기" : "+ 학생 등록"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowBulkImportModal(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold transition cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            명단 일괄 등록
+          </button>
+        </div>
+      </div>
+
+      {joinRequests.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs">
+          <span className="font-bold text-amber-900">
+            학원 가입 승인 요청 {joinRequests.length}건이 대기 중입니다.
+          </span>
+          <button
+            type="button"
+            onClick={() => onChangeTab("settings")}
+            className="px-3 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 font-bold hover:bg-amber-100 cursor-pointer"
+          >
+            확인하기
+          </button>
         </div>
       )}
 
+      {transferBannerEl}
       {stuMsg && <p className="text-xs font-semibold text-sky-800 py-1">{stuMsg}</p>}
 
+      {showNewStudentForm && (
+        <div className="bg-white border border-[#e5dcc9] rounded-2xl p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-slate-900">신규 학생 등록</h3>
+            <button
+              type="button"
+              onClick={() => setShowNewStudentAdvanced((v) => !v)}
+              className="text-xs font-bold text-sky-700 hover:underline cursor-pointer"
+            >
+              {showNewStudentAdvanced ? "세부 옵션 접기" : "세부 옵션 (로그인 ID · 클카)"}
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">학생 이름</label>
+              <input
+                type="text"
+                value={stuName}
+                onChange={(e) => setStuName(e.target.value)}
+                placeholder="예: 최유나"
+                className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-sky-500 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">학년</label>
+              <select
+                value={stuGrade}
+                onChange={(e) => {
+                  const nextG = e.target.value;
+                  setStuGrade(nextG);
+                  if (nextG.includes("유치부")) {
+                    setStuLevel("Pre-Level");
+                    if (books.some((b) => b.id === "ph_s1_b1")) {
+                      setStuBookId("ph_s1_b1");
+                    }
+                  }
+                }}
+                className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-sky-500 text-sm"
+              >
+                {[
+                  "유치부 (5세)",
+                  "유치부 (6세)",
+                  "유치부 (7세)",
+                  "초등 1학년",
+                  "초등 2학년",
+                  "초등 3학년",
+                  "초등 4학년",
+                  "초등 5학년",
+                  "초등 6학년",
+                  "중등 1학년",
+                  "중등 2학년",
+                  "중등 3학년"
+                ].map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">배정 등급</label>
+              <select
+                value={stuLevel}
+                onChange={(e) => setStuLevel(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-sky-500 text-sm"
+              >
+                {ALL_BADA_LEVELS.map((lv) => (
+                  <option key={lv} value={lv}>
+                    {lv}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">배정 원서</label>
+              <select
+                value={stuBookId}
+                onChange={(e) => setStuBookId(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-sky-500 text-sm"
+              >
+                <option value="">미배정</option>
+                {books.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    [{b.level}] {b.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">담당 선생님</label>
+              <select
+                value={stuTeacherId}
+                onChange={(e) => setStuTeacherId(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-sky-500 text-sm"
+              >
+                {teachers.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1">출석번호 (4자리)</label>
+              <input
+                type="text"
+                maxLength={4}
+                value={stuPin}
+                onChange={(e) => setStuPin(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-slate-500 text-sm"
+              />
+            </div>
+
+            {showNewStudentAdvanced && (
+              <>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    로그인 아이디 (선택)
+                  </label>
+                  <input
+                    type="text"
+                    value={stuLoginId}
+                    onChange={(e) => setStuLoginId(e.target.value)}
+                    placeholder="동명이인 구분용"
+                    className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-sky-500 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">클카 레벨</label>
+                  <select
+                    value={stuCc}
+                    onChange={(e) => setStuCc(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] focus:outline-none focus:border-sky-500 text-sm"
+                  >
+                    {Array.from({ length: 26 }, (_, i) => i + 1).map((lv) => (
+                      <option key={lv} value={lv}>
+                        Level {lv}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">클카 단어 구성</label>
+                  <div className="flex items-center gap-4 px-3 py-2 rounded-lg bg-[#fbf8f2]/80 border border-[#e5dcc9] text-sm">
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer select-none font-semibold text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={stuCcMode === "both" || stuCcMode === "phonics_only"}
+                        onChange={(e) =>
+                          setStuCcMode(toggleCcMode(stuCcMode, "phonics", e.target.checked))
+                        }
+                        className="w-4 h-4 accent-slate-700 rounded focus:outline-none"
+                      />
+                      파닉스
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer select-none font-semibold text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={stuCcMode === "both" || stuCcMode === "book_only"}
+                        onChange={(e) =>
+                          setStuCcMode(toggleCcMode(stuCcMode, "book", e.target.checked))
+                        }
+                        className="w-4 h-4 accent-slate-700 rounded focus:outline-none"
+                      />
+                      원서
+                    </label>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={handleRegisterStudent}
+              className="py-2 px-5 rounded-full btn-slate-glass text-xs font-bold cursor-pointer"
+            >
+              등록 완료
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Filter Bar (4 Stage Bands) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center gap-1 pr-2 mr-1 border-r border-[#e5dcc9]">
             <button
               type="button"
               onClick={() => setTeacherFilter(loggedTeacher.id)}
-              className={`px-3 py-1 rounded-full text-xs font-bold transition ${
+              className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
                 teacherFilter === loggedTeacher.id
                   ? "bg-[#0284c7] text-white"
                   : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
@@ -1084,7 +1172,7 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
             <button
               type="button"
               onClick={() => setTeacherFilter("ALL")}
-              className={`px-3 py-1 rounded-full text-xs font-bold transition ${
+              className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
                 teacherFilter === "ALL"
                   ? "bg-[#0284c7] text-white"
                   : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
@@ -1093,278 +1181,170 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
               전체 학생 ({users.length})
             </button>
           </div>
-          {["ALL", ...ALL_BADA_LEVELS].map((lv) => {
-            const count =
-              lv === "ALL"
-                ? teacherFilteredUsers.length
-                : teacherFilteredUsers.filter((u) => u.level === lv).length;
-            if (lv !== "ALL" && count === 0) return null;
+
+          <button
+            type="button"
+            onClick={() => setStageBandFilter("ALL")}
+            className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
+              stageBandFilter === "ALL"
+                ? "btn-slate-glass"
+                : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
+            }`}
+          >
+            전체 ({teacherFilteredUsers.length})
+          </button>
+          {STAGE_BANDS.map((band) => {
+            const count = teacherFilteredUsers.filter(
+              (u) => getStageBandForLevel(u.level).id === band.id
+            ).length;
+            if (count === 0) return null;
             return (
               <button
-                key={lv}
+                key={band.id}
                 type="button"
-                onClick={() => setStudentLevelFilter(lv)}
-                className={`px-3 py-1 rounded-full text-xs font-bold transition ${
-                  studentLevelFilter === lv
+                onClick={() => setStageBandFilter(band.id)}
+                className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
+                  stageBandFilter === band.id
                     ? "btn-slate-glass"
                     : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
                 }`}
               >
-                {lv === "ALL" ? `전체 (${count})` : `${lv} (${count})`}
+                {band.titleKr} ({count})
               </button>
             );
           })}
         </div>
+
         <input
           type="text"
           value={studentSearch}
           onChange={(e) => setStudentSearch(e.target.value)}
           placeholder="학생 이름 · ID 검색..."
-          className="px-3.5 py-1.5 rounded-full bg-[#fbf8f2]/80 border border-[#e5dcc9] text-xs w-48 focus:outline-none focus:border-slate-500"
+          className="px-3.5 py-1.5 rounded-full bg-white border border-[#e5dcc9] text-xs w-48 focus:outline-none focus:border-sky-500"
         />
       </div>
 
-      <div className="overflow-x-auto border-y border-[#e5dcc9]">
+      {/* Simplified 5-Column Student Table */}
+      <div className="bg-white border border-[#e5dcc9] rounded-2xl overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="border-b border-[#e5dcc9] text-[11px] font-bold text-slate-500 uppercase">
-              <th className="py-3 pr-3">학생</th>
-              <th className="py-3 px-2">배정 등급</th>
-              <th className="py-3 px-2">배정 원서</th>
-              <th className="py-3 px-2">클카</th>
-              <th className="py-3 px-2">클카 구성</th>
-              <th className="py-3 px-2 text-center whitespace-nowrap">알파벳</th>
-              <th className="py-3 px-2">담당 선생님</th>
-              <th className="py-3 px-2">PIN</th>
-              <th className="py-3 px-2">진도</th>
-              <th className="py-3 pl-2 text-right">관리</th>
+            <tr className="border-b border-[#e5dcc9] bg-[#fbf8f2] text-[11px] font-bold text-slate-500">
+              <th className="py-3 px-4">학생</th>
+              <th className="py-3 px-3">단계</th>
+              <th className="py-3 px-3">현재 원서 · 진도</th>
+              <th className="py-3 px-3">이번 주 학습</th>
+              <th className="py-3 px-4 text-right">관리</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#e5dcc9]">
             {filteredUsers.length === 0 ? (
               <tr>
-                <td colSpan={10} className="py-8 text-center text-xs text-slate-500">
+                <td colSpan={5} className="py-10 text-center text-xs text-slate-500">
                   표시할 학생이 없습니다.
                 </td>
               </tr>
             ) : (
               filteredUsers.map((u) => {
-                const ed = edits[u.id] || {
-                  level: u.level,
-                  bookId: u.current_book_id || "",
-                  cc: u.classcard_level || 2,
-                  ccMode: u.classcard_mode || "both",
-                  teacherId: u.teacher_id || teachers[0]?.id || "",
-                  pin: u.pin_code || "1234",
-                  loginId: u.login_id || ""
-                };
                 const activeWk = getStudentCurrentWeek(u);
                 const wkProg = (u[`progress_w${activeWk}` as keyof StudentUser] as number) || 0;
                 const repeats = Math.min(5, Math.floor(wkProg / 20));
+                const currentBookObj = u.current_book_id
+                  ? books.find((b) => b.id === u.current_book_id)
+                  : undefined;
+                const wkSum = weeklySummary[u.id];
+
                 return (
-                  <tr key={u.id} className="hover:bg-[#f4efe5]/55 transition">
-                    <td className="py-3 pr-3 whitespace-nowrap">
+                  <tr key={u.id} className="hover:bg-[#fbf8f2]/80 transition">
+                    <td className="py-3.5 px-4 whitespace-nowrap">
                       <button
                         type="button"
                         onClick={() => {
                           onSelectStudent(u.id);
                           onChangeTab("coaching");
                         }}
-                        className="text-left group block"
+                        className="text-left group cursor-pointer"
                       >
                         <div className="text-sm font-bold text-slate-900 group-hover:text-sky-700 transition">
                           {u.name}
                         </div>
-                        <div className="text-[11px] text-slate-500">{u.grade_label}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {u.grade_label}
+                          {u.login_id ? ` · ${u.login_id}` : ""}
+                        </div>
                       </button>
-                      <input
-                        type="text"
-                        value={ed.loginId}
-                        onChange={(e) =>
-                          setEdits({ ...edits, [u.id]: { ...ed, loginId: e.target.value } })
-                        }
-                        placeholder="로그인ID(선택)"
-                        className="mt-1 w-24 px-1.5 py-0.5 rounded border border-[#e5dcc9] bg-[#fbf8f2]/80 focus:outline-none focus:border-sky-500 text-[11px] text-slate-700"
-                      />
                     </td>
-                    <td className="py-3 px-2">
-                      <select
-                        value={ed.level}
-                        onChange={(e) =>
-                          setEdits({ ...edits, [u.id]: { ...ed, level: e.target.value } })
-                        }
-                        className="px-2 py-1.5 rounded-lg border border-[#e5dcc9] focus:outline-none focus:border-sky-500 bg-[#fbf8f2]/65 hover:bg-[#fbf8f2]/95 text-xs font-semibold"
-                      >
-                        {ALL_BADA_LEVELS.map((lv) => (
-                          <option key={lv} value={lv}>
-                            {lv}
-                          </option>
-                        ))}
-                      </select>
+
+                    <td className="py-3.5 px-3 whitespace-nowrap">
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#f2ece1] text-slate-800 text-xs font-bold">
+                        {formatSimpleStageLabel(u.level)}
+                      </span>
+                      {u.alphabet_enabled && (
+                        <span className="ml-1.5 inline-flex items-center px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-800 text-[10px] font-bold">
+                          알파벳
+                        </span>
+                      )}
                     </td>
-                    <td className="py-3 px-2">
-                      <select
-                        value={ed.bookId}
-                        onChange={(e) =>
-                          setEdits({ ...edits, [u.id]: { ...ed, bookId: e.target.value } })
-                        }
-                        className="px-2 py-1.5 rounded-lg border border-[#e5dcc9] focus:outline-none focus:border-sky-500 bg-[#fbf8f2]/65 hover:bg-[#fbf8f2]/95 text-xs font-semibold max-w-[180px]"
-                      >
-                        <option value="">미배정</option>
-                        {books.map((b) => (
-                          <option key={b.id} value={b.id}>
-                            [{b.level}] {b.title}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="py-3 px-2">
-                      <select
-                        value={ed.cc}
-                        onChange={(e) =>
-                          setEdits({ ...edits, [u.id]: { ...ed, cc: Number(e.target.value) } })
-                        }
-                        className="px-2 py-1.5 rounded-lg border border-[#e5dcc9] focus:outline-none focus:border-sky-500 bg-[#fbf8f2]/65 hover:bg-[#fbf8f2]/95 text-xs font-semibold"
-                      >
-                        {Array.from({ length: 26 }, (_, i) => i + 1).map((lv) => (
-                          <option key={lv} value={lv}>
-                            Lv.{lv}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="py-3 px-2 whitespace-nowrap">
-                      <div className="inline-flex items-center gap-2.5 px-2 py-1.5 rounded-lg border border-[#e5dcc9] bg-[#fbf8f2]/65 text-xs font-semibold text-slate-700">
-                        <label className="inline-flex items-center gap-1 cursor-pointer select-none">
-                          <input
-                            type="checkbox"
-                            checked={ed.ccMode === "both" || ed.ccMode === "phonics_only"}
-                            onChange={(e) =>
-                              setEdits({
-                                ...edits,
-                                [u.id]: {
-                                  ...ed,
-                                  ccMode: toggleCcMode(ed.ccMode, "phonics", e.target.checked)
-                                }
-                              })
-                            }
-                            className="w-3.5 h-3.5 accent-slate-700 rounded focus:outline-none"
-                          />
-                          파닉스
-                        </label>
-                        <label className="inline-flex items-center gap-1 cursor-pointer select-none">
-                          <input
-                            type="checkbox"
-                            checked={ed.ccMode === "both" || ed.ccMode === "book_only"}
-                            onChange={(e) =>
-                              setEdits({
-                                ...edits,
-                                [u.id]: {
-                                  ...ed,
-                                  ccMode: toggleCcMode(ed.ccMode, "book", e.target.checked)
-                                }
-                              })
-                            }
-                            className="w-3.5 h-3.5 accent-slate-700 rounded focus:outline-none"
-                          />
-                          원서
-                        </label>
+
+                    <td className="py-3.5 px-3">
+                      <div className="text-xs font-bold text-slate-800 max-w-[230px] truncate">
+                        {currentBookObj ? currentBookObj.title : "미배정"}
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                        {currentBookObj ? `${activeWk}주차 · ${repeats}/5회` : "배정 전"}
                       </div>
                     </td>
-                    <td className="py-3 px-2 text-center whitespace-nowrap">
-                      <button
-                        type="button"
-                        disabled={togglingAlphabetId === u.id}
-                        onClick={() => void handleToggleAlphabet(u)}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold transition cursor-pointer disabled:opacity-50 ${
-                          u.alphabet_enabled
-                            ? "bg-sky-600 text-white hover:bg-sky-700"
-                            : "bg-[#f2ece1] text-slate-600 hover:bg-[#e8dfd1]"
-                        }`}
-                      >
-                        {u.alphabet_enabled ? "ON" : "OFF"}
-                      </button>
+
+                    <td className="py-3.5 px-3 whitespace-nowrap">
+                      {wkSum && wkSum.log_count > 0 ? (
+                        <div className="space-y-0.5">
+                          <div className="text-xs font-extrabold text-success-700">
+                            {wkSum.study_days}/7일 · {wkSum.log_count}회
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {wkSum.avg_score_pct !== null && wkSum.avg_score_pct !== undefined
+                              ? `평균 ${wkSum.avg_score_pct}%`
+                              : "활동 완료"}
+                            {wkSum.top_weak_items.length > 0 && (
+                              <span className="ml-1.5 font-bold text-danger-700">
+                                보강 {wkSum.top_weak_items.length}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-xs font-medium text-slate-400">기록 없음</span>
+                      )}
                     </td>
-                    <td className="py-3 px-2">
-                      <select
-                        value={ed.teacherId}
-                        onChange={(e) =>
-                          setEdits({ ...edits, [u.id]: { ...ed, teacherId: e.target.value } })
-                        }
-                        className="px-2 py-1.5 rounded-lg border border-[#e5dcc9] focus:outline-none focus:border-sky-500 bg-[#fbf8f2]/65 hover:bg-[#fbf8f2]/95 text-xs font-semibold max-w-[120px]"
-                      >
-                        {teachers.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="py-3 px-2">
-                      <input
-                        type="text"
-                        maxLength={4}
-                        value={ed.pin}
-                        onChange={(e) =>
-                          setEdits({ ...edits, [u.id]: { ...ed, pin: e.target.value } })
-                        }
-                        className="w-13 px-1.5 py-1.5 rounded-lg border border-[#e5dcc9] focus:outline-none focus:border-sky-500 bg-[#fbf8f2]/65 hover:bg-[#fbf8f2]/95 text-xs font-semibold text-center"
-                      />
-                    </td>
-                    <td className="py-3 px-2 whitespace-nowrap">
+
+                    <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
                       <button
                         type="button"
                         onClick={() => {
                           onSelectStudent(u.id);
                           onChangeTab("coaching");
                         }}
-                        className="text-xs font-bold text-sky-700 hover:underline"
-                        title="학습 관리에서 진도 직접 수정"
+                        className="px-3 py-1.5 rounded-full btn-slate-glass text-xs font-bold cursor-pointer"
                       >
-                        {activeWk}주차 · {repeats}/5회
-                      </button>
-                    </td>
-                    <td className="py-3 pl-2 text-right whitespace-nowrap space-x-1">
-                      <button
-                        type="button"
-                        onClick={() => handleSaveStudentAssign(u)}
-                        className="inline-flex items-center justify-center p-1.5 rounded-full btn-slate-glass"
-                        title="저장"
-                      >
-                        <Save className="w-3.5 h-3.5" />
+                        학습 보기
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleResetWeek1(u)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700 text-xs font-semibold"
-                        title="1주차로 초기화"
+                        onClick={() => {
+                          onSelectStudent(u.id);
+                          onChangeTab("reports");
+                        }}
+                        className="px-3 py-1.5 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-800 text-xs font-bold cursor-pointer"
                       >
-                        <RotateCcw className="w-3 h-3" />
+                        리포트
                       </button>
                       <button
                         type="button"
-                        disabled={issuingCodeForId === u.id}
-                        onClick={() => void handleIssueTransferCode(u)}
-                        className="inline-flex items-center px-2 py-1 rounded-full bg-[#fbf8f2] hover:bg-[#e8dfd1] border border-[#e5dcc9] text-slate-700 text-[11px] font-semibold disabled:opacity-50"
-                        title="일회용 72시간 전입/가족연결 코드 발급"
+                        onClick={() => setEditingStudentId(u.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white border border-[#e5dcc9] hover:bg-[#f2ece1] text-slate-700 text-xs font-bold cursor-pointer"
+                        title="학생 세부 설정"
                       >
-                        이동코드
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDetachStudent(u)}
-                        className="inline-flex items-center px-2 py-1 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700 text-[11px] font-semibold"
-                        title="학원 소속 해제 (개인 회원 전환)"
-                      >
-                        퇴원
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteStudent(u)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full hover:bg-danger-50 text-danger-600 text-xs font-semibold"
-                        title="학생 영구 삭제"
-                      >
-                        <Trash2 className="w-3 h-3" />
+                        <Settings className="w-3.5 h-3.5" />
+                        설정
                       </button>
                     </td>
                   </tr>
@@ -1374,6 +1354,256 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
           </tbody>
         </table>
       </div>
+
+      {/* Student Detail Settings Modal */}
+      {editingUser && editingEd && (
+        <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#fdfaf2] border border-[#e5dcc9] rounded-2xl max-w-xl w-full p-5 md:p-6 space-y-5 shadow-xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#e5dcc9]">
+              <div>
+                <h3 className="text-base font-black text-slate-900">
+                  {editingUser.name} 세부 설정
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {editingUser.grade_label} · 현재 {formatSimpleStageLabel(editingUser.level)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingStudentId(null)}
+                className="p-1.5 rounded-lg hover:bg-[#f2ece1] text-slate-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">배정 등급</label>
+                <select
+                  value={editingEd.level}
+                  onChange={(e) =>
+                    setEdits({
+                      ...edits,
+                      [editingUser.id]: { ...editingEd, level: e.target.value }
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-[#e5dcc9] bg-white font-semibold"
+                >
+                  {ALL_BADA_LEVELS.map((lv) => (
+                    <option key={lv} value={lv}>
+                      {lv}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">담당 선생님</label>
+                <select
+                  value={editingEd.teacherId}
+                  onChange={(e) =>
+                    setEdits({
+                      ...edits,
+                      [editingUser.id]: { ...editingEd, teacherId: e.target.value }
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-[#e5dcc9] bg-white font-semibold"
+                >
+                  {teachers.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block font-bold text-slate-600 mb-1">배정 원서</label>
+                <select
+                  value={editingEd.bookId}
+                  onChange={(e) =>
+                    setEdits({
+                      ...edits,
+                      [editingUser.id]: { ...editingEd, bookId: e.target.value }
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-[#e5dcc9] bg-white font-semibold"
+                >
+                  <option value="">미배정</option>
+                  {books.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      [{b.level}] {b.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">로그인 아이디</label>
+                <input
+                  type="text"
+                  value={editingEd.loginId}
+                  onChange={(e) =>
+                    setEdits({
+                      ...edits,
+                      [editingUser.id]: { ...editingEd, loginId: e.target.value }
+                    })
+                  }
+                  placeholder="로그인 ID"
+                  className="w-full px-3 py-2 rounded-lg border border-[#e5dcc9] bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">출석번호 (4자리 PIN)</label>
+                <input
+                  type="text"
+                  maxLength={4}
+                  value={editingEd.pin}
+                  onChange={(e) =>
+                    setEdits({
+                      ...edits,
+                      [editingUser.id]: { ...editingEd, pin: e.target.value }
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-[#e5dcc9] bg-white font-semibold"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">클카 레벨</label>
+                <select
+                  value={editingEd.cc}
+                  onChange={(e) =>
+                    setEdits({
+                      ...edits,
+                      [editingUser.id]: { ...editingEd, cc: Number(e.target.value) }
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-[#e5dcc9] bg-white font-semibold"
+                >
+                  {Array.from({ length: 26 }, (_, i) => i + 1).map((lv) => (
+                    <option key={lv} value={lv}>
+                      Level {lv}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">클카 단어 구성</label>
+                <div className="flex items-center gap-4 px-3 py-2 rounded-lg border border-[#e5dcc9] bg-white font-semibold text-slate-700">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={editingEd.ccMode === "both" || editingEd.ccMode === "phonics_only"}
+                      onChange={(e) =>
+                        setEdits({
+                          ...edits,
+                          [editingUser.id]: {
+                            ...editingEd,
+                            ccMode: toggleCcMode(editingEd.ccMode, "phonics", e.target.checked)
+                          }
+                        })
+                      }
+                      className="w-3.5 h-3.5 accent-slate-700 rounded"
+                    />
+                    파닉스
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={editingEd.ccMode === "both" || editingEd.ccMode === "book_only"}
+                      onChange={(e) =>
+                        setEdits({
+                          ...edits,
+                          [editingUser.id]: {
+                            ...editingEd,
+                            ccMode: toggleCcMode(editingEd.ccMode, "book", e.target.checked)
+                          }
+                        })
+                      }
+                      className="w-3.5 h-3.5 accent-slate-700 rounded"
+                    />
+                    원서
+                  </label>
+                </div>
+              </div>
+
+              <div className="sm:col-span-2 flex items-center justify-between px-3 py-2.5 rounded-xl bg-white border border-[#e5dcc9]">
+                <span className="font-bold text-slate-700">알파벳 A–Z 기초 세션</span>
+                <button
+                  type="button"
+                  disabled={togglingAlphabetId === editingUser.id}
+                  onClick={() => void handleToggleAlphabet(editingUser)}
+                  className={`px-3 py-1 rounded-full text-xs font-extrabold transition cursor-pointer disabled:opacity-50 ${
+                    editingUser.alphabet_enabled
+                      ? "bg-sky-600 text-white hover:bg-sky-700"
+                      : "bg-[#f2ece1] text-slate-600 hover:bg-[#e8dfd1]"
+                  }`}
+                >
+                  {editingUser.alphabet_enabled ? "ON" : "OFF"}
+                </button>
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-[#e5dcc9] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleResetWeek1(editingUser)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700 text-xs font-semibold cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  1주차 초기화
+                </button>
+                <button
+                  type="button"
+                  disabled={issuingCodeForId === editingUser.id}
+                  onClick={() => void handleIssueTransferCode(editingUser)}
+                  className="inline-flex items-center px-2.5 py-1.5 rounded-full bg-white hover:bg-[#f2ece1] border border-[#e5dcc9] text-slate-700 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  이동코드 발급
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDetachStudent(editingUser)}
+                  className="inline-flex items-center px-2.5 py-1.5 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700 text-xs font-semibold cursor-pointer"
+                >
+                  퇴원
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteStudent(editingUser)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full hover:bg-danger-50 text-danger-600 text-xs font-semibold cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  삭제
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingStudentId(null)}
+                  className="px-3.5 py-2 rounded-full bg-white border border-[#e5dcc9] text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
+                >
+                  닫기
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSaveStudentAssign(editingUser)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full btn-slate-glass text-xs font-bold cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  저장
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showBulkImportModal && (
         <StudentBulkImportModal

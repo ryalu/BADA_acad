@@ -19,6 +19,7 @@ import type {
   StudentUser,
   TeacherAccount
 } from "../../types";
+import type { TeacherTab } from "../TeacherDashboard";
 import { extractYouTubeVideoId, resolveStudentSongTrack } from "../../utils/songHelpers";
 import { playSoftTone } from "../../utils/speech";
 
@@ -28,7 +29,7 @@ interface TeacherSongsTabProps {
   loggedTeacher?: TeacherAccount;
   canUseAi?: boolean;
   onSelectStudent: (userId: string) => void;
-  onChangeTab: (tab: "home" | "coaching" | "worksheets" | "songs" | "database") => void;
+  onChangeTab: (tab: TeacherTab) => void;
   onDataUpdated: (payload: { seasonalSongs?: SeasonalSong[] }) => void;
 }
 

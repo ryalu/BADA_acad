@@ -137,7 +137,8 @@ const {
   recordStudyLog,
   recordAlphabetTraceLog,
   resolveVocabWordLabels,
-  listStudentStudyLogs
+  listStudentStudyLogs,
+  getAcademyStudyLogSummary
 } = require("./db");
 const {
   planBookPagesWithLLM,
@@ -1889,6 +1890,26 @@ const server = http.createServer(async (req, res) => {
         return reply(
           200,
           { ok: true, userId: resolved.userId, ...data },
+          { "Cache-Control": "private, no-store" }
+        );
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/students/study-logs/summary" && req.method === "GET") {
+      if (!requireTeacher(auth)) return;
+      try {
+        const startDate = urlObj.searchParams.get("startDate") || undefined;
+        const endDate = urlObj.searchParams.get("endDate") || undefined;
+        const data = await getAcademyStudyLogSummary({
+          academyId: auth.academyId,
+          startDate,
+          endDate
+        });
+        return reply(
+          200,
+          { ok: true, startDate: startDate || null, endDate: endDate || null, ...data },
           { "Cache-Control": "private, no-store" }
         );
       } catch (err) {

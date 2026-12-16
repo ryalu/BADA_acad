@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { BookOpen, Layers, PenTool, RefreshCw, Search, Volume2 } from "lucide-react";
 import type { Book, StudentUser } from "../../types";
 import { ALL_BADA_LEVELS } from "../../utils/bookHelpers";
@@ -12,12 +12,15 @@ import { TeacherVocabWorksheetStudio } from "./TeacherVocabWorksheetStudio";
 import { TeacherAlphabetWorksheetStudio } from "./TeacherAlphabetWorksheetStudio";
 import { TeacherPhonicsWorksheetStudio } from "./TeacherPhonicsWorksheetStudio";
 
+export type WorksheetSectionId = "books" | "vocab" | "alphabet" | "phonics";
+
 interface TeacherWorksheetsTabProps {
   users: StudentUser[];
   books: Book[];
   currentUser?: StudentUser;
   currentBook?: Book;
   canUseAi?: boolean;
+  initialSection?: WorksheetSectionId;
   onSelectStudent: (userId: string) => void;
   onDataUpdated: (payload: { books?: Book[] }) => void;
 }
@@ -47,10 +50,19 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
   currentUser,
   currentBook,
   canUseAi = true,
+  initialSection,
   onSelectStudent,
   onDataUpdated
 }) => {
-  const [activeSection, setActiveSection] = useState<"books" | "vocab" | "alphabet" | "phonics">("books");
+  const [activeSection, setActiveSection] = useState<WorksheetSectionId>(
+    initialSection || "books"
+  );
+
+  useEffect(() => {
+    if (initialSection) {
+      setActiveSection(initialSection);
+    }
+  }, [initialSection]);
   const [bookLevelFilter, setBookLevelFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [nameMode, setNameMode] = useState<WorksheetNameMode>("none");

@@ -1021,4 +1021,68 @@ export interface StudentAlphabetProgress {
   updated_at?: string;
 }
 
+export type StudySessionType =
+  | "book_week"
+  | "age_track"
+  | "vocab_quiz"
+  | "vocab_test"
+  | "vocab_pronunciation"
+  | "grammar_warmup"
+  | "grammar_unit"
+  | "grammar_boss"
+  | "phonics_session"
+  | "phonics_sight_review"
+  | "phonics_step_test"
+  | "alphabet"
+  | "song"
+  | "recording";
+
+export interface StudyLogEntry {
+  id: number;
+  user_id: string;
+  academy_id: string | null;
+  study_date: string;
+  session_type: StudySessionType;
+  target_id: string | null;
+  target_label: string | null;
+  score_pct: number | null;
+  correct_count: number | null;
+  total_count: number | null;
+  progress_pct: number | null;
+  weak_items: string[];
+  meta: Record<string, unknown>;
+  created_at: string | null;
+}
+
+export interface StudyLogDailySummary {
+  study_date: string;
+  log_count: number;
+  session_types: StudySessionType[];
+  avg_score_pct: number | null;
+}
+
+export interface StudyLogWeakItem {
+  item: string;
+  count: number;
+  session_types: StudySessionType[];
+}
+
+export interface StudentStudyLogsPayload {
+  userId: string;
+  logs: StudyLogEntry[];
+  dailySummary: StudyLogDailySummary[];
+  weakItemCounts: StudyLogWeakItem[];
+}
+
+export interface StudentWeeklySummaryItem {
+  study_days: number;
+  log_count: number;
+  avg_score_pct: number | null;
+  last_study_date: string | null;
+  session_types: StudySessionType[];
+  top_weak_items: Array<{ item: string; count: number }>;
+}
+
+export type AcademyStudySummaryMap = Record<string, StudentWeeklySummaryItem>;
+
 
