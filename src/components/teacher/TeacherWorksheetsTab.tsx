@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { BookOpen, Layers, PenTool, RefreshCw, Search } from "lucide-react";
+import { BookOpen, Layers, PenTool, RefreshCw, Search, Volume2 } from "lucide-react";
 import type { Book, StudentUser } from "../../types";
 import { ALL_BADA_LEVELS } from "../../utils/bookHelpers";
 import { getBookLevelRank } from "./worksheetThemes";
@@ -10,6 +10,7 @@ import {
 } from "./worksheetPrinter";
 import { TeacherVocabWorksheetStudio } from "./TeacherVocabWorksheetStudio";
 import { TeacherAlphabetWorksheetStudio } from "./TeacherAlphabetWorksheetStudio";
+import { TeacherPhonicsWorksheetStudio } from "./TeacherPhonicsWorksheetStudio";
 
 interface TeacherWorksheetsTabProps {
   users: StudentUser[];
@@ -49,7 +50,7 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
   onSelectStudent,
   onDataUpdated
 }) => {
-  const [activeSection, setActiveSection] = useState<"books" | "vocab" | "alphabet">("books");
+  const [activeSection, setActiveSection] = useState<"books" | "vocab" | "alphabet" | "phonics">("books");
   const [bookLevelFilter, setBookLevelFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [nameMode, setNameMode] = useState<WorksheetNameMode>("none");
@@ -147,7 +148,7 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
         <div>
           <h2 className="text-2xl font-bold text-slate-900">오프라인 학습지 관리</h2>
           <p className="text-sm text-slate-600 mt-1">
-            원서 4주 활동책 또는 BADA 바다 영단어 활동지(8종) · 테스트지를 PDF로 인쇄할 수 있습니다.
+            원서 4주 활동책, 영단어, 알파벳, 파닉스 학습지를 PDF로 인쇄할 수 있습니다.
           </p>
         </div>
 
@@ -230,6 +231,18 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
           <PenTool className="w-3.5 h-3.5" />
           알파벳 획순 학습지
         </button>
+        <button
+          type="button"
+          onClick={() => setActiveSection("phonics")}
+          className={`px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 transition ${
+            activeSection === "phonics"
+              ? "btn-slate-glass"
+              : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
+          }`}
+        >
+          <Volume2 className="w-3.5 h-3.5" />
+          파닉스 학습지
+        </button>
       </div>
 
       {activeSection === "vocab" ? (
@@ -241,6 +254,13 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
         />
       ) : activeSection === "alphabet" ? (
         <TeacherAlphabetWorksheetStudio
+          users={users}
+          currentUser={currentUser}
+          nameMode={nameMode}
+          onSelectStudent={onSelectStudent}
+        />
+      ) : activeSection === "phonics" ? (
+        <TeacherPhonicsWorksheetStudio
           users={users}
           currentUser={currentUser}
           nameMode={nameMode}
