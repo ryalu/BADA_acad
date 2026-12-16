@@ -199,6 +199,138 @@ async function verifyTeacherLogin(teacherId, password) {
   };
 }
 
+const VALID_GRADE_LABELS = new Set([
+  "유치부 (5세)",
+  "유치부 (6세)",
+  "유치부 (7세)",
+  "초등 1학년",
+  "초등 2학년",
+  "초등 3학년",
+  "초등 4학년",
+  "초등 5학년",
+  "초등 6학년",
+  "중등 1학년",
+  "중등 2학년",
+  "중등 3학년",
+  "고등",
+  "성인·일반"
+]);
+
+const SURNAME_INITIAL_OVERRIDES = {
+  김: "k", 강: "k", 고: "k", 곽: "k", 구: "k", 권: "k", 길: "k", 금: "k",
+  박: "p", 배: "p", 백: "p", 변: "p", 방: "p", 봉: "p", 빈: "p",
+  이: "l", 임: "l",
+  윤: "y", 유: "y", 양: "y", 염: "y", 여: "y", 연: "y", 예: "y", 용: "y", 육: "y",
+  오: "o", 안: "a", 엄: "e", 어: "e", 은: "e", 우: "w", 원: "w", 왕: "w", 인: "i",
+  류: "r", 라: "r", 로: "r", 도: "d", 동: "d", 두: "d", 태: "t", 탁: "t"
+};
+
+const HANGUL_CHO_INITIALS = [
+  "g", "k", "n", "d", "t", "r", "m", "b", "p", "s", "s", "", "j", "j", "c", "k", "t", "p", "h"
+];
+
+function ieungInitialByJung(jung) {
+  if (jung === 0 || jung === 1) return "a";
+  if (jung === 2 || jung === 3 || jung === 6 || jung === 7 || jung === 12 || jung === 17) return "y";
+  if (jung === 4 || jung === 5 || jung === 18 || jung === 19) return "e";
+  if (jung === 8 || jung === 11) return "o";
+  if (jung === 9 || jung === 10 || jung === 13 || jung === 14 || jung === 15 || jung === 16) return "w";
+  if (jung === 20) return "i";
+  return "y";
+}
+
+function generateEnglishInitialsFromName(rawName) {
+  const clean = String(rawName || "").normalize("NFC").trim();
+  if (!clean) return "stu";
+
+  const hangulChars = [];
+  for (const ch of clean) {
+    const code = ch.codePointAt(0) || 0;
+    if (code >= 0xac00 && code <= 0xd7a3) {
+      hangulChars.push(ch);
+      if (hangulChars.length >= 6) break;
+    }
+  }
+
+  let out = "";
+  if (hangulChars.length > 0) {
+    out = hangulChars
+      .map((ch, idx) => {
+        if (idx === 0 && SURNAME_INITIAL_OVERRIDES[ch]) {
+          return SURNAME_INITIAL_OVERRIDES[ch];
+        }
+        const offset = (ch.codePointAt(0) || 0) - 0xac00;
+        const cho = Math.floor(offset / 588);
+        const jung = Math.floor((offset % 588) / 28);
+        if (cho === 11) return ieungInitialByJung(jung);
+        return HANGUL_CHO_INITIALS[cho] || "";
+      })
+      .join("");
+  } else {
+    const tokens = clean
+      .toLowerCase()
+      .split(/[\s._-]+/)
+      .map((t) => t.replace(/[^a-z0-9]/g, ""))
+      .filter(Boolean);
+    if (tokens.length >= 2) {
+      out = tokens.map((t) => t[0]).join("");
+    } else if (tokens.length === 1) {
+      out = tokens[0].slice(0, 12);
+    }
+  }
+
+  const normalized = out.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20);
+  return normalized || "stu";
+}
+
+function normalizeGradeLabel(raw) {
+  const s = String(raw || "").normalize("NFC").trim();
+  if (!s) return "초등 2학년";
+  if (VALID_GRADE_LABELS.has(s)) return s;
+  if (/5세|유치.*5|유\s*5/.test(s)) return "유치부 (5세)";
+  if (/6세|유치.*6|유\s*6/.test(s)) return "유치부 (6세)";
+  if (/7세|유치|유\s*7|미취학/.test(s)) return "유치부 (7세)";
+
+  const midMatch = s.match(/중(?:등|학교)?\s*([1-3])/) || s.match(/^m\s*([1-3])$/i);
+  if (midMatch) return `중등 ${midMatch[1]}학년`;
+  if (/중등|중학/.test(s)) return "중등 1학년";
+
+  if (/고등|고등학교|^고\s*[1-3]?$|^h\s*[1-3]?$/i.test(s)) return "고등";
+  if (/성인|일반|adult/i.test(s)) return "성인·일반";
+
+  const elemMatch =
+    s.match(/(?:초등?|e|elem)\s*([1-6])/i) ||
+    s.match(/^([1-6])\s*(?:학년)?$/);
+  if (elemMatch) return `초등 ${elemMatch[1]}학년`;
+
+  return "초등 2학년";
+}
+
+function normalizeLevel(raw, gradeLabel) {
+  const s = String(raw || "").trim().toLowerCase();
+  if (!s) {
+    return String(gradeLabel || "").includes("유치부") ? "Pre-Level" : "Level 2";
+  }
+  if (/^(pre|pre-?level|프리|파닉스|0)$/.test(s)) return "Pre-Level";
+  const m = s.match(/^(?:level|lv|l)?\s*([1-8])$/i);
+  if (m) return `Level ${m[1]}`;
+  return String(gradeLabel || "").includes("유치부") ? "Pre-Level" : "Level 2";
+}
+
+const WEAK_STUDENT_PINS = new Set([
+  "0000", "1111", "2222", "3333", "4444", "5555", "6666", "7777", "8888", "9999",
+  "1234", "2345", "3456", "4567", "5678", "6789", "9876", "8765", "7654", "6543",
+  "5432", "4321", "3210", "0123", "1004", "0001"
+]);
+
+function generateRandomStudentPin() {
+  for (let i = 0; i < 30; i += 1) {
+    const cand = String(crypto.randomInt(0, 10000)).padStart(4, "0");
+    if (!WEAK_STUDENT_PINS.has(cand)) return cand;
+  }
+  return "4829";
+}
+
 async function allocateLoginIdIfNeeded(academyId, name, requestedLoginId, excludeUserId = "") {
   const sanitized =
     requestedLoginId !== undefined
@@ -335,6 +467,234 @@ async function createStudent(payload, options = {}) {
 
   const created = sqliteDb.prepare("SELECT * FROM users WHERE id = ?").get(id);
   return formatUserRow(created, { includeSecrets: true });
+}
+
+async function bulkCreateStudents(rows, options = {}) {
+  const academyId = String(options.academyId || DEFAULT_ACADEMY_ID).trim();
+  const fallbackTeacherId = options.fallbackTeacherId ? String(options.fallbackTeacherId).trim() : null;
+  const emptyPinMode = options.emptyPinMode === "fixed" ? "fixed" : "random";
+  const rawDefaultPin = String(options.defaultPin || "").trim();
+
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error("등록할 학생 행이 없습니다.");
+  }
+  if (rows.length > 200) {
+    throw new Error("한 번에 최대 200명까지 일괄 등록할 수 있습니다.");
+  }
+  if (emptyPinMode === "fixed" && !/^\d{4}$/.test(rawDefaultPin)) {
+    throw new Error("일괄 적용할 초기 PIN은 숫자 4자리로 입력해 주세요.");
+  }
+
+  const pgPool = getPgPool();
+  const sqliteDb = getSqliteDb();
+
+  let existingLoginRows = [];
+  let teacherRows = [];
+  if (pgPool) {
+    existingLoginRows = (
+      await pgPool.query(
+        "SELECT LOWER(login_id) AS lid FROM users WHERE academy_id = $1 AND deleted_at IS NULL AND login_id IS NOT NULL",
+        [academyId]
+      )
+    ).rows;
+    teacherRows = (
+      await pgPool.query("SELECT id, name, email FROM teachers WHERE academy_id = $1", [academyId])
+    ).rows;
+  } else {
+    existingLoginRows = sqliteDb
+      .prepare(
+        "SELECT LOWER(login_id) AS lid FROM users WHERE academy_id = ? AND deleted_at IS NULL AND login_id IS NOT NULL"
+      )
+      .all(academyId);
+    teacherRows = sqliteDb
+      .prepare("SELECT id, name, email FROM teachers WHERE academy_id = ?")
+      .all(academyId);
+  }
+
+  const usedLoginIds = new Set(existingLoginRows.map((r) => r.lid).filter(Boolean));
+  const teacherById = new Map();
+  const teacherByNameLower = new Map();
+  const teacherByEmailLower = new Map();
+  for (const t of teacherRows) {
+    teacherById.set(t.id, t);
+    if (t.name) teacherByNameLower.set(String(t.name).normalize("NFC").trim().toLowerCase(), t);
+    if (t.email) teacherByEmailLower.set(String(t.email).trim().toLowerCase(), t);
+  }
+  const fallbackTeacher = fallbackTeacherId ? teacherById.get(fallbackTeacherId) || null : null;
+
+  const prepared = [];
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  for (let idx = 0; idx < rows.length; idx += 1) {
+    const r = rows[idx] || {};
+    const rowNum = Number(r.rowNumber) || idx + 1;
+    const name = String(r.name || "").normalize("NFC").trim().slice(0, 30);
+    if (!name) {
+      throw new Error(`${rowNum}번째 행: 학생 이름이 비어 있습니다.`);
+    }
+
+    const grade_label = normalizeGradeLabel(r.grade_label);
+    const { grade_group, age } = mapGradeLabelToGroupAndAge(grade_label);
+    const level = normalizeLevel(r.level, grade_label);
+    const classcard_level = mapLevelToDefaultClasscard(level);
+    const classcard_mode = ["both", "phonics_only", "book_only"].includes(r.classcard_mode)
+      ? r.classcard_mode
+      : "both";
+    const initialAlphabet =
+      r.alphabet_enabled === undefined || r.alphabet_enabled === null
+        ? null
+        : Boolean(r.alphabet_enabled);
+
+    let login_id = "";
+    const rawExplicitLid = r.login_id !== undefined && r.login_id !== null ? String(r.login_id).trim() : "";
+    if (rawExplicitLid) {
+      const sanitized = rawExplicitLid.replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 30);
+      if (!sanitized) {
+        throw new Error(`${rowNum}번째 행(${name}): 로그인 아이디는 영문·숫자만 사용할 수 있습니다.`);
+      }
+      if (usedLoginIds.has(sanitized.toLowerCase())) {
+        throw new Error(`${rowNum}번째 행(${name}): 로그인 아이디 '${sanitized}'가 중복됩니다.`);
+      }
+      login_id = sanitized;
+    } else {
+      const base = generateEnglishInitialsFromName(name);
+      let cand = base;
+      let suffix = 2;
+      while (usedLoginIds.has(cand.toLowerCase())) {
+        const suffixStr = String(suffix);
+        cand = `${base.slice(0, Math.max(1, 20 - suffixStr.length))}${suffixStr}`;
+        suffix += 1;
+      }
+      login_id = cand;
+    }
+    usedLoginIds.add(login_id.toLowerCase());
+
+    let pin_code = "";
+    const rawPin = r.pin_code !== undefined && r.pin_code !== null ? String(r.pin_code).trim() : "";
+    if (rawPin) {
+      if (/^\d{4}$/.test(rawPin)) {
+        pin_code = rawPin;
+      } else if (/^\d{3}$/.test(rawPin)) {
+        pin_code = rawPin.padStart(4, "0");
+      } else {
+        throw new Error(`${rowNum}번째 행(${name}): PIN은 숫자 4자리로 입력하거나 비워 두세요.`);
+      }
+    } else {
+      pin_code = emptyPinMode === "fixed" ? rawDefaultPin : generateRandomStudentPin();
+    }
+
+    let resolvedTeacher = null;
+    if (r.teacher_id && teacherById.has(String(r.teacher_id).trim())) {
+      resolvedTeacher = teacherById.get(String(r.teacher_id).trim());
+    } else if (r.teacher_name) {
+      const cleanT = String(r.teacher_name).normalize("NFC").trim().toLowerCase();
+      resolvedTeacher = teacherByNameLower.get(cleanT) || teacherByEmailLower.get(cleanT) || null;
+    }
+    if (!resolvedTeacher) {
+      resolvedTeacher = fallbackTeacher;
+    }
+
+    const current_book_id = String(r.current_book_id || "").trim();
+    const id = `stu_${(nowMs + idx).toString(36)}_${crypto.randomBytes(2).toString("hex")}`;
+
+    prepared.push({
+      id,
+      name,
+      grade_label,
+      grade_group,
+      age,
+      level,
+      current_book_id,
+      pin_code,
+      teacher_id: resolvedTeacher ? resolvedTeacher.id : null,
+      teacher_name: resolvedTeacher ? resolvedTeacher.name : "",
+      login_id,
+      classcard_level,
+      classcard_mode,
+      initialAlphabet,
+      audioW1: `storage://bada-audio/${id}/week1_word_hesitant.wav`,
+      audioW4: `storage://bada-audio/${id}/week4_full_fluent.wav`,
+      defaultStrengths: [{ tag: "신규 배정 (1주차 문장 쉐도잉 시작)", count: 1, type: "chunk" }],
+      defaultWeaknesses: [{ tag: "첫 1주차 원서 발화 데이터 수집 대기 중", count: 1, type: "fluency" }]
+    });
+  }
+
+  const created = [];
+  if (pgPool) {
+    const client = await pgPool.connect();
+    try {
+      await client.query("BEGIN");
+      for (const p of prepared) {
+        await client.query(
+          `INSERT INTO users (
+             id, name, grade_label, grade_group, age, level, current_book_id,
+             pin_code, teacher_id, classcard_level, classcard_mode, alphabet_enabled,
+             progress_w1, progress_w2, progress_w3, progress_w4,
+             audio_w1_url, audio_w4_url, w1_wpm, w4_wpm, w1_accuracy, w4_accuracy,
+             strengths_json, weaknesses_json, daily_study_dates_json,
+             account_type, academy_id, login_id, status, created_at
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, 0,0,0,0, $13,$14, 36,90,65,95, $15::jsonb,$16::jsonb, '{}'::jsonb, 'academy', $17, $18, 'active', NOW())`,
+          [
+            p.id, p.name, p.grade_label, p.grade_group, p.age, p.level, p.current_book_id,
+            p.pin_code, p.teacher_id, p.classcard_level, p.classcard_mode, p.initialAlphabet,
+            p.audioW1, p.audioW4,
+            JSON.stringify(p.defaultStrengths), JSON.stringify(p.defaultWeaknesses),
+            academyId, p.login_id
+          ]
+        );
+        const { rows: insRows } = await client.query("SELECT * FROM users WHERE id = $1", [p.id]);
+        created.push({
+          ...formatUserRow(insRows[0], { includeSecrets: true }),
+          teacher_name: p.teacher_name
+        });
+      }
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+    return { created, count: created.length };
+  }
+
+  sqliteDb.exec("BEGIN IMMEDIATE");
+  try {
+    const insStmt = sqliteDb.prepare(`
+      INSERT INTO users (
+        id, name, grade_label, grade_group, age, level, current_book_id,
+        pin_code, teacher_id, classcard_level, classcard_mode, alphabet_enabled,
+        progress_w1, progress_w2, progress_w3, progress_w4,
+        audio_w1_url, audio_w4_url, w1_wpm, w4_wpm, w1_accuracy, w4_accuracy,
+        strengths_json, weaknesses_json, daily_study_dates_json,
+        account_type, academy_id, login_id, status, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, 36, 90, 65, 95, ?, ?, '{}', 'academy', ?, ?, 'active', ?)
+    `);
+    const selStmt = sqliteDb.prepare("SELECT * FROM users WHERE id = ?");
+    for (const p of prepared) {
+      insStmt.run(
+        p.id, p.name, p.grade_label, p.grade_group, p.age, p.level, p.current_book_id,
+        p.pin_code, p.teacher_id, p.classcard_level, p.classcard_mode,
+        p.initialAlphabet === null ? null : p.initialAlphabet ? 1 : 0,
+        p.audioW1, p.audioW4,
+        JSON.stringify(p.defaultStrengths), JSON.stringify(p.defaultWeaknesses),
+        academyId, p.login_id, nowIso
+      );
+      const insRow = selStmt.get(p.id);
+      created.push({
+        ...formatUserRow(insRow, { includeSecrets: true }),
+        teacher_name: p.teacher_name
+      });
+    }
+    sqliteDb.exec("COMMIT");
+  } catch (err) {
+    try {
+      sqliteDb.exec("ROLLBACK");
+    } catch (_) {}
+    throw err;
+  }
+  return { created, count: created.length };
 }
 
 /**
@@ -933,11 +1293,16 @@ async function markAgeTrackCompleteToday(userId) {
 module.exports = {
   formatTeacherRow,
   formatUserRow,
+  generateEnglishInitialsFromName,
+  generateRandomStudentPin,
+  normalizeGradeLabel,
+  normalizeLevel,
   allocateLoginIdIfNeeded,
   getUserRawById,
   verifyStudentPin,
   verifyTeacherLogin,
   createStudent,
+  bulkCreateStudents,
   updateStudentAssignment,
   deleteStudent,
   createTeacher,

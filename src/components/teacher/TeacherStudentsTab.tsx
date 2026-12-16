@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { GraduationCap, RotateCcw, Save, Trash2, UserPlus } from "lucide-react";
+import { GraduationCap, RotateCcw, Save, Trash2, Upload, UserPlus } from "lucide-react";
 import type {
   Academy,
   AcademyJoinRequest,
@@ -9,6 +9,7 @@ import type {
 } from "../../types";
 import { ALL_BADA_LEVELS, getStudentCurrentWeek } from "../../utils/bookHelpers";
 import { playSoftTone } from "../../utils/speech";
+import { StudentBulkImportModal } from "./StudentBulkImportModal";
 
 interface TeacherStudentsTabProps {
   users: StudentUser[];
@@ -87,6 +88,7 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
   >({});
 
   const [showNewStudentForm, setShowNewStudentForm] = useState(false);
+  const [showBulkImportModal, setShowBulkImportModal] = useState(false);
   const [togglingAlphabetId, setTogglingAlphabetId] = useState<string | null>(null);
   const [showTeacherSettings, setShowTeacherSettings] = useState(false);
   const [studentSearch, setStudentSearch] = useState("");
@@ -584,6 +586,14 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
           >
             <UserPlus className="w-3.5 h-3.5" />
             {showNewStudentForm ? "등록 창 닫기" : "+ 신규 학생 등록"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowBulkImportModal(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold transition cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            명단 일괄 등록
           </button>
           <button
             type="button"
@@ -1364,6 +1374,20 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
           </tbody>
         </table>
       </div>
+
+      {showBulkImportModal && (
+        <StudentBulkImportModal
+          existingUsers={users}
+          teachers={teachers}
+          books={books}
+          academy={academy}
+          loggedTeacher={loggedTeacher}
+          onImported={(nextUsers) => {
+            onDataUpdated({ users: nextUsers });
+          }}
+          onClose={() => setShowBulkImportModal(false)}
+        />
+      )}
     </div>
   );
 };

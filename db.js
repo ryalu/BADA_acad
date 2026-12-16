@@ -403,6 +403,7 @@ module.exports = {
   verifyStudentPin: usersMod.verifyStudentPin,
   verifyTeacherLogin: usersMod.verifyTeacherLogin,
   createStudent: usersMod.createStudent,
+  bulkCreateStudents: usersMod.bulkCreateStudents,
   updateStudentAssignment: usersMod.updateStudentAssignment,
   deleteStudent: usersMod.deleteStudent,
   createTeacher: usersMod.createTeacher,

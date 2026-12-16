@@ -76,6 +76,7 @@ const {
   updateUserProgress,
   markAgeTrackCompleteToday,
   createStudent,
+  bulkCreateStudents,
   updateStudentAssignment,
   deleteStudent,
   createTeacher,
@@ -1310,6 +1311,56 @@ const server = http.createServer(async (req, res) => {
         });
         const bootstrap = await getAllBootstrapData(auth);
         return reply(200, { ok: true, student, users: bootstrap.users });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/students/bulk-create" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      const body = await parseJsonBody(req, 512 * 1024);
+      try {
+        const rawRows = Array.isArray(body.rows) ? body.rows : [];
+        let titleMap = null;
+        const normalizedRows = [];
+        for (let i = 0; i < rawRows.length; i += 1) {
+          const row = rawRows[i] || {};
+          let resolvedBookId = String(row.current_book_id || "").trim();
+          if (!resolvedBookId && row.book_title) {
+            if (!titleMap) {
+              const bootForBooks = await getAllBootstrapData(auth);
+              titleMap = new Map(
+                (bootForBooks.books || []).map((b) => [String(b.title || "").trim().toLowerCase(), b.id])
+              );
+            }
+            resolvedBookId = titleMap.get(String(row.book_title || "").trim().toLowerCase()) || "";
+          }
+          if (resolvedBookId) {
+            const bookMeta = await getBookMetaById(resolvedBookId);
+            if (!bookMeta) {
+              return reply(400, { ok: false, error: `${i + 1}번째 행: 존재하지 않는 원서입니다.` });
+            }
+            if (!canAccessBook(bookMeta, auth)) {
+              return reply(403, { ok: false, error: "접근 권한이 없는 원서입니다." });
+            }
+          }
+          normalizedRows.push({ ...row, current_book_id: resolvedBookId });
+        }
+
+        const result = await bulkCreateStudents(normalizedRows, {
+          academyId: auth.academyId,
+          fallbackTeacherId: auth.actorId,
+          emptyPinMode: body.emptyPinMode,
+          defaultPin: body.defaultPin
+        });
+        audit(auth, "student_bulk_create", "academy", auth.academyId, `${result.count}명 일괄 등록`);
+        const bootstrap = await getAllBootstrapData(auth);
+        return reply(200, {
+          ok: true,
+          created: result.created,
+          count: result.count,
+          users: bootstrap.users
+        });
       } catch (err) {
         return reply(err.statusCode || 400, { ok: false, error: err.message });
       }

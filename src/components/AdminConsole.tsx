@@ -76,6 +76,7 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
   personal_user_status: "개인 회원 상태 변경",
   personal_user_delete: "개인 회원 삭제",
   student_transfer: "학생 소속 이동",
+  student_bulk_create: "학생 명단 일괄 등록",
   family_setup: "가족 계정 전환",
   family_settings_update: "가족 설정 변경",
   family_child_add: "가족 자녀 추가",
