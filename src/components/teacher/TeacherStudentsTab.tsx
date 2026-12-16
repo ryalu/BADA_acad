@@ -19,7 +19,7 @@ interface TeacherStudentsTabProps {
   loggedTeacher: TeacherAccount;
   selectedUserId: string;
   onSelectStudent: (userId: string) => void;
-  onChangeTab: (tab: "home" | "coaching" | "worksheets" | "songs" | "database" | "admin") => void;
+  onChangeTab: (tab: "home" | "coaching" | "worksheets" | "songs" | "database") => void;
   onDataUpdated: (payload: {
     users?: StudentUser[];
     teachers?: TeacherAccount[];
@@ -274,7 +274,13 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
       if (selectedUserId === u.id) {
         onSelectStudent(data.users?.[0]?.id || "");
       }
-      setStuMsg(`'${u.name}' 학생이 학원에서 퇴원 처리되어 개인 회원으로 전환되었습니다.`);
+      setStuMsg(
+        `'${u.name}' 학생이 학원에서 퇴원 처리되어 개인 회원으로 전환되었습니다.${
+          !u.email
+            ? " (이메일이 등록되지 않은 학생은 퇴원 후 개인 로그인이 제한됩니다. 타 학원 이동이 필요하면 관리자에게 요청해 주세요.)"
+            : ""
+        }`
+      );
     } else {
       setStuMsg(data.error || "퇴원 처리에 실패했습니다.");
     }

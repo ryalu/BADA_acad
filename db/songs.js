@@ -526,7 +526,7 @@ async function listSeasonalSongs({ activeOnly = false, academyId = null, isSuper
     if (activeOnly) clauses.push("is_active = TRUE");
     if (scopeAcademyId) {
       params.push(scopeAcademyId);
-      clauses.push(`(visibility = 'public' OR academy_id = $${params.length})`);
+      clauses.push(`(visibility IN ('public', 'all_academies') OR academy_id = $${params.length})`);
     } else {
       clauses.push("visibility = 'public'");
     }
@@ -549,7 +549,7 @@ async function listSeasonalSongs({ activeOnly = false, academyId = null, isSuper
   const params = [];
   if (activeOnly) clauses.push("is_active = 1");
   if (scopeAcademyId) {
-    clauses.push("(visibility = 'public' OR academy_id = ?)");
+    clauses.push("(visibility IN ('public', 'all_academies') OR academy_id = ?)");
     params.push(scopeAcademyId);
   } else {
     clauses.push("visibility = 'public'");

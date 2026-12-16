@@ -10,6 +10,7 @@ import {
   Video
 } from "lucide-react";
 import type {
+  ContentVisibility,
   SeasonalSong,
   SongLyricLine,
   SongTrack,
@@ -27,7 +28,7 @@ interface TeacherSongsTabProps {
   loggedTeacher?: TeacherAccount;
   canUseAi?: boolean;
   onSelectStudent: (userId: string) => void;
-  onChangeTab: (tab: "home" | "coaching" | "worksheets" | "songs" | "database" | "admin") => void;
+  onChangeTab: (tab: "home" | "coaching" | "worksheets" | "songs" | "database") => void;
   onDataUpdated: (payload: { seasonalSongs?: SeasonalSong[] }) => void;
 }
 
@@ -190,9 +191,11 @@ export const TeacherSongsTab: React.FC<TeacherSongsTabProps> = ({
     }
   };
 
-  const handleToggleSongVisibility = async (song: SeasonalSong) => {
+  const handleChangeSongVisibility = async (
+    song: SeasonalSong,
+    nextVis: ContentVisibility
+  ) => {
     if (!loggedTeacher?.is_super_admin || togglingVisId) return;
-    const nextVis = song.visibility === "public" ? "academy_only" : "public";
     setTogglingVisId(song.id);
     try {
       const res = await fetch("/api/admin/songs/visibility", {
@@ -203,9 +206,13 @@ export const TeacherSongsTab: React.FC<TeacherSongsTabProps> = ({
       const data = await res.json();
       if (res.ok && data.ok) {
         onDataUpdated({ seasonalSongs: data.songs });
-        setStatusMsg(
-          `《${song.title}》 공개 범위가 ${nextVis === "public" ? "공개" : "본원 전용"}로 변경되었습니다.`
-        );
+        const label =
+          nextVis === "public"
+            ? "전체 공개"
+            : nextVis === "all_academies"
+              ? "학원 공개"
+              : "비공개";
+        setStatusMsg(`《${song.title}》 공개 범위가 ${label}로 변경되었습니다.`);
       } else {
         setStatusMsg(data.error || "공개 범위 변경에 실패했습니다.");
       }
@@ -366,7 +373,7 @@ export const TeacherSongsTab: React.FC<TeacherSongsTabProps> = ({
 
           {seasonalSongs.map((s) => {
             const owned = isSongOwned(s);
-            const isVisPublic = s.visibility === "public";
+            const curVis: ContentVisibility = s.visibility || "academy_only";
             return (
               <div
                 key={s.id}
@@ -389,19 +396,25 @@ export const TeacherSongsTab: React.FC<TeacherSongsTabProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {loggedTeacher?.is_super_admin && (
-                      <button
-                        type="button"
+                    {loggedTeacher?.is_super_admin ? (
+                      <select
+                        value={curVis}
                         disabled={togglingVisId === s.id}
-                        onClick={() => void handleToggleSongVisibility(s)}
-                        className={`px-2 py-1 rounded text-[11px] font-semibold border disabled:opacity-50 ${
-                          isVisPublic
-                            ? "bg-sky-50 border-sky-200 text-sky-800"
-                            : "bg-slate-50 border-slate-200 text-slate-600"
-                        }`}
+                        onChange={(e) =>
+                          void handleChangeSongVisibility(s, e.target.value as ContentVisibility)
+                        }
+                        className="px-2 py-1 rounded text-[11px] font-semibold border border-slate-200 bg-slate-50 text-slate-700 disabled:opacity-50 focus:outline-none focus:border-sky-500"
                       >
-                        {isVisPublic ? "공개" : "본원 전용"}
-                      </button>
+                        <option value="academy_only">비공개</option>
+                        <option value="all_academies">학원 공개</option>
+                        <option value="public">전체 공개</option>
+                      </select>
+                    ) : (
+                      (curVis === "public" || curVis === "all_academies") && (
+                        <span className="text-[11px] font-semibold text-slate-400 shrink-0">
+                          {curVis === "public" ? "전체 공개" : "학원 공개"}
+                        </span>
+                      )
                     )}
                     {owned && (
                       <button

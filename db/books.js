@@ -507,7 +507,10 @@ async function createBook(payload, options = {}) {
   const academyId = String(options.academyId || DEFAULT_ACADEMY_ID).trim() || DEFAULT_ACADEMY_ID;
   const isSuperAdmin = Boolean(options.isSuperAdmin);
   const allowExternalLlm = options.allowExternalLlm !== undefined ? Boolean(options.allowExternalLlm) : true;
-  const visibility = isSuperAdmin && payload.visibility === "public" ? "public" : "academy_only";
+  const visibility =
+    isSuperAdmin && ["public", "all_academies", "academy_only"].includes(payload.visibility)
+      ? payload.visibility
+      : "academy_only";
 
   const title = String(payload.title || "").trim().slice(0, 120);
   const subtitle_kr = String(payload.subtitle_kr || "신규 등록 영어 원서").trim().slice(0, 120);

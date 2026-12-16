@@ -19,6 +19,9 @@ export interface StudentUser {
   email?: string | null;
   login_id?: string | null;
   auth_provider?: string;
+  status?: "pending" | "active" | "suspended" | "rejected";
+  last_login_at?: string | null;
+  created_at?: string | null;
   pin_code?: string;
   teacher_id?: string | null;
   classcard_level?: number;
@@ -66,6 +69,62 @@ export interface AdminAcademySummary extends Academy {
   teacher_count: number;
   director_name: string;
   director_email: string;
+  active_7d_students?: number;
+  last_active_at?: string | null;
+  book_count?: number;
+  ai_calls_this_month?: number;
+  is_master?: boolean;
+}
+
+export interface AdminOverviewSummary {
+  active_academies: number;
+  pending_academies: number;
+  total_academy_students: number;
+  total_personal_users: number;
+  pending_personal_users: number;
+  active_7d_learners: number;
+  ai_calls_this_month: number;
+}
+
+export interface PlatformSettings {
+  auto_approve_personal: boolean;
+}
+
+export interface AdminPersonalUser {
+  id: string;
+  name: string;
+  email: string | null;
+  grade_label: string;
+  level: string;
+  status: "pending" | "active" | "suspended" | "rejected";
+  last_login_at: string | null;
+  created_at: string | null;
+}
+
+export interface AdminStudentDirectoryRow {
+  id: string;
+  name: string;
+  grade_label: string;
+  level: string;
+  account_type: "academy" | "personal";
+  academy_id: string | null;
+  academy_name: string | null;
+  email: string | null;
+  login_id: string | null;
+  status: "pending" | "active" | "suspended" | "rejected";
+  last_login_at: string | null;
+}
+
+export interface AdminAuditLog {
+  id: number;
+  actor_id: string | null;
+  actor_email: string | null;
+  actor_name: string | null;
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  detail: string | null;
+  created_at: string | null;
 }
 
 export interface AcademyJoinRequest {
@@ -88,6 +147,8 @@ export interface PendingJoinRequest {
   requested_at: string;
 }
 
+export type ContentVisibility = "academy_only" | "all_academies" | "public";
+
 export type VocabVisibilityTierKey =
   | "elem_800"
   | "mid_high"
@@ -95,7 +156,7 @@ export type VocabVisibilityTierKey =
   | "mid_advanced"
   | "essential_forms";
 
-export type VocabVisibilityMap = Record<VocabVisibilityTierKey, "academy_only" | "public">;
+export type VocabVisibilityMap = Record<VocabVisibilityTierKey, ContentVisibility>;
 
 export interface VocabItem {
   word: string;
@@ -277,7 +338,7 @@ export interface Book {
   pages?: BookPageBlueprint[];
   art_direction?: BookArtDirection;
   academy_id?: string;
-  visibility?: "academy_only" | "public";
+  visibility?: ContentVisibility;
   cover_version?: string;
   vocab: VocabItem[];
   chunks: ChunkItem[];
@@ -671,7 +732,7 @@ export interface SeasonalSong {
   lines: SongLyricLine[];
   vocab: SongVocabItem[];
   academy_id?: string;
-  visibility?: "academy_only" | "public";
+  visibility?: ContentVisibility;
   created_at?: string;
   updated_at?: string;
 }

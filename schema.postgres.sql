@@ -393,3 +393,44 @@ CREATE INDEX IF NOT EXISTS idx_auth_sessions_actor
   ON auth_sessions (actor_type, actor_id);
 CREATE INDEX IF NOT EXISTS idx_join_requests_academy
   ON academy_join_requests (academy_id, status);
+
+-- ============================================================================
+-- PHASE 1-A: PLATFORM ADMIN CONSOLE, APPROVAL SETTINGS, MONITORING & AUDIT
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS platform_settings (
+  setting_key VARCHAR(80) PRIMARY KEY,
+  setting_value TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS ai_usage_logs (
+  id SERIAL PRIMARY KEY,
+  academy_id VARCHAR(80),
+  actor_id VARCHAR(80),
+  action VARCHAR(60) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id SERIAL PRIMARY KEY,
+  actor_id VARCHAR(80),
+  actor_email VARCHAR(160),
+  actor_name VARCHAR(80),
+  action VARCHAR(60) NOT NULL,
+  target_type VARCHAR(40),
+  target_id VARCHAR(120),
+  detail TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'active';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE teachers ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+
+CREATE INDEX IF NOT EXISTS idx_ai_usage_academy_created
+  ON ai_usage_logs (academy_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created
+  ON audit_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_users_account_status
+  ON users (account_type, status) WHERE deleted_at IS NULL;

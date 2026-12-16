@@ -64,6 +64,23 @@ async function isEmailTaken(email, { excludeTeacherId = "", excludeUserId = "" }
   return false;
 }
 
+async function touchLastLogin(actorType, actorId) {
+  const cleanId = String(actorId || "").trim();
+  if (!cleanId) return;
+  const table = actorType === "teacher" ? "teachers" : "users";
+  const nowIso = new Date().toISOString();
+  try {
+    const pgPool = getPgPool();
+    if (pgPool) {
+      await pgPool.query(`UPDATE ${table} SET last_login_at = NOW() WHERE id = $1`, [cleanId]);
+      return;
+    }
+    getSqliteDb().prepare(`UPDATE ${table} SET last_login_at = ? WHERE id = ?`).run(nowIso, cleanId);
+  } catch (_) {
+    // non-fatal activity timestamp update
+  }
+}
+
 async function createSession(actorType, actorId, academyId = null) {
   const rawToken = crypto.randomBytes(32).toString("hex");
   const tokenHash = hashSessionToken(rawToken);
@@ -173,6 +190,9 @@ async function getSessionContext(rawToken) {
           .prepare("SELECT * FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1")
           .get(sessionRow.actor_id);
     if (!uRow) return null;
+    if ((uRow.status || "active") !== "active") {
+      return null;
+    }
 
     const accountType = uRow.account_type || "academy";
     let academy = null;
@@ -231,6 +251,7 @@ async function verifyEmailLogin(email, password) {
         return { ok: false, error: "이용이 중지된 학원입니다." };
       }
     }
+    await touchLastLogin("teacher", tRow.id);
     return {
       ok: true,
       actorType: "teacher",
@@ -267,6 +288,17 @@ async function verifyEmailLogin(email, password) {
     }
   }
 
+  const studentStatus = uRow.status || "active";
+  if (studentStatus === "pending") {
+    return { ok: false, error: "관리자 승인 대기 중입니다." };
+  }
+  if (studentStatus === "suspended") {
+    return { ok: false, error: "이용이 정지된 계정입니다." };
+  }
+  if (studentStatus !== "active") {
+    return { ok: false, error: "가입이 반려된 계정입니다." };
+  }
+
   const accountType = uRow.account_type || "academy";
   if (accountType === "academy") {
     const academy = uRow.academy_id ? await getAcademyById(uRow.academy_id) : null;
@@ -275,6 +307,7 @@ async function verifyEmailLogin(email, password) {
     }
   }
 
+  await touchLastLogin("student", uRow.id);
   return {
     ok: true,
     actorType: "student",
@@ -334,10 +367,14 @@ async function verifyAcademyStudentPinLogin(academyCode, identifier, pinCode) {
   }
 
   const studentRow = matchedRows[0];
+  if ((studentRow.status || "active") !== "active") {
+    return { ok: false, error: "이용이 정지되었거나 대기 중인 계정입니다." };
+  }
   if (String(studentRow.pin_code || "").trim() !== pin) {
     return { ok: false, error: "출석번호 4자리가 일치하지 않습니다." };
   }
 
+  await touchLastLogin("student", studentRow.id);
   return {
     ok: true,
     actorType: "student",
@@ -346,7 +383,10 @@ async function verifyAcademyStudentPinLogin(academyCode, identifier, pinCode) {
   };
 }
 
-async function registerPersonalStudent({ name, email, password, grade_label }) {
+async function registerPersonalStudent({ name, email, password, grade_label }, options = {}) {
+  const autoApprove = options.autoApprove !== undefined ? Boolean(options.autoApprove) : false;
+  const initialStatus = autoApprove ? "active" : "pending";
+  const nowIso = new Date().toISOString();
   const cleanName = String(name || "").trim().slice(0, 30);
   const cleanEmail = String(email || "").trim().toLowerCase().slice(0, 140);
   const rawPw = String(password || "").trim();
@@ -377,14 +417,16 @@ async function registerPersonalStudent({ name, email, password, grade_label }) {
          progress_w1, progress_w2, progress_w3, progress_w4,
          audio_w1_url, audio_w4_url, w1_wpm, w4_wpm, w1_accuracy, w4_accuracy,
          strengths_json, weaknesses_json, daily_study_dates_json,
-         account_type, academy_id, email, password_hash, auth_provider
+         account_type, academy_id, email, password_hash, auth_provider,
+         status, created_at, last_login_at
        ) VALUES (
          $1,$2,$3,$4,$5,$6,$7,
          '0000',NULL,$8,$9,
          0,0,0,0,
          '','',36,90,65,95,
          '[]'::jsonb,'[]'::jsonb,'{}'::jsonb,
-         'personal',NULL,$10,$11,'local'
+         'personal',NULL,$10,$11,'local',
+         $12, NOW(), $13
        )`,
       [
         id,
@@ -397,7 +439,9 @@ async function registerPersonalStudent({ name, email, password, grade_label }) {
         classcard_level,
         alphabetEnabled,
         cleanEmail,
-        pwHash
+        pwHash,
+        initialStatus,
+        autoApprove ? nowIso : null
       ]
     );
     const { rows } = await pgPool.query("SELECT * FROM users WHERE id = $1", [id]);
@@ -415,14 +459,16 @@ async function registerPersonalStudent({ name, email, password, grade_label }) {
          progress_w1, progress_w2, progress_w3, progress_w4,
          audio_w1_url, audio_w4_url, w1_wpm, w4_wpm, w1_accuracy, w4_accuracy,
          strengths_json, weaknesses_json, daily_study_dates_json,
-         account_type, academy_id, email, password_hash, auth_provider
+         account_type, academy_id, email, password_hash, auth_provider,
+         status, created_at, last_login_at
        ) VALUES (
          ?, ?, ?, ?, ?, ?, ?,
          '0000', NULL, ?, ?,
          0, 0, 0, 0,
          '', '', 36, 90, 65, 95,
          '[]', '[]', '{}',
-         'personal', NULL, ?, ?, 'local'
+         'personal', NULL, ?, ?, 'local',
+         ?, ?, ?
        )`
     )
     .run(
@@ -436,7 +482,10 @@ async function registerPersonalStudent({ name, email, password, grade_label }) {
       classcard_level,
       alphabetEnabled ? 1 : 0,
       cleanEmail,
-      pwHash
+      pwHash,
+      initialStatus,
+      nowIso,
+      autoApprove ? nowIso : null
     );
   const created = sqliteDb.prepare("SELECT * FROM users WHERE id = ?").get(id);
   return formatUserRow(created, { includeSecrets: false });
@@ -669,7 +718,7 @@ async function detachStudentFromAcademy(userId, academyId, { isSuperAdmin = fals
 
   if (pgPool) {
     const r = await pgPool.query(
-      "SELECT id, academy_id, account_type FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1",
+      "SELECT id, academy_id, account_type, current_book_id FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1",
       [cleanUid]
     );
     const prev = r.rows[0];
@@ -679,9 +728,18 @@ async function detachStudentFromAcademy(userId, academyId, { isSuperAdmin = fals
       err.statusCode = 403;
       throw err;
     }
+    let nextBookId = prev.current_book_id || "";
+    if (nextBookId) {
+      const bRes = await pgPool.query("SELECT visibility FROM books WHERE id = $1 LIMIT 1", [nextBookId]);
+      if (!bRes.rows[0] || bRes.rows[0].visibility !== "public") {
+        nextBookId = "";
+      }
+    }
     await pgPool.query(
-      `UPDATE users SET account_type = 'personal', academy_id = NULL, teacher_id = NULL WHERE id = $1`,
-      [cleanUid]
+      `UPDATE users
+       SET account_type = 'personal', academy_id = NULL, teacher_id = NULL, login_id = NULL, current_book_id = $1
+       WHERE id = $2`,
+      [nextBookId, cleanUid]
     );
     await revokeSessionsForActor("student", cleanUid);
     return { detachedId: cleanUid };
@@ -689,7 +747,7 @@ async function detachStudentFromAcademy(userId, academyId, { isSuperAdmin = fals
 
   const sqliteDb = getSqliteDb();
   const prev = sqliteDb
-    .prepare("SELECT id, academy_id, account_type FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1")
+    .prepare("SELECT id, academy_id, account_type, current_book_id FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1")
     .get(cleanUid);
   if (!prev) throw new Error("학생을 찾을 수 없습니다.");
   if (!isSuperAdmin && prev.academy_id !== academyId) {
@@ -697,9 +755,20 @@ async function detachStudentFromAcademy(userId, academyId, { isSuperAdmin = fals
     err.statusCode = 403;
     throw err;
   }
+  let nextBookId = prev.current_book_id || "";
+  if (nextBookId) {
+    const bRow = sqliteDb.prepare("SELECT visibility FROM books WHERE id = ? LIMIT 1").get(nextBookId);
+    if (!bRow || bRow.visibility !== "public") {
+      nextBookId = "";
+    }
+  }
   sqliteDb
-    .prepare("UPDATE users SET account_type = 'personal', academy_id = NULL, teacher_id = NULL WHERE id = ?")
-    .run(cleanUid);
+    .prepare(
+      `UPDATE users
+       SET account_type = 'personal', academy_id = NULL, teacher_id = NULL, login_id = NULL, current_book_id = ?
+       WHERE id = ?`
+    )
+    .run(nextBookId, cleanUid);
   await revokeSessionsForActor("student", cleanUid);
   return { detachedId: cleanUid };
 }

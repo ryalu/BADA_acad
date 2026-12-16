@@ -1,5 +1,5 @@
 import React from "react";
-import { BookPlus, FileText, LogOut, Music, Shield, Users, Video } from "lucide-react";
+import { BookPlus, FileText, LogOut, Music, Users, Video } from "lucide-react";
 import type {
   Academy,
   AcademyJoinRequest,
@@ -13,9 +13,8 @@ import { TeacherCoachingTab } from "./teacher/TeacherCoachingTab";
 import { TeacherWorksheetsTab } from "./teacher/TeacherWorksheetsTab";
 import { TeacherBooksTab } from "./teacher/TeacherBooksTab";
 import { TeacherSongsTab } from "./teacher/TeacherSongsTab";
-import { TeacherAdminTab } from "./teacher/TeacherAdminTab";
 
-export type TeacherTab = "home" | "coaching" | "worksheets" | "songs" | "database" | "admin";
+export type TeacherTab = "home" | "coaching" | "worksheets" | "songs" | "database";
 
 interface TeacherDashboardProps {
   activeTab: TeacherTab;
@@ -69,10 +68,6 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
     { id: "songs", label: "시즌송 · 캐롤 관리", icon: <Music className="w-4 h-4" /> },
     { id: "database", label: "원서 교재 등록 · 관리", icon: <BookPlus className="w-4 h-4" /> }
   ];
-
-  if (loggedTeacher.is_super_admin) {
-    navItems.push({ id: "admin", label: "플랫폼 관리", icon: <Shield className="w-4 h-4" /> });
-  }
 
   return (
     <div className="min-h-screen bg-transparent flex flex-col md:flex-row">
@@ -198,10 +193,6 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             canUseAi={canUseAi}
             onDataUpdated={onDataUpdated}
           />
-        )}
-
-        {activeTab === "admin" && loggedTeacher.is_super_admin && (
-          <TeacherAdminTab />
         )}
       </main>
     </div>

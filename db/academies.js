@@ -12,7 +12,7 @@ const {
 } = require("./connection");
 
 const VALID_ACADEMY_STATUSES = new Set(["active", "suspended", "rejected"]);
-const VALID_VISIBILITIES = new Set(["academy_only", "public"]);
+const VALID_VISIBILITIES = new Set(["academy_only", "all_academies", "public"]);
 
 function formatAcademyRow(r) {
   if (!r) return null;
@@ -290,7 +290,11 @@ async function getAllowedVocabTiers(academyId, isSuperAdmin = false) {
     const r = rowMap.get(key);
     const ownerAcademyId = r?.academy_id || DEFAULT_ACADEMY_ID;
     const vis = r?.visibility || "academy_only";
-    if (vis === "public" || (academyId && ownerAcademyId === academyId)) {
+    if (
+      vis === "public" ||
+      (vis === "all_academies" && Boolean(academyId)) ||
+      (academyId && ownerAcademyId === academyId)
+    ) {
       allowed.push(key);
     }
   }

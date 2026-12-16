@@ -21,7 +21,11 @@ const GRADE_OPTIONS = [
 ];
 
 interface EntryPortalProps {
-  onAuthSuccess: (payload: { token: string; actorType: "student" | "teacher" }) => Promise<void> | void;
+  onAuthSuccess: (payload: {
+    token: string;
+    actorType: "student" | "teacher";
+    isSuperAdmin?: boolean;
+  }) => Promise<void> | void;
   onOpenVocabGrading: () => void;
 }
 
@@ -69,6 +73,7 @@ export const EntryPortal: React.FC<EntryPortalProps> = ({
   const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
   const [regGrade, setRegGrade] = useState("초등 2학년");
+  const [regDone, setRegDone] = useState(false);
 
   // Academy application state
   const [acadName, setAcadName] = useState("");
@@ -83,6 +88,7 @@ export const EntryPortal: React.FC<EntryPortalProps> = ({
   const switchView = (next: PortalView) => {
     setErrorMsg("");
     setApplyDone(false);
+    setRegDone(false);
     setView(next);
   };
 
@@ -106,7 +112,11 @@ export const EntryPortal: React.FC<EntryPortalProps> = ({
         return;
       }
       setAuthToken(data.token);
-      await onAuthSuccess({ token: data.token, actorType: data.actorType });
+      await onAuthSuccess({
+        token: data.token,
+        actorType: data.actorType,
+        isSuperAdmin: Boolean(data.teacher?.is_super_admin)
+      });
     } catch {
       setErrorMsg("서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.");
     } finally {
@@ -168,8 +178,12 @@ export const EntryPortal: React.FC<EntryPortalProps> = ({
         })
       });
       const data = await res.json();
-      if (!res.ok || !data.ok || !data.token) {
+      if (!res.ok || !data.ok) {
         setErrorMsg(data.error || "회원가입에 실패했습니다.");
+        return;
+      }
+      if (data.pendingApproval || !data.token) {
+        setRegDone(true);
         return;
       }
       setAuthToken(data.token);
@@ -341,12 +355,16 @@ export const EntryPortal: React.FC<EntryPortalProps> = ({
                     </label>
                     <input
                       id="loginStudentPin"
-                      type="password"
+                      name="bada_attendance_pin"
+                      type="text"
                       maxLength={4}
                       inputMode="numeric"
+                      autoComplete="off"
+                      spellCheck={false}
                       value={pinCode}
                       onChange={(e) => setPinCode(e.target.value.replace(/[^0-9]/g, ""))}
                       placeholder="4자리 숫자"
+                      style={{ WebkitTextSecurity: "disc" } as React.CSSProperties}
                       className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm tracking-widest text-slate-900 placeholder-slate-400 placeholder:tracking-normal focus:outline-none focus:border-[#0284c7]"
                     />
                   </div>
@@ -393,73 +411,90 @@ export const EntryPortal: React.FC<EntryPortalProps> = ({
                   로그인으로
                 </button>
               </div>
-              <form onSubmit={handlePersonalRegister} className="space-y-3.5">
-                <div>
-                  <label htmlFor="regName" className="block text-xs font-semibold text-slate-700 mb-1">
-                    이름
-                  </label>
-                  <input
-                    id="regName"
-                    type="text"
-                    maxLength={30}
-                    value={regName}
-                    onChange={(e) => setRegName(e.target.value)}
-                    placeholder="이름"
-                    className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="regEmail" className="block text-xs font-semibold text-slate-700 mb-1">
-                    이메일
-                  </label>
-                  <input
-                    id="regEmail"
-                    type="email"
-                    value={regEmail}
-                    onChange={(e) => setRegEmail(e.target.value)}
-                    placeholder="name@example.com"
-                    className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="regPw" className="block text-xs font-semibold text-slate-700 mb-1">
-                    비밀번호 (6자 이상)
-                  </label>
-                  <input
-                    id="regPw"
-                    type="password"
-                    value={regPassword}
-                    onChange={(e) => setRegPassword(e.target.value)}
-                    placeholder="6자 이상"
-                    className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="regGrade" className="block text-xs font-semibold text-slate-700 mb-1">
-                    학년
-                  </label>
-                  <select
-                    id="regGrade"
-                    value={regGrade}
-                    onChange={(e) => setRegGrade(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+              {regDone ? (
+                <div className="space-y-4 py-2">
+                  <p className="text-sm text-slate-800 leading-relaxed">
+                    회원가입이 접수되었습니다. 관리자 승인 후 로그인할 수 있습니다.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => switchView("login")}
+                    className="w-full py-3 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-sm font-semibold transition cursor-pointer"
                   >
-                    {GRADE_OPTIONS.map((g) => (
-                      <option key={g} value={g}>
-                        {g}
-                      </option>
-                    ))}
-                  </select>
+                    로그인 화면으로
+                  </button>
                 </div>
-                {errorMsg && <p className="text-xs font-medium text-rose-600">{errorMsg}</p>}
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full py-3 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-sm font-semibold transition disabled:opacity-50 cursor-pointer"
-                >
-                  {submitting ? "가입 중..." : "가입하기"}
-                </button>
-              </form>
+              ) : (
+                <form onSubmit={handlePersonalRegister} className="space-y-3.5">
+                  <div>
+                    <label htmlFor="regName" className="block text-xs font-semibold text-slate-700 mb-1">
+                      이름
+                    </label>
+                    <input
+                      id="regName"
+                      type="text"
+                      maxLength={30}
+                      value={regName}
+                      onChange={(e) => setRegName(e.target.value)}
+                      placeholder="이름"
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="regEmail" className="block text-xs font-semibold text-slate-700 mb-1">
+                      이메일
+                    </label>
+                    <input
+                      id="regEmail"
+                      type="email"
+                      autoComplete="email"
+                      value={regEmail}
+                      onChange={(e) => setRegEmail(e.target.value)}
+                      placeholder="name@example.com"
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="regPw" className="block text-xs font-semibold text-slate-700 mb-1">
+                      비밀번호 (6자 이상)
+                    </label>
+                    <input
+                      id="regPw"
+                      type="password"
+                      autoComplete="new-password"
+                      value={regPassword}
+                      onChange={(e) => setRegPassword(e.target.value)}
+                      placeholder="6자 이상"
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="regGrade" className="block text-xs font-semibold text-slate-700 mb-1">
+                      학년
+                    </label>
+                    <select
+                      id="regGrade"
+                      value={regGrade}
+                      onChange={(e) => setRegGrade(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-[#d8ceb8] text-sm text-slate-900 focus:outline-none focus:border-[#0284c7]"
+                    >
+                      {GRADE_OPTIONS.map((g) => (
+                        <option key={g} value={g}>
+                          {g}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {errorMsg && <p className="text-xs font-medium text-rose-600">{errorMsg}</p>}
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full py-3 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-sm font-semibold transition disabled:opacity-50 cursor-pointer"
+                  >
+                    {submitting ? "가입 중..." : "가입하기"}
+                  </button>
+                </form>
+              )}
             </div>
           )}
 
@@ -538,6 +573,7 @@ export const EntryPortal: React.FC<EntryPortalProps> = ({
                     <input
                       id="acadPw"
                       type="password"
+                      autoComplete="new-password"
                       value={acadPassword}
                       onChange={(e) => setAcadPassword(e.target.value)}
                       placeholder="6자 이상"

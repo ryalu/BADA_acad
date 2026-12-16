@@ -101,6 +101,9 @@ function formatUserRow(u, { includeSecrets = false } = {}) {
     email: u.email || null,
     login_id: u.login_id || null,
     auth_provider: u.auth_provider || "local",
+    status: u.status || "active",
+    last_login_at: u.last_login_at || null,
+    created_at: u.created_at || null,
     classcard_level: Number(u.classcard_level) || mapLevelToDefaultClasscard(u.level),
     classcard_mode: u.classcard_mode || "both",
     alphabet_enabled: resolveAlphabetEnabled(u),
@@ -286,6 +289,7 @@ async function createStudent(payload, options = {}) {
   const defaultWeaknesses = [{ tag: "첫 1주차 원서 발화 데이터 수집 대기 중", count: 1, type: "fluency" }];
   const audioW1 = `storage://bada-audio/${id}/week1_word_hesitant.wav`;
   const audioW4 = `storage://bada-audio/${id}/week4_full_fluent.wav`;
+  const nowIso = new Date().toISOString();
 
   if (pgPool) {
     await pgPool.query(
@@ -295,8 +299,8 @@ async function createStudent(payload, options = {}) {
          progress_w1, progress_w2, progress_w3, progress_w4,
          audio_w1_url, audio_w4_url, w1_wpm, w4_wpm, w1_accuracy, w4_accuracy,
          strengths_json, weaknesses_json, daily_study_dates_json,
-         account_type, academy_id, login_id
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, 0,0,0,0, $13,$14, 36,90,65,95, $15::jsonb,$16::jsonb, '{}'::jsonb, 'academy', $17, $18)`,
+         account_type, academy_id, login_id, status, created_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, 0,0,0,0, $13,$14, 36,90,65,95, $15::jsonb,$16::jsonb, '{}'::jsonb, 'academy', $17, $18, 'active', NOW())`,
       [
         id, name, grade_label, grade_group, age, level, current_book_id,
         pin_code, teacher_id, classcard_level, classcard_mode, initialAlphabet,
@@ -317,14 +321,14 @@ async function createStudent(payload, options = {}) {
       progress_w1, progress_w2, progress_w3, progress_w4,
       audio_w1_url, audio_w4_url, w1_wpm, w4_wpm, w1_accuracy, w4_accuracy,
       strengths_json, weaknesses_json, daily_study_dates_json,
-      account_type, academy_id, login_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, 36, 90, 65, 95, ?, ?, '{}', 'academy', ?, ?)
+      account_type, academy_id, login_id, status, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, 36, 90, 65, 95, ?, ?, '{}', 'academy', ?, ?, 'active', ?)
   `).run(
     id, name, grade_label, grade_group, age, level, current_book_id,
     pin_code, teacher_id, classcard_level, classcard_mode, initialAlphabet === null ? null : initialAlphabet ? 1 : 0,
     audioW1, audioW4,
     JSON.stringify(defaultStrengths), JSON.stringify(defaultWeaknesses),
-    academyId, login_id
+    academyId, login_id, nowIso
   );
 
   const created = sqliteDb.prepare("SELECT * FROM users WHERE id = ?").get(id);
@@ -925,6 +929,7 @@ async function markAgeTrackCompleteToday(userId) {
 module.exports = {
   formatTeacherRow,
   formatUserRow,
+  allocateLoginIdIfNeeded,
   getUserRawById,
   verifyStudentPin,
   verifyTeacherLogin,

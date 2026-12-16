@@ -447,6 +447,32 @@ function initSqliteDatabase() {
       visibility TEXT NOT NULL DEFAULT 'academy_only',
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS platform_settings (
+      setting_key TEXT PRIMARY KEY,
+      setting_value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS ai_usage_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      academy_id TEXT,
+      actor_id TEXT,
+      action TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      actor_id TEXT,
+      actor_email TEXT,
+      actor_name TEXT,
+      action TEXT NOT NULL,
+      target_type TEXT,
+      target_id TEXT,
+      detail TEXT,
+      created_at TEXT NOT NULL
+    );
   `);
 
   const upsertPhonicsStmt = sqliteDb.prepare(`
@@ -509,7 +535,11 @@ function initSqliteDatabase() {
     "ALTER TABLE books ADD COLUMN academy_id TEXT NOT NULL DEFAULT 'acad_bada'",
     "ALTER TABLE books ADD COLUMN visibility TEXT NOT NULL DEFAULT 'academy_only'",
     "ALTER TABLE seasonal_songs ADD COLUMN academy_id TEXT NOT NULL DEFAULT 'acad_bada'",
-    "ALTER TABLE seasonal_songs ADD COLUMN visibility TEXT NOT NULL DEFAULT 'academy_only'"
+    "ALTER TABLE seasonal_songs ADD COLUMN visibility TEXT NOT NULL DEFAULT 'academy_only'",
+    "ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'",
+    "ALTER TABLE users ADD COLUMN last_login_at TEXT",
+    "ALTER TABLE users ADD COLUMN created_at TEXT",
+    "ALTER TABLE teachers ADD COLUMN last_login_at TEXT"
   ];
   for (const sql of alterStmts) {
     try {
@@ -524,7 +554,10 @@ function initSqliteDatabase() {
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_teachers_email_lower ON teachers (LOWER(email))",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_academy_login_id ON users (academy_id, LOWER(login_id)) WHERE academy_id IS NOT NULL AND login_id IS NOT NULL AND deleted_at IS NULL",
     "CREATE INDEX IF NOT EXISTS idx_auth_sessions_actor ON auth_sessions (actor_type, actor_id)",
-    "CREATE INDEX IF NOT EXISTS idx_join_requests_academy ON academy_join_requests (academy_id, status)"
+    "CREATE INDEX IF NOT EXISTS idx_join_requests_academy ON academy_join_requests (academy_id, status)",
+    "CREATE INDEX IF NOT EXISTS idx_ai_usage_academy_created ON ai_usage_logs (academy_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs (created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_users_account_status ON users (account_type, status) WHERE deleted_at IS NULL"
   ];
   for (const sql of indexStmts) {
     try {
@@ -675,6 +708,15 @@ function backfillMultiAcademySqlite() {
   for (const key of VOCAB_TIER_KEYS) {
     visStmt.run(`vocab_tier:${key}`, DEFAULT_ACADEMY_ID, now);
   }
+
+  sqliteDb
+    .prepare(
+      `INSERT OR IGNORE INTO platform_settings (setting_key, setting_value, updated_at)
+       VALUES ('auto_approve_personal', 'false', ?)`
+    )
+    .run(now);
+  sqliteDb.prepare("UPDATE users SET status = 'active' WHERE status IS NULL OR status = ''").run();
+  sqliteDb.prepare("UPDATE users SET created_at = ? WHERE created_at IS NULL OR created_at = ''").run(now);
 }
 
 async function backfillMultiAcademyPostgres(pool) {
@@ -749,6 +791,13 @@ async function backfillMultiAcademyPostgres(pool) {
       [`vocab_tier:${key}`, DEFAULT_ACADEMY_ID]
     );
   }
+
+  await pool.query(
+    `INSERT INTO platform_settings (setting_key, setting_value, updated_at)
+     VALUES ('auto_approve_personal', 'false', NOW())
+     ON CONFLICT (setting_key) DO NOTHING`
+  );
+  await pool.query("UPDATE users SET status = 'active' WHERE status IS NULL OR status = ''");
 }
 
 // ============================================================================

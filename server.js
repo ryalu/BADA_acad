@@ -44,6 +44,19 @@ const {
   cancelJoinRequest,
   listJoinRequestsForAcademy,
   resolveJoinRequest,
+  // Admin monitoring & settings
+  getPlatformSettings,
+  setPlatformSetting,
+  recordAuditLog,
+  listAuditLogs,
+  recordAiUsage,
+  getAdminOverview,
+  listPersonalUsersForAdmin,
+  updatePersonalUserStatus,
+  deletePersonalUserByAdmin,
+  listStudentsDirectoryForAdmin,
+  transferStudentsByAdmin,
+  createActiveAcademyByAdmin,
   // Users & teachers
   getUserRawById,
   updateUserProgress,
@@ -329,6 +342,7 @@ function canAccessBook(bookMeta, auth) {
   if (bookMeta.visibility === "public") return true;
   if (!auth) return false;
   if (auth.isSuperAdmin) return true;
+  if (bookMeta.visibility === "all_academies" && Boolean(auth.academyId)) return true;
   return Boolean(auth.academyId && bookMeta.academy_id === auth.academyId);
 }
 
@@ -343,7 +357,21 @@ function canAccessSong(songMeta, auth) {
   if (songMeta.visibility === "public") return true;
   if (!auth) return false;
   if (auth.isSuperAdmin) return true;
+  if (songMeta.visibility === "all_academies" && Boolean(auth.academyId)) return true;
   return Boolean(auth.academyId && songMeta.academy_id === auth.academyId);
+}
+
+function audit(auth, action, targetType, targetId, detail = "") {
+  if (!auth) return;
+  recordAuditLog({
+    actorId: auth.actorId,
+    actorEmail: auth.teacher?.email || auth.user?.email || null,
+    actorName: auth.teacher?.name || auth.user?.name || null,
+    action,
+    targetType,
+    targetId: targetId || null,
+    detail
+  }).catch(() => {});
 }
 
 async function resolveTargetStudentId(auth, requestedUserId) {
@@ -514,7 +542,9 @@ const server = http.createServer(async (req, res) => {
       const data = await getAllBootstrapData(auth);
       if (auth.actorType === "teacher") {
         const joinRequests = await listJoinRequestsForAcademy(auth.academyId);
-        const vocabVisibility = auth.isSuperAdmin ? await listContentVisibility() : undefined;
+        const [vocabVisibility, platformSettings] = auth.isSuperAdmin
+          ? await Promise.all([listContentVisibility(), getPlatformSettings()])
+          : [undefined, undefined];
         return reply(
           200,
           {
@@ -524,6 +554,7 @@ const server = http.createServer(async (req, res) => {
             loggedTeacher: auth.teacher,
             joinRequests,
             ...(vocabVisibility ? { vocabVisibility } : {}),
+            ...(platformSettings ? { platformSettings } : {}),
             ...data
           },
           { "Cache-Control": "no-store" }
@@ -615,11 +646,15 @@ const server = http.createServer(async (req, res) => {
     if (pathname === "/api/auth/register-personal" && req.method === "POST") {
       try {
         const body = await parseJsonBody(req);
-        const user = await registerPersonalStudent(body);
+        const { auto_approve_personal } = await getPlatformSettings();
+        const user = await registerPersonalStudent(body, { autoApprove: auto_approve_personal });
+        if (user.status === "pending") {
+          return reply(200, { ok: true, pendingApproval: true, user });
+        }
         const { token } = await createSession("student", user.id, null);
         return reply(
           200,
-          { ok: true, token, actorType: "student", user },
+          { ok: true, pendingApproval: false, token, actorType: "student", user },
           { "Set-Cookie": buildSessionCookie(req, token) }
         );
       } catch (err) {
@@ -738,6 +773,9 @@ const server = http.createServer(async (req, res) => {
             ? String(body.academyId).trim()
             : auth.academyId;
         const academy = await regenerateAcademyJoinCode(targetId);
+        if (auth.isSuperAdmin) {
+          audit(auth, "academy_code_regenerate", "academy", targetId, `${academy.name} 코드 재발급`);
+        }
         return reply(200, { ok: true, academy });
       } catch (err) {
         return reply(400, { ok: false, error: err.message });
@@ -748,11 +786,27 @@ const server = http.createServer(async (req, res) => {
     if (pathname === "/api/admin/academies" && req.method === "GET") {
       if (!requireSuperAdmin(auth)) return;
       try {
-        const [academies, vocabVisibility] = await Promise.all([
-          listAllAcademies(),
-          listContentVisibility()
-        ]);
-        return reply(200, { ok: true, academies, vocabVisibility });
+        const overview = await getAdminOverview();
+        return reply(200, { ok: true, ...overview });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/admin/academies/create" && req.method === "POST") {
+      if (!requireSuperAdmin(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const created = await createActiveAcademyByAdmin(body);
+        audit(
+          auth,
+          "academy_create",
+          "academy",
+          created.academyId,
+          `${created.academy.name} (코드: ${created.academy.join_code || "-"})`
+        );
+        const overview = await getAdminOverview();
+        return reply(200, { ok: true, academy: created.academy, ...overview });
       } catch (err) {
         return reply(400, { ok: false, error: err.message });
       }
@@ -763,8 +817,9 @@ const server = http.createServer(async (req, res) => {
       try {
         const body = await parseJsonBody(req);
         const academy = await updateAcademyStatus(body.academyId, body.status);
-        const academies = await listAllAcademies();
-        return reply(200, { ok: true, academy, academies });
+        audit(auth, "academy_status", "academy", academy.id, `${academy.name} -> ${academy.status}`);
+        const overview = await getAdminOverview();
+        return reply(200, { ok: true, academy, ...overview });
       } catch (err) {
         return reply(400, { ok: false, error: err.message });
       }
@@ -775,8 +830,129 @@ const server = http.createServer(async (req, res) => {
       try {
         const body = await parseJsonBody(req);
         const academy = await updateAcademyAiEnabled(body.academyId, body.enabled);
-        const academies = await listAllAcademies();
-        return reply(200, { ok: true, academy, academies });
+        audit(
+          auth,
+          "academy_ai_toggle",
+          "academy",
+          academy.id,
+          `${academy.name} AI: ${academy.ai_generation_enabled ? "ON" : "OFF"}`
+        );
+        const overview = await getAdminOverview();
+        return reply(200, { ok: true, academy, ...overview });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/admin/settings" && req.method === "POST") {
+      if (!requireSuperAdmin(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const platformSettings = await setPlatformSetting(body.key, body.value);
+        audit(
+          auth,
+          "platform_setting",
+          "setting",
+          String(body.key || ""),
+          `auto_approve_personal=${platformSettings.auto_approve_personal}`
+        );
+        return reply(200, { ok: true, platformSettings });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/admin/personal-users" && req.method === "GET") {
+      if (!requireSuperAdmin(auth)) return;
+      try {
+        const [usersList, platformSettings] = await Promise.all([
+          listPersonalUsersForAdmin(),
+          getPlatformSettings()
+        ]);
+        return reply(200, { ok: true, users: usersList, platformSettings });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/admin/personal-users/status" && req.method === "POST") {
+      if (!requireSuperAdmin(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const user = await updatePersonalUserStatus(body.userId, body.status);
+        audit(
+          auth,
+          "personal_user_status",
+          "user",
+          user.id,
+          `${user.name} (${user.email || "-"}) -> ${user.status}`
+        );
+        const usersList = await listPersonalUsersForAdmin();
+        return reply(200, { ok: true, user, users: usersList });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/admin/personal-users/delete" && req.method === "POST") {
+      if (!requireSuperAdmin(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const deleted = await deletePersonalUserByAdmin(body.userId);
+        audit(
+          auth,
+          "personal_user_delete",
+          "user",
+          deleted.deletedId,
+          `${deleted.name} (${deleted.email || "-"})`
+        );
+        const usersList = await listPersonalUsersForAdmin();
+        return reply(200, { ok: true, users: usersList });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/admin/students-directory" && req.method === "GET") {
+      if (!requireSuperAdmin(auth)) return;
+      try {
+        const academyId = urlObj.searchParams.get("academyId") || "ALL";
+        const students = await listStudentsDirectoryForAdmin({ academyId });
+        return reply(200, { ok: true, students });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/admin/students/transfer" && req.method === "POST") {
+      if (!requireSuperAdmin(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const result = await transferStudentsByAdmin(body);
+        const sampleNames = result.moved
+          .slice(0, 5)
+          .map((m) => m.name)
+          .join(", ");
+        const cleanReason = String(body.reason || "").trim().slice(0, 200);
+        audit(
+          auth,
+          "student_transfer",
+          "academy",
+          String(body.targetAcademyId || "personal"),
+          `${result.movedCount}명 -> ${result.targetLabel} | 사유: ${cleanReason}${sampleNames ? ` (${sampleNames})` : ""}`
+        );
+        return reply(200, { ok: true, ...result });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/admin/audit-logs" && req.method === "GET") {
+      if (!requireSuperAdmin(auth)) return;
+      try {
+        const limit = Number(urlObj.searchParams.get("limit")) || 100;
+        const logs = await listAuditLogs(limit);
+        return reply(200, { ok: true, logs });
       } catch (err) {
         return reply(400, { ok: false, error: err.message });
       }
@@ -787,6 +963,13 @@ const server = http.createServer(async (req, res) => {
       try {
         const body = await parseJsonBody(req);
         const vocabVisibility = await setContentVisibility(body.tierKey, body.visibility);
+        audit(
+          auth,
+          "vocab_visibility",
+          "vocab_tier",
+          String(body.tierKey || ""),
+          `${body.tierKey} -> ${body.visibility}`
+        );
         return reply(200, { ok: true, vocabVisibility });
       } catch (err) {
         return reply(400, { ok: false, error: err.message });
@@ -798,6 +981,7 @@ const server = http.createServer(async (req, res) => {
       try {
         const body = await parseJsonBody(req);
         const updated = await setBookVisibility(body.bookId, body.visibility);
+        audit(auth, "book_visibility", "book", updated.id, `visibility -> ${updated.visibility}`);
         const bootstrap = await getAllBootstrapData(auth);
         return reply(200, { ok: true, updated, books: bootstrap.books });
       } catch (err) {
@@ -810,6 +994,7 @@ const server = http.createServer(async (req, res) => {
       try {
         const body = await parseJsonBody(req);
         const updated = await setSongVisibility(body.songId, body.visibility);
+        audit(auth, "song_visibility", "song", updated.id, `visibility -> ${updated.visibility}`);
         const songs = await listSeasonalSongs({ academyId: auth.academyId, isSuperAdmin: auth.isSuperAdmin });
         return reply(200, { ok: true, updated, songs });
       } catch (err) {
@@ -822,6 +1007,13 @@ const server = http.createServer(async (req, res) => {
       try {
         const body = await parseJsonBody(req);
         const result = await adminResetPassword(body);
+        audit(
+          auth,
+          "admin_reset_password",
+          result.actorType,
+          result.actorId,
+          `email: ${String(body.email || "").trim().toLowerCase()}`
+        );
         return reply(200, result);
       } catch (err) {
         return reply(400, { ok: false, error: err.message });
@@ -1006,6 +1198,7 @@ const server = http.createServer(async (req, res) => {
         if (!canUseAiGeneration(auth)) {
           return reply(403, { ok: false, error: "이 학원은 AI 삽화 생성 기능이 비활성화되어 있습니다." });
         }
+        recordAiUsage({ academyId: auth.academyId, actorId: auth.actorId, action: "book_regenerate" });
 
         const onlyIllustrations = body.fullReanalyze ? false : true;
         if (body.async) {
@@ -1082,6 +1275,7 @@ const server = http.createServer(async (req, res) => {
         if (!canUseAiGeneration(auth)) {
           return reply(403, { ok: false, error: "이 학원은 AI 삽화 생성 기능이 비활성화되어 있습니다." });
         }
+        recordAiUsage({ academyId: auth.academyId, actorId: auth.actorId, action: "book_regenerate_page" });
         const result = await regenerateSingleBookIllustration(body);
         const updatedBootstrap = await getAllBootstrapData(auth);
         return reply(200, {
@@ -1100,6 +1294,7 @@ const server = http.createServer(async (req, res) => {
       if (!canUseAiGeneration(auth)) {
         return reply(403, { ok: false, error: "이 학원은 AI 페이지 분할 기능이 비활성화되어 있습니다." });
       }
+      recordAiUsage({ academyId: auth.academyId, actorId: auth.actorId, action: "book_plan_pages" });
       try {
         const body = await parseJsonBody(req);
         const pages = await planBookPagesWithLLM(body);
@@ -1183,6 +1378,9 @@ const server = http.createServer(async (req, res) => {
         const allowAi = canUseAiGeneration(auth);
         if (body.force && !allowAi) {
           return reply(403, { ok: false, error: "이 학원은 AI 학습지 생성 기능이 비활성화되어 있습니다." });
+        }
+        if (body.force && allowAi) {
+          recordAiUsage({ academyId: auth.academyId, actorId: auth.actorId, action: "book_worksheets" });
         }
         const [worksheets, page_illustrations] = await Promise.all([
           getOrCreateBookWorksheets(cleanBookId, Boolean(body.force), { allowAiGeneration: allowAi }),
@@ -1524,6 +1722,7 @@ const server = http.createServer(async (req, res) => {
       if (!canUseAiGeneration(auth)) {
         return reply(403, { ok: false, error: "이 학원은 AI 가사 분석 기능이 비활성화되어 있습니다." });
       }
+      recordAiUsage({ academyId: auth.academyId, actorId: auth.actorId, action: "song_analyze" });
       try {
         const body = await parseJsonBody(req);
         const analysis = await analyzeSongLyricsWithLLM({
@@ -1847,6 +2046,7 @@ const server = http.createServer(async (req, res) => {
       if (!canUseAiGeneration(auth)) {
         return reply(403, { ok: false, error: "이 학원은 AI 코칭 질문 생성 기능이 비활성화되어 있습니다." });
       }
+      recordAiUsage({ academyId: auth.academyId, actorId: auth.actorId, action: "teacher_questions" });
       const body = await parseJsonBody(req);
       const questions = generateTeacherQuestions({
         studentName: String(body.studentName || "김하준").slice(0, 40),
@@ -1863,6 +2063,7 @@ const server = http.createServer(async (req, res) => {
       if (!canUseAiGeneration(auth)) {
         return reply(403, { ok: false, error: "이 학원은 AI 학부모 피드백 생성 기능이 비활성화되어 있습니다." });
       }
+      recordAiUsage({ academyId: auth.academyId, actorId: auth.actorId, action: "parent_feedback" });
       const body = await parseJsonBody(req);
       let resolvedUid = "";
       if (body.userId) {

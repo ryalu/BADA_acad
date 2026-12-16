@@ -7,6 +7,7 @@ const { analyzeTextWithLLM } = require("./ai-engine");
 const connection = require("./db/connection");
 const usersMod = require("./db/users");
 const academiesMod = require("./db/academies");
+const adminMod = require("./db/admin");
 const authMod = require("./db/auth");
 const booksMod = require("./db/books");
 const mediaMod = require("./db/media");
@@ -66,7 +67,7 @@ async function getAllBootstrapData(scope = null) {
 
     const booksRes = scopeAcademyId
       ? await pgPool.query(
-          "SELECT * FROM books WHERE visibility = 'public' OR academy_id = $1",
+          "SELECT * FROM books WHERE visibility IN ('public', 'all_academies') OR academy_id = $1",
           [scopeAcademyId]
         )
       : await pgPool.query("SELECT * FROM books WHERE visibility = 'public'");
@@ -224,7 +225,9 @@ async function getAllBootstrapData(scope = null) {
   );
 
   const bookRows = scopeAcademyId
-    ? sqliteDb.prepare("SELECT * FROM books WHERE visibility = 'public' OR academy_id = ?").all(scopeAcademyId)
+    ? sqliteDb
+        .prepare("SELECT * FROM books WHERE visibility IN ('public', 'all_academies') OR academy_id = ?")
+        .all(scopeAcademyId)
     : sqliteDb.prepare("SELECT * FROM books WHERE visibility = 'public'").all();
 
   const books = bookRows.map((b) => {
@@ -342,6 +345,19 @@ module.exports = {
   cancelJoinRequest: academiesMod.cancelJoinRequest,
   listJoinRequestsForAcademy: academiesMod.listJoinRequestsForAcademy,
   resolveJoinRequest: academiesMod.resolveJoinRequest,
+  // Super-Admin monitoring, settings, moderation, transfer & audit
+  getPlatformSettings: adminMod.getPlatformSettings,
+  setPlatformSetting: adminMod.setPlatformSetting,
+  recordAuditLog: adminMod.recordAuditLog,
+  listAuditLogs: adminMod.listAuditLogs,
+  recordAiUsage: adminMod.recordAiUsage,
+  getAdminOverview: adminMod.getAdminOverview,
+  listPersonalUsersForAdmin: adminMod.listPersonalUsersForAdmin,
+  updatePersonalUserStatus: adminMod.updatePersonalUserStatus,
+  deletePersonalUserByAdmin: adminMod.deletePersonalUserByAdmin,
+  listStudentsDirectoryForAdmin: adminMod.listStudentsDirectoryForAdmin,
+  transferStudentsByAdmin: adminMod.transferStudentsByAdmin,
+  createActiveAcademyByAdmin: adminMod.createActiveAcademyByAdmin,
   // Users & teachers
   formatTeacherRow: usersMod.formatTeacherRow,
   formatUserRow: usersMod.formatUserRow,

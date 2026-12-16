@@ -4,6 +4,7 @@ import type {
   BookArtStylePreset,
   BookLearningGoal,
   BookPageBlueprint,
+  ContentVisibility,
   TeacherAccount
 } from "../../types";
 import { ALL_BADA_LEVELS, getBookSentences } from "../../utils/bookHelpers";
@@ -236,9 +237,8 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({
     playSoftTone(600, 0.1);
   };
 
-  const handleToggleBookVisibility = async (b: Book) => {
+  const handleChangeBookVisibility = async (b: Book, nextVis: ContentVisibility) => {
     if (!loggedTeacher?.is_super_admin || togglingVisId) return;
-    const nextVis = b.visibility === "public" ? "academy_only" : "public";
     setTogglingVisId(b.id);
     try {
       const res = await fetch("/api/admin/books/visibility", {
@@ -249,9 +249,13 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({
       const data = await res.json();
       if (res.ok && data.ok) {
         onDataUpdated({ books: data.books });
-        setBookResultMsg(
-          `《${b.title}》 공개 범위가 ${nextVis === "public" ? "공개" : "본원 전용"}로 변경되었습니다.`
-        );
+        const label =
+          nextVis === "public"
+            ? "전체 공개"
+            : nextVis === "all_academies"
+              ? "학원 공개"
+              : "비공개";
+        setBookResultMsg(`《${b.title}》 공개 범위가 ${label}로 변경되었습니다.`);
       } else {
         setBookResultMsg(data.error || "공개 범위 변경에 실패했습니다.");
       }
@@ -570,7 +574,7 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({
               .map((b) => {
                 const sCount = getBookSentences(b).length;
                 const isEditing = editingBookId === b.id;
-                const isVisPublic = b.visibility === "public";
+                const curVis: ContentVisibility = b.visibility || "academy_only";
                 return (
                   <div
                     key={b.id}
@@ -599,23 +603,23 @@ export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({
                       </div>
                     </button>
                     {loggedTeacher?.is_super_admin ? (
-                      <button
-                        type="button"
+                      <select
+                        value={curVis}
                         disabled={togglingVisId === b.id}
-                        onClick={() => void handleToggleBookVisibility(b)}
-                        className={`px-2 py-1 rounded text-[11px] font-semibold border shrink-0 transition disabled:opacity-50 ${
-                          isVisPublic
-                            ? "bg-sky-50 border-sky-200 text-sky-800 hover:bg-sky-100"
-                            : "bg-[#f2ece1] border-[#e5dcc9] text-slate-700 hover:bg-[#e8dfd1]"
-                        }`}
-                        title="원서 공개 범위 전환"
+                        onChange={(e) =>
+                          void handleChangeBookVisibility(b, e.target.value as ContentVisibility)
+                        }
+                        className="px-2 py-1 rounded text-[11px] font-semibold border border-[#e5dcc9] bg-[#fbf8f2] text-slate-700 shrink-0 disabled:opacity-50 focus:outline-none focus:border-sky-500"
+                        title="원서 공개 범위 설정"
                       >
-                        {isVisPublic ? "공개" : "본원 전용"}
-                      </button>
+                        <option value="academy_only">비공개</option>
+                        <option value="all_academies">학원 공개</option>
+                        <option value="public">전체 공개</option>
+                      </select>
                     ) : (
-                      isVisPublic && (
+                      (curVis === "public" || curVis === "all_academies") && (
                         <span className="text-[11px] font-semibold text-slate-400 shrink-0">
-                          공개
+                          {curVis === "public" ? "전체 공개" : "학원 공개"}
                         </span>
                       )
                     )}

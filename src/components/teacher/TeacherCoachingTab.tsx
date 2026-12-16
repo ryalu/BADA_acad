@@ -14,7 +14,7 @@ interface TeacherCoachingTabProps {
   currentBook: Book;
   canUseAi?: boolean;
   onSelectStudent: (userId: string) => void;
-  onChangeTab: (tab: "home" | "coaching" | "worksheets" | "songs" | "database" | "admin") => void;
+  onChangeTab: (tab: "home" | "coaching" | "worksheets" | "songs" | "database") => void;
   onDataUpdated: (payload: { users?: StudentUser[] }) => void;
 }
 

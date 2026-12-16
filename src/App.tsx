@@ -6,14 +6,17 @@ import type {
   Book,
   PendingJoinRequest,
   PhonicsCurriculumTier,
+  PlatformSettings,
   SeasonalSong,
   StudentUser,
-  TeacherAccount
+  TeacherAccount,
+  VocabVisibilityMap
 } from "./types";
 import { getStudentCurrentWeek } from "./utils/bookHelpers";
 import { clearAuthToken } from "./utils/auth";
 import { isPhonicsDecodableBookId } from "./data/phonicsKindergarten";
 import { EntryPortal } from "./components/EntryPortal";
+import { AdminConsole, type AdminTab } from "./components/AdminConsole";
 import { StudentHome } from "./components/StudentHome";
 import { StudentSettingsView } from "./components/StudentSettingsView";
 import { StorybookReader } from "./components/StorybookReader";
@@ -85,6 +88,12 @@ export default function App() {
   const [selectedSongId, setSelectedSongId] = useState<string>("");
   const [selectedUserId, setSelectedUserId] = useState<string>("");
   const [loggedTeacher, setLoggedTeacher] = useState<TeacherAccount | null>(null);
+  const [adminVocabVisibility, setAdminVocabVisibility] = useState<
+    VocabVisibilityMap | undefined
+  >(undefined);
+  const [adminPlatformSettings, setAdminPlatformSettings] = useState<
+    PlatformSettings | undefined
+  >(undefined);
   const [route, setRoute] = useState<string>(() => window.location.pathname || "/");
   const [currentWeek, setCurrentWeek] = useState<1 | 2 | 3 | 4>(1);
   const [learnStep, setLearnStep] = useState<1 | 2 | 3>(1);
@@ -122,6 +131,8 @@ export default function App() {
     setJoinRequests([]);
     setPendingJoinRequest(null);
     setLoggedTeacher(null);
+    setAdminVocabVisibility(undefined);
+    setAdminPlatformSettings(undefined);
     setUsers([]);
     setTeachers([]);
     setBooks([]);
@@ -129,7 +140,7 @@ export default function App() {
     setSelectedUserId("");
   };
 
-  const loadBootstrap = async () => {
+  const loadBootstrap = async (): Promise<string | null> => {
     setApiError(false);
     try {
       const res = await fetch("/api/bootstrap");
@@ -139,7 +150,7 @@ export default function App() {
       if (!data.authenticated) {
         clearAuthToken();
         resetAuthState();
-        return;
+        return null;
       }
 
       const actorType = data.actorType === "teacher" ? "teacher" : "student";
@@ -147,6 +158,8 @@ export default function App() {
       setAcademy(data.academy || null);
       setJoinRequests(Array.isArray(data.joinRequests) ? data.joinRequests : []);
       setPendingJoinRequest(data.pendingJoinRequest || null);
+      setAdminVocabVisibility(data.vocabVisibility || undefined);
+      setAdminPlatformSettings(data.platformSettings || undefined);
 
       const loadedUsers: StudentUser[] = Array.isArray(data.users) ? data.users : [];
       const loadedTeachers: TeacherAccount[] = Array.isArray(data.teachers) ? data.teachers : [];
@@ -157,7 +170,7 @@ export default function App() {
       setSeasonalSongs(Array.isArray(data.seasonalSongs) ? data.seasonalSongs : []);
 
       if (actorType === "teacher") {
-        const activeTeacher = data.loggedTeacher || loadedTeachers[0] || null;
+        const activeTeacher: TeacherAccount | null = data.loggedTeacher || loadedTeachers[0] || null;
         setLoggedTeacher(activeTeacher);
         if (activeTeacher) {
           writePersistedValue(STORAGE_ACTIVE_TEACHER_KEY, activeTeacher.id);
@@ -170,19 +183,22 @@ export default function App() {
           writePersistedValue(STORAGE_ACTIVE_STUDENT_KEY, targetStudent.id);
           setCurrentWeek(getStudentCurrentWeek(targetStudent));
         }
-      } else {
-        setLoggedTeacher(null);
-        const stu: StudentUser | null = data.currentUser || loadedUsers[0] || null;
-        if (stu) {
-          setSelectedUserId(stu.id);
-          writePersistedValue(STORAGE_ACTIVE_STUDENT_KEY, stu.id);
-          setCurrentWeek(getStudentCurrentWeek(stu));
-        } else {
-          setSelectedUserId("");
-        }
+        return activeTeacher?.is_super_admin ? "/admin" : "/teacher";
       }
+
+      setLoggedTeacher(null);
+      const stu: StudentUser | null = data.currentUser || loadedUsers[0] || null;
+      if (stu) {
+        setSelectedUserId(stu.id);
+        writePersistedValue(STORAGE_ACTIVE_STUDENT_KEY, stu.id);
+        setCurrentWeek(getStudentCurrentWeek(stu));
+      } else {
+        setSelectedUserId("");
+      }
+      return "/student";
     } catch {
       setApiError(true);
+      return null;
     } finally {
       setLoading(false);
     }
@@ -203,7 +219,7 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  // Enforce clean URL matching authenticated role (never expose stale /student or /teacher routes unauthenticated)
+  // Enforce clean URL matching authenticated role (never expose stale /student, /teacher, or /admin routes)
   useEffect(() => {
     if (loading || isVocabGradingRoute) return;
     if (!authActorType) {
@@ -212,14 +228,20 @@ export default function App() {
       }
       return;
     }
-    if (authActorType === "teacher" && !route.startsWith("/teacher")) {
-      navigate("/teacher", true);
+    if (authActorType === "teacher") {
+      if (loggedTeacher?.is_super_admin) {
+        if (!route.startsWith("/admin")) {
+          navigate("/admin", true);
+        }
+      } else if (!route.startsWith("/teacher")) {
+        navigate("/teacher", true);
+      }
       return;
     }
     if (authActorType === "student" && !route.startsWith("/student")) {
       navigate("/student", true);
     }
-  }, [loading, isVocabGradingRoute, authActorType, route]);
+  }, [loading, isVocabGradingRoute, authActorType, loggedTeacher?.is_super_admin, route]);
 
   const handleLogout = async () => {
     try {
@@ -348,30 +370,65 @@ export default function App() {
   if (!authActorType) {
     return (
       <EntryPortal
-        onAuthSuccess={async ({ actorType }) => {
+        onAuthSuccess={async ({ actorType, isSuperAdmin }) => {
           setLoading(true);
-          await loadBootstrap();
-          navigate(actorType === "teacher" ? "/teacher" : "/student", true);
+          const landingPath = await loadBootstrap();
+          navigate(
+            landingPath ||
+              (actorType === "teacher" ? (isSuperAdmin ? "/admin" : "/teacher") : "/student"),
+            true
+          );
         }}
         onOpenVocabGrading={() => navigate("/vocab-check")}
       />
     );
   }
 
-  // 2. Teacher Dashboard (/teacher*)
+  // 2-A. Platform Super-Admin Console (/admin*)
+  if (authActorType === "teacher" && loggedTeacher?.is_super_admin) {
+    const adminTab: AdminTab = route.includes("/personal")
+      ? "personal"
+      : route.includes("/transfer")
+        ? "transfer"
+        : route.includes("/content")
+          ? "content"
+          : route.includes("/account")
+            ? "account"
+            : route.includes("/audit")
+              ? "audit"
+              : "academies";
+
+    return (
+      <AdminConsole
+        activeTab={adminTab}
+        onChangeTab={(tab) => navigate(tab === "academies" ? "/admin" : `/admin/${tab}`)}
+        loggedTeacher={loggedTeacher}
+        books={books}
+        seasonalSongs={seasonalSongs}
+        initialVocabVisibility={adminVocabVisibility}
+        initialPlatformSettings={adminPlatformSettings}
+        onDataUpdated={(payload) => {
+          if (payload.books) setBooks(payload.books);
+          if (payload.seasonalSongs) setSeasonalSongs(payload.seasonalSongs);
+          if (payload.loggedTeacher) setLoggedTeacher(payload.loggedTeacher);
+        }}
+        onLogout={() => void handleLogout()}
+      />
+    );
+  }
+
+  // 2-B. Teacher Dashboard (/teacher*)
   if (authActorType === "teacher" && loggedTeacher) {
     const teacherTab: TeacherTab =
-      route.includes("/admin") && loggedTeacher.is_super_admin
-        ? "admin"
-        : route.includes("/coaching") || route.includes("/reports")
-          ? "coaching"
-          : route.includes("/worksheets")
-            ? "worksheets"
-            : route.includes("/songs")
-              ? "songs"
-              : route.includes("/database")
-                ? "database"
-                : "home";
+      route.includes("/coaching") || route.includes("/reports")
+        ? "coaching"
+        : route.includes("/worksheets")
+          ? "worksheets"
+          : route.includes("/songs")
+            ? "songs"
+            : route.includes("/database")
+              ? "database"
+              : "home";
 
     return (
       <>
