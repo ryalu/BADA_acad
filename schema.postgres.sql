@@ -467,3 +467,25 @@ CREATE INDEX IF NOT EXISTS idx_users_family_id
   ON users (family_id) WHERE family_id IS NOT NULL AND deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_transfer_codes_student
   ON student_transfer_codes (student_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS student_study_logs (
+  id SERIAL PRIMARY KEY,
+  user_id VARCHAR(80) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  academy_id VARCHAR(80),
+  study_date VARCHAR(10) NOT NULL,
+  session_type VARCHAR(40) NOT NULL,
+  target_id VARCHAR(160),
+  target_label VARCHAR(200),
+  score_pct INTEGER,
+  correct_count INTEGER,
+  total_count INTEGER,
+  progress_pct INTEGER,
+  weak_items_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  meta_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_study_logs_user_date
+  ON student_study_logs (user_id, study_date DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_study_logs_academy_date
+  ON student_study_logs (academy_id, study_date DESC);

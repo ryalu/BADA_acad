@@ -18,6 +18,7 @@ const grammarMod = require("./db/grammar");
 const phonicsBooksMod = require("./db/phonicsBooks");
 const phonicsMod = require("./db/phonics");
 const alphabetMod = require("./db/alphabet");
+const studyLogsMod = require("./db/studyLogs");
 
 const {
   DEFAULT_ACADEMY_ID,
@@ -467,5 +468,10 @@ module.exports = {
   submitPhonicsStepTest: phonicsMod.submitPhonicsStepTest,
   updateStudentPhonicsSettings: phonicsMod.updateStudentPhonicsSettings,
   getStudentAlphabetProgress: alphabetMod.getStudentAlphabetProgress,
-  saveStudentAlphabetProgress: alphabetMod.saveStudentAlphabetProgress
+  saveStudentAlphabetProgress: alphabetMod.saveStudentAlphabetProgress,
+  // Daily study logs
+  recordStudyLog: studyLogsMod.recordStudyLog,
+  recordAlphabetTraceLog: studyLogsMod.recordAlphabetTraceLog,
+  resolveVocabWordLabels: studyLogsMod.resolveVocabWordLabels,
+  listStudentStudyLogs: studyLogsMod.listStudentStudyLogs
 };

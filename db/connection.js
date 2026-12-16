@@ -494,6 +494,23 @@ function initSqliteDatabase() {
       used_mode TEXT,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS student_study_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL,
+      academy_id TEXT,
+      study_date TEXT NOT NULL,
+      session_type TEXT NOT NULL,
+      target_id TEXT,
+      target_label TEXT,
+      score_pct INTEGER,
+      correct_count INTEGER,
+      total_count INTEGER,
+      progress_pct INTEGER,
+      weak_items_json TEXT NOT NULL DEFAULT '[]',
+      meta_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL
+    );
   `);
 
   const upsertPhonicsStmt = sqliteDb.prepare(`
@@ -583,7 +600,9 @@ function initSqliteDatabase() {
     "CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs (created_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_users_account_status ON users (account_type, status) WHERE deleted_at IS NULL",
     "CREATE INDEX IF NOT EXISTS idx_users_family_id ON users (family_id) WHERE family_id IS NOT NULL AND deleted_at IS NULL",
-    "CREATE INDEX IF NOT EXISTS idx_transfer_codes_student ON student_transfer_codes (student_id, created_at DESC)"
+    "CREATE INDEX IF NOT EXISTS idx_transfer_codes_student ON student_transfer_codes (student_id, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_study_logs_user_date ON student_study_logs (user_id, study_date DESC, id DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_study_logs_academy_date ON student_study_logs (academy_id, study_date DESC)"
   ];
   for (const sql of indexStmts) {
     try {

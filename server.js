@@ -133,7 +133,11 @@ const {
   submitPhonicsStepTest,
   updateStudentPhonicsSettings,
   getStudentAlphabetProgress,
-  saveStudentAlphabetProgress
+  saveStudentAlphabetProgress,
+  recordStudyLog,
+  recordAlphabetTraceLog,
+  resolveVocabWordLabels,
+  listStudentStudyLogs
 } = require("./db");
 const {
   planBookPagesWithLLM,
@@ -399,6 +403,20 @@ function audit(auth, action, targetType, targetId, detail = "") {
     targetId: targetId || null,
     detail
   }).catch(() => {});
+}
+
+function resolveLogAcademyId(auth, resolved) {
+  if (resolved?.targetRow) return resolved.targetRow.academy_id || null;
+  if (auth?.actorType === "student") return auth.academyId || null;
+  return null;
+}
+
+function resolveLogSource(auth) {
+  return auth?.actorType === "teacher" ? "teacher" : "student";
+}
+
+function logStudy(entry) {
+  return recordStudyLog(entry).catch(() => null);
 }
 
 async function resolveTargetStudentId(auth, requestedUserId, { allowUnlockedFamily = false } = {}) {
@@ -1811,6 +1829,24 @@ const server = http.createServer(async (req, res) => {
       const result = await updateUserProgress(resolved.userId, safeWeek, safeProgress, safeAudioUrl, {
         enforceDailyLimit: Boolean(body.enforceDailyLimit)
       });
+      if (!result.alreadyCreditedToday && !(auth.actorType === "teacher" && !body.enforceDailyLimit)) {
+        const bookId = result.user?.current_book_id || null;
+        const bookMeta = bookId ? await getBookMetaById(bookId).catch(() => null) : null;
+        await logStudy({
+          userId: resolved.userId,
+          academyId: resolveLogAcademyId(auth, resolved),
+          sessionType: "book_week",
+          targetId: bookId || "book",
+          targetLabel: bookMeta?.title ? `${bookMeta.title} · ${safeWeek}주차` : `원서 ${safeWeek}주차`,
+          progressPct: result.progress,
+          meta: {
+            week: safeWeek,
+            bookId,
+            enforceDailyLimit: Boolean(body.enforceDailyLimit),
+            source: resolveLogSource(auth)
+          }
+        });
+      }
       return reply(200, { ok: true, ...result });
     }
 
@@ -1820,7 +1856,41 @@ const server = http.createServer(async (req, res) => {
         const resolved = await resolveTargetStudentId(auth, body.userId);
         if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
         const result = await markAgeTrackCompleteToday(resolved.userId);
+        await logStudy({
+          userId: resolved.userId,
+          academyId: resolveLogAcademyId(auth, resolved),
+          studyDate: result.todayKst,
+          sessionType: "age_track",
+          targetId: "age_track",
+          targetLabel: "오늘의 맞춤 학습",
+          progressPct: 100,
+          dedupeDaily: true,
+          meta: { source: resolveLogSource(auth) }
+        });
         return reply(200, { ok: true, ...result });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/students/study-logs" && req.method === "GET") {
+      try {
+        const resolved = await resolveTargetStudentId(auth, urlObj.searchParams.get("userId"), {
+          allowUnlockedFamily: true
+        });
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const data = await listStudentStudyLogs({
+          userId: resolved.userId,
+          startDate: urlObj.searchParams.get("startDate") || undefined,
+          endDate: urlObj.searchParams.get("endDate") || undefined,
+          sessionType: urlObj.searchParams.get("sessionType") || undefined,
+          limit: urlObj.searchParams.get("limit") || 100
+        });
+        return reply(
+          200,
+          { ok: true, userId: resolved.userId, ...data },
+          { "Cache-Control": "private, no-store" }
+        );
       } catch (err) {
         return reply(400, { ok: false, error: err.message });
       }
@@ -1935,16 +2005,49 @@ const server = http.createServer(async (req, res) => {
         if (body.tier && !isVocabTierAllowed(allowedTiers, body.tier, stage)) {
           return reply(403, { ok: false, error: "이용 권한이 없는 어휘 과정입니다." });
         }
+        const attemptType = body.attemptType === "final_test" ? "final_test" : "daily_quiz";
+        const unitKey = String(body.unitKey || "A").trim();
+        const wrongIds = Array.isArray(body.wrongWordIds) ? body.wrongWordIds : [];
         const result = await submitVocabAttempt({
           userId: resolved.userId,
           tier: body.tier ? String(body.tier).trim() : undefined,
           stage,
-          unitKey: String(body.unitKey || "A").trim(),
-          attemptType: body.attemptType === "final_test" ? "final_test" : "daily_quiz",
+          unitKey,
+          attemptType,
           totalCount: Number(body.totalCount) || 0,
           correctCount: Number(body.correctCount) || 0,
-          wrongWordIds: Array.isArray(body.wrongWordIds) ? body.wrongWordIds : [],
+          wrongWordIds: wrongIds,
           allowedTiers
+        });
+        const logTier = body.tier
+          ? String(body.tier).trim()
+          : result.state?.progress?.vocab_tier || "all";
+        const weakItems = wrongIds.length > 0 ? await resolveVocabWordLabels(wrongIds) : [];
+        await logStudy({
+          userId: resolved.userId,
+          academyId: resolveLogAcademyId(auth, resolved),
+          sessionType: attemptType === "final_test" ? "vocab_test" : "vocab_quiz",
+          targetId: `s${stage}:${logTier}:${unitKey}`,
+          targetLabel:
+            stage === 1
+              ? `영단어 ${unitKey} (${attemptType === "final_test" ? "단원 평가" : "데일리 퀴즈"})`
+              : `영단어 ${stage}단계 · ${unitKey}`,
+          scorePct: result.attempt?.score_pct,
+          correctCount: result.attempt?.correct_count,
+          totalCount: result.attempt?.total_count,
+          weakItems,
+          meta: {
+            attemptId: result.attempt?.id || null,
+            attemptType,
+            tier: logTier,
+            stage,
+            unitKey,
+            passed: Boolean(result.attempt?.passed),
+            advancedToUnit: result.attempt?.advancedToUnit || null,
+            advancedToStage: result.attempt?.advancedToStage || null,
+            needsExtraMonth: Boolean(result.attempt?.needsExtraMonth),
+            source: resolveLogSource(auth)
+          }
         });
         return reply(200, { ok: true, ...result });
       } catch (err) {
@@ -2016,17 +2119,38 @@ const server = http.createServer(async (req, res) => {
         const resolved = await resolveTargetStudentId(auth, body.userId);
         if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
         const allowedTiers = await getAllowedVocabTiers(auth.academyId, auth.isSuperAdmin);
+        const completedMode = body.completedMode === "day2_speak" ? "day2_speak" : "day1_listen";
+        const wordsList = Array.isArray(body.words) ? body.words : [];
         const state = await completePronunciationFocusToday(
           {
             userId: resolved.userId,
-            completedMode: body.completedMode ? String(body.completedMode).trim() : "day1_listen",
+            completedMode,
             stage: body.stage ? Number(body.stage) : undefined,
             unitKey: body.unitKey ? String(body.unitKey).trim() : undefined,
             tier: body.tier ? String(body.tier).trim() : undefined,
-            words: Array.isArray(body.words) ? body.words : []
+            words: wordsList
           },
           { allowedTiers }
         );
+        const pStage = Number(body.stage) || state?.progress?.current_stage || 1;
+        const pUnit = String(body.unitKey || state?.progress?.current_unit_key || "A").trim();
+        const pTier = String(body.tier || state?.progress?.vocab_tier || "all").trim();
+        await logStudy({
+          userId: resolved.userId,
+          academyId: resolveLogAcademyId(auth, resolved),
+          sessionType: "vocab_pronunciation",
+          targetId: `s${pStage}:${pUnit}:${completedMode}`,
+          targetLabel: `발음 연습 ${pUnit} (${completedMode === "day2_speak" ? "2일차 말하기" : "1일차 듣기"})`,
+          totalCount: wordsList.length > 0 ? wordsList.length : null,
+          progressPct: 100,
+          meta: {
+            completedMode,
+            stage: pStage,
+            unitKey: pUnit,
+            tier: pTier,
+            source: resolveLogSource(auth)
+          }
+        });
         return reply(200, { ok: true, ...state });
       } catch (err) {
         return reply(400, { ok: false, error: err.message });
@@ -2210,6 +2334,33 @@ const server = http.createServer(async (req, res) => {
           quizScore: Number(body.quizScore) || 0,
           recordingId: body.recordingId || ""
         });
+        const doneWeeks = [1, 2, 3, 4].filter((w) => Boolean(body[`week${w}Done`]));
+        const rawQuizScore = Number(body.quizScore) || 0;
+        const hasRec = Boolean(body.recordingId);
+        if (doneWeeks.length > 0 || rawQuizScore > 0 || hasRec) {
+          const completedCount = resData?.item
+            ? [
+                resData.item.week1_done,
+                resData.item.week2_done,
+                resData.item.week3_done,
+                resData.item.week4_done
+              ].filter(Boolean).length
+            : doneWeeks.length;
+          await logStudy({
+            userId: resolved.userId,
+            academyId: resolveLogAcademyId(auth, resolved),
+            sessionType: "song",
+            targetId: songMeta.id,
+            targetLabel: songMeta.title || songMeta.id,
+            scorePct: rawQuizScore > 0 ? Math.min(100, Math.round(rawQuizScore)) : null,
+            progressPct: Math.round((completedCount / 4) * 100),
+            meta: {
+              weeksMarked: doneWeeks,
+              recordingId: hasRec ? String(body.recordingId).slice(0, 80) : null,
+              source: resolveLogSource(auth)
+            }
+          });
+        }
         return reply(200, { ok: true, ...resData });
       } catch (err) {
         return reply(400, { ok: false, error: err.message });
@@ -2240,11 +2391,30 @@ const server = http.createServer(async (req, res) => {
         const body = await parseJsonBody(req);
         const resolved = await resolveTargetStudentId(auth, body.userId);
         if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const weakTags = Array.isArray(body.weakTags) ? body.weakTags : [];
+        const cleanTags = Array.isArray(body.cleanTags) ? body.cleanTags : [];
         const state = await completeGrammarWarmup({
           userId: resolved.userId,
-          weakTags: Array.isArray(body.weakTags) ? body.weakTags : [],
-          cleanTags: Array.isArray(body.cleanTags) ? body.cleanTags : [],
+          weakTags,
+          cleanTags,
           earnedStars: Number(body.earnedStars) || 5
+        });
+        const total = weakTags.length + cleanTags.length;
+        await logStudy({
+          userId: resolved.userId,
+          academyId: resolveLogAcademyId(auth, resolved),
+          sessionType: "grammar_warmup",
+          targetId: "warmup",
+          targetLabel: "매일 5분 문법 워밍업",
+          scorePct: total > 0 ? Math.round((cleanTags.length / total) * 100) : null,
+          correctCount: total > 0 ? cleanTags.length : null,
+          totalCount: total > 0 ? total : null,
+          progressPct: 100,
+          weakItems: weakTags,
+          meta: {
+            stage: state?.progress?.current_stage || null,
+            source: resolveLogSource(auth)
+          }
         });
         return reply(200, { ok: true, ...state });
       } catch (err) {
@@ -2257,9 +2427,11 @@ const server = http.createServer(async (req, res) => {
         const body = await parseJsonBody(req);
         const resolved = await resolveTargetStudentId(auth, body.userId);
         if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const unitId = String(body.unitId || "").trim();
+        const weakTags = Array.isArray(body.weakTags) ? body.weakTags : [];
         const result = await completeGrammarUnit({
           userId: resolved.userId,
-          unitId: String(body.unitId || "").trim(),
+          unitId,
           firstTryCorrect:
             body.firstTryCorrect !== undefined && body.firstTryCorrect !== null
               ? Number(body.firstTryCorrect)
@@ -2268,9 +2440,35 @@ const server = http.createServer(async (req, res) => {
             body.totalRounds !== undefined && body.totalRounds !== null
               ? Number(body.totalRounds)
               : null,
-          weakTags: Array.isArray(body.weakTags) ? body.weakTags : [],
+          weakTags,
           earnedStars: Number(body.earnedStars) || 10
         });
+        if (!result.alreadyDoneToday) {
+          const hasCounts =
+            body.totalRounds !== undefined &&
+            body.totalRounds !== null &&
+            Number(body.totalRounds) > 0 &&
+            body.firstTryCorrect !== undefined &&
+            body.firstTryCorrect !== null;
+          await logStudy({
+            userId: resolved.userId,
+            academyId: resolveLogAcademyId(auth, resolved),
+            sessionType: "grammar_unit",
+            targetId: unitId,
+            targetLabel: `문법 ${unitId} (${result.completedDay || 1}일차)`,
+            scorePct: hasCounts ? result.accuracy : null,
+            correctCount: hasCounts ? Number(body.firstTryCorrect) : null,
+            totalCount: hasCounts ? Number(body.totalRounds) : null,
+            progressPct: Math.min(100, Math.round(((result.completedDay || 1) / 3) * 100)),
+            weakItems: weakTags,
+            meta: {
+              outcome: result.outcome,
+              completedDay: result.completedDay || null,
+              stage: result.state?.progress?.current_stage || null,
+              source: resolveLogSource(auth)
+            }
+          });
+        }
         return reply(200, { ok: true, ...result });
       } catch (err) {
         return reply(400, { ok: false, error: err.message });
@@ -2282,14 +2480,37 @@ const server = http.createServer(async (req, res) => {
         const body = await parseJsonBody(req);
         const resolved = await resolveTargetStudentId(auth, body.userId);
         if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const weakTags = Array.isArray(body.weakTags) ? body.weakTags : [];
         const result = await completeGrammarStageBoss({
           userId: resolved.userId,
           stage: Number(body.stage) || 1,
           firstTryCorrect: Number(body.firstTryCorrect) || 0,
           totalRounds: Number(body.totalRounds) || 8,
-          weakTags: Array.isArray(body.weakTags) ? body.weakTags : [],
+          weakTags,
           earnedStars: Number(body.earnedStars) || 20
         });
+        if (!result.alreadyDoneToday) {
+          const stageNum = Math.max(1, Math.min(4, Number(body.stage) || 1));
+          const rounds = Math.max(1, Number(body.totalRounds) || 8);
+          const correct = Math.min(rounds, Math.max(0, Number(body.firstTryCorrect) || 0));
+          await logStudy({
+            userId: resolved.userId,
+            academyId: resolveLogAcademyId(auth, resolved),
+            sessionType: "grammar_boss",
+            targetId: `stage_${stageNum}`,
+            targetLabel: `문법 Stage ${stageNum} 종합 도전`,
+            scorePct: result.accuracy,
+            correctCount: correct,
+            totalCount: rounds,
+            weakItems: weakTags,
+            meta: {
+              stage: stageNum,
+              passed: Boolean(result.passed),
+              nextStage: result.nextStage,
+              source: resolveLogSource(auth)
+            }
+          });
+        }
         return reply(200, { ok: true, ...result });
       } catch (err) {
         return reply(400, { ok: false, error: err.message });
@@ -2333,12 +2554,43 @@ const server = http.createServer(async (req, res) => {
         const body = await parseJsonBody(req);
         const resolved = await resolveTargetStudentId(auth, body.userId);
         if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const pRes = Array.isArray(body.phonemeResults) ? body.phonemeResults : [];
+        const sRes = Array.isArray(body.sightWordResults) ? body.sightWordResults : [];
         const result = await completePhonicsDailySession({
           userId: resolved.userId,
-          phonemeResults: Array.isArray(body.phonemeResults) ? body.phonemeResults : [],
-          sightWordResults: Array.isArray(body.sightWordResults) ? body.sightWordResults : [],
+          phonemeResults: pRes,
+          sightWordResults: sRes,
           earnedStars: Number(body.earnedStars) || 10
         });
+        if (!(pRes.length === 0 && sRes.length === 0 && result.alreadyDoneToday)) {
+          const allItems = [...pRes, ...sRes];
+          const total = allItems.length;
+          const correct = allItems.filter((it) => (it?.ok !== undefined ? Boolean(it.ok) : true)).length;
+          const weakItems = [
+            ...pRes.filter((it) => it?.ok === false).map((it) => String(it?.symbol || "").trim()),
+            ...sRes.filter((it) => it?.ok === false).map((it) => String(it?.word || "").trim())
+          ].filter(Boolean);
+          const curStep = result.state?.progress?.current_step || 1;
+          const curBookIdx = result.state?.progress?.current_book_idx || 1;
+          await logStudy({
+            userId: resolved.userId,
+            academyId: resolveLogAcademyId(auth, resolved),
+            sessionType: "phonics_session",
+            targetId: `step_${curStep}_book_${curBookIdx}`,
+            targetLabel: `파닉스 Step ${curStep} · 책 ${curBookIdx}`,
+            scorePct: total > 0 ? Math.round((correct / total) * 100) : null,
+            correctCount: total > 0 ? correct : null,
+            totalCount: total > 0 ? total : null,
+            progressPct: 100,
+            weakItems,
+            meta: {
+              step: curStep,
+              bookIdx: curBookIdx,
+              alreadyDoneToday: Boolean(result.alreadyDoneToday),
+              source: resolveLogSource(auth)
+            }
+          });
+        }
         return reply(200, { ok: true, ...result });
       } catch (err) {
         return reply(400, { ok: false, error: err.message });
@@ -2350,10 +2602,31 @@ const server = http.createServer(async (req, res) => {
         const body = await parseJsonBody(req);
         const resolved = await resolveTargetStudentId(auth, body.userId);
         if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const items = Array.isArray(body.results) ? body.results : [];
         const result = await recordSightWordReview({
           userId: resolved.userId,
-          results: Array.isArray(body.results) ? body.results : []
+          results: items
         });
+        if (items.length > 0) {
+          const correct = items.filter((it) => (it?.ok !== undefined ? Boolean(it.ok) : true)).length;
+          const weakItems = items
+            .filter((it) => it?.ok === false)
+            .map((it) => String(it?.word || "").trim())
+            .filter(Boolean);
+          await logStudy({
+            userId: resolved.userId,
+            academyId: resolveLogAcademyId(auth, resolved),
+            sessionType: "phonics_sight_review",
+            targetId: "sight_words",
+            targetLabel: "사이트 워드 복습",
+            scorePct: Math.round((correct / items.length) * 100),
+            correctCount: correct,
+            totalCount: items.length,
+            progressPct: 100,
+            weakItems,
+            meta: { source: resolveLogSource(auth) }
+          });
+        }
         return reply(200, { ok: true, ...result });
       } catch (err) {
         return reply(400, { ok: false, error: err.message });
@@ -2365,6 +2638,8 @@ const server = http.createServer(async (req, res) => {
         const body = await parseJsonBody(req);
         const resolved = await resolveTargetStudentId(auth, body.userId);
         if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const total = Math.max(1, Number(body.totalCount) || 10);
+        const correct = Math.min(total, Math.max(0, Number(body.correctCount) || 0));
         const result = await submitPhonicsStepTest({
           userId: resolved.userId,
           step: body.step !== undefined ? Number(body.step) : undefined,
@@ -2375,6 +2650,26 @@ const server = http.createServer(async (req, res) => {
           cleanPhonemes: Array.isArray(body.cleanPhonemes) ? body.cleanPhonemes : [],
           missedSightWords: Array.isArray(body.missedSightWords) ? body.missedSightWords : [],
           cleanSightWords: Array.isArray(body.cleanSightWords) ? body.cleanSightWords : []
+        });
+        await logStudy({
+          userId: resolved.userId,
+          academyId: resolveLogAcademyId(auth, resolved),
+          sessionType: "phonics_step_test",
+          targetId: `step_${result.testedStep}_book_${result.testedBookIdx}`,
+          targetLabel: `파닉스 Step ${result.testedStep} 평가 (책 ${result.testedBookIdx})`,
+          scorePct: result.scorePct,
+          correctCount: correct,
+          totalCount: total,
+          weakItems: [...(result.missedPhonemes || []), ...(result.missedSightWords || [])],
+          meta: {
+            testedStep: result.testedStep,
+            testedBookIdx: result.testedBookIdx,
+            passed: Boolean(result.passed),
+            outcome: result.outcome,
+            nextStep: result.nextStep,
+            nextBookIdx: result.nextBookIdx,
+            source: resolveLogSource(auth)
+          }
         });
         return reply(200, { ok: true, ...result });
       } catch (err) {
@@ -2420,6 +2715,66 @@ const server = http.createServer(async (req, res) => {
         const resolved = await resolveTargetStudentId(auth, body?.userId);
         if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
         const progress = await saveStudentAlphabetProgress({ ...(body || {}), userId: resolved.userId });
+        if (!body?.resetProgress) {
+          const masteredObj = progress?.mastered_letters || {};
+          const fullyMasteredCount = Object.values(masteredObj).filter(
+            (v) => v && v.upper && v.lower
+          ).length;
+          const halfUnits = Object.values(masteredObj).reduce(
+            (acc, v) => acc + (v?.upper ? 1 : 0) + (v?.lower ? 1 : 0),
+            0
+          );
+          const alphaProgressPct = Math.min(100, Math.round((halfUnits / 52) * 100));
+          const islandRanges = { 1: "A-E", 2: "F-J", 3: "K-O", 4: "P-T", 5: "U-Z" };
+          const logSource = resolveLogSource(auth);
+          const logAcademyId = resolveLogAcademyId(auth, resolved);
+
+          if (body?.completedIsland !== undefined) {
+            const isl = Math.min(5, Math.max(1, Number(body.completedIsland) || 1));
+            const stars = Math.min(3, Math.max(1, Number(body.stars) || 3));
+            await logStudy({
+              userId: resolved.userId,
+              academyId: logAcademyId,
+              sessionType: "alphabet",
+              targetId: `island_${isl}`,
+              targetLabel: `알파벳 섬 ${isl} (${islandRanges[isl]})`,
+              scorePct: Math.round((stars / 3) * 100),
+              progressPct: alphaProgressPct,
+              meta: { kind: "island", island: isl, stars, fullyMasteredCount, source: logSource }
+            });
+          } else if (body?.finalScore !== undefined || body?.finalChallengePassed !== undefined) {
+            const fScore =
+              body?.finalScore !== undefined
+                ? Math.min(100, Math.max(0, Math.round(Number(body.finalScore) || 0)))
+                : null;
+            const passed = Boolean(body?.finalChallengePassed);
+            await logStudy({
+              userId: resolved.userId,
+              academyId: logAcademyId,
+              sessionType: "alphabet",
+              targetId: "final",
+              targetLabel: "알파벳 종합 도전",
+              scorePct: fScore,
+              progressPct: passed ? 100 : alphaProgressPct,
+              meta: { kind: "final", passed, fullyMasteredCount, source: logSource }
+            });
+          } else if (
+            body?.masteredLetter ||
+            (Array.isArray(body?.masteredEntries) && body.masteredEntries.length > 0)
+          ) {
+            const letters = [
+              ...(body.masteredLetter ? [body.masteredLetter] : []),
+              ...(Array.isArray(body.masteredEntries) ? body.masteredEntries.map((e) => e?.letter) : [])
+            ];
+            await recordAlphabetTraceLog({
+              userId: resolved.userId,
+              academyId: logAcademyId,
+              letters,
+              progressPct: alphaProgressPct,
+              source: logSource
+            }).catch(() => null);
+          }
+        }
         return reply(200, { ok: true, progress });
       } catch (err) {
         return reply(400, { ok: false, error: err.message });
@@ -2495,16 +2850,19 @@ const server = http.createServer(async (req, res) => {
         if (!bookId) {
           return reply(400, { ok: false, error: "bookId is required." });
         }
+        let mediaTitle = bookId;
         if (bookId.startsWith("song:")) {
           const songMeta = await getSongMetaById(bookId.slice(5));
           if (!songMeta || !canAccessSong(songMeta, auth)) {
             return reply(403, { ok: false, error: "시즌송 접근 권한이 없습니다." });
           }
+          mediaTitle = songMeta.title || bookId;
         } else {
           const bookMeta = await getBookMetaById(bookId);
           if (!bookMeta || !canAccessBook(bookMeta, auth)) {
             return reply(403, { ok: false, error: "원서 접근 권한이 없습니다." });
           }
+          mediaTitle = bookMeta.title || bookId;
         }
         const rawAudio = String(body.audioDataUrl || "");
         const audioDataUrl =
@@ -2520,6 +2878,28 @@ const server = http.createServer(async (req, res) => {
           audioDataUrl,
           expectedText: String(body.expectedText || ""),
           level: String(body.level || "Level 2")
+        });
+        await logStudy({
+          userId: resolved.userId,
+          academyId: resolveLogAcademyId(auth, resolved),
+          sessionType: "recording",
+          targetId: bookId,
+          targetLabel: `${mediaTitle} · ${saved.week_num}주차 녹음`,
+          scorePct:
+            typeof saved.ai_feedback?.score === "number"
+              ? Math.min(100, Math.max(0, Math.round(saved.ai_feedback.score)))
+              : null,
+          weakItems: Array.isArray(saved.ai_feedback?.weak_words)
+            ? saved.ai_feedback.weak_words
+            : [],
+          meta: {
+            recordingId: saved.id,
+            bookId,
+            weekNum: saved.week_num,
+            repeatNum: saved.repeat_num,
+            hasAudio: Boolean(audioDataUrl),
+            source: resolveLogSource(auth)
+          }
         });
         return reply(200, { ok: true, recording: saved });
       } catch (err) {
