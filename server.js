@@ -138,7 +138,11 @@ const {
   recordAlphabetTraceLog,
   resolveVocabWordLabels,
   listStudentStudyLogs,
-  getAcademyStudyLogSummary
+  getAcademyStudyLogSummary,
+  createPrintOrder,
+  listPrintOrdersForScope,
+  cancelPrintOrderByRequester,
+  updatePrintOrderStatusAdmin
 } = require("./db");
 const {
   planBookPagesWithLLM,
@@ -355,6 +359,44 @@ function buildSessionCookie(req, token, maxAgeSec = 30 * 24 * 60 * 60) {
 
 function canUseAiGeneration(auth) {
   return Boolean(auth?.isSuperAdmin || auth?.academy?.ai_generation_enabled);
+}
+
+function canAccessPrintOrders(auth) {
+  if (!auth) return { ok: false, error: "로그인이 필요합니다." };
+  if (auth.actorType === "teacher") {
+    return {
+      ok: true,
+      requesterType: "teacher",
+      requesterId: auth.actorId,
+      requesterName: auth.teacher?.name || "선생님",
+      requesterEmail: auth.teacher?.email || null,
+      academyId: auth.academyId || null,
+      academyName: auth.academy?.name || null
+    };
+  }
+  if (auth.actorType === "student" && auth.family?.isOwnerSession && auth.family.isUnlocked) {
+    return {
+      ok: true,
+      requesterType: "family",
+      requesterId: auth.sessionActorId || auth.actorId,
+      requesterName: auth.sessionActorName || auth.user?.name || "보호자",
+      requesterEmail: auth.sessionActorEmail || null,
+      academyId: null,
+      academyName: auth.family.familyName || "가족 계정"
+    };
+  }
+  if (auth.actorType === "student" && (auth.user?.account_type || "academy") === "personal" && !auth.family) {
+    return {
+      ok: true,
+      requesterType: "personal",
+      requesterId: auth.sessionActorId || auth.actorId,
+      requesterName: auth.user?.name || "개인 회원",
+      requesterEmail: auth.user?.email || null,
+      academyId: null,
+      academyName: "개인 회원"
+    };
+  }
+  return { ok: false, error: "학습지 제본·택배 신청 권한이 없습니다." };
 }
 
 function canAccessBook(bookMeta, auth) {
@@ -1313,6 +1355,44 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (pathname === "/api/admin/print-orders" && req.method === "GET") {
+      if (!requireSuperAdmin(auth)) return;
+      try {
+        const statusFilter = String(urlObj.searchParams.get("status") || "ALL").trim();
+        const result = await listPrintOrdersForScope({
+          isSuperAdmin: true,
+          status: statusFilter
+        });
+        return reply(200, { ok: true, ...result });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/admin/print-orders/status" && req.method === "POST") {
+      if (!requireSuperAdmin(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const order = await updatePrintOrderStatusAdmin({
+          orderId: body.orderId,
+          status: body.status,
+          trackingCarrier: body.trackingCarrier,
+          trackingNumber: body.trackingNumber,
+          adminNote: body.adminNote
+        });
+        audit(
+          auth,
+          "print_order_status",
+          "print_order",
+          order.id,
+          `${order.order_code} -> ${order.status}`
+        );
+        return reply(200, { ok: true, order });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
     // 1-I. Student Registration & Assignment CRUD (Teacher Scoped)
     if (pathname === "/api/students/create" && req.method === "POST") {
       if (!requireTeacher(auth)) return;
@@ -1766,7 +1846,11 @@ const server = http.createServer(async (req, res) => {
       const isTeacherActor = auth.actorType === "teacher";
       const isUnlockedParent =
         auth.actorType === "student" && Boolean(auth.family?.isOwnerSession && auth.family.isUnlocked);
-      if (!isTeacherActor && !isUnlockedParent) {
+      const isSoloPersonal =
+        auth.actorType === "student" &&
+        (auth.user?.account_type || "academy") === "personal" &&
+        !auth.family;
+      if (!isTeacherActor && !isUnlockedParent && !isSoloPersonal) {
         return reply(403, { ok: false, error: "학습지 출력 권한이 없습니다." });
       }
       try {
@@ -1777,8 +1861,8 @@ const server = http.createServer(async (req, res) => {
         if (!canAccessBook(meta, auth)) {
           return reply(403, { ok: false, error: "원서 접근 권한이 없습니다." });
         }
-        if (isUnlockedParent && body.force) {
-          return reply(403, { ok: false, error: "가족 계정에서는 이미 생성된 학습지만 출력할 수 있습니다." });
+        if ((isUnlockedParent || isSoloPersonal) && body.force) {
+          return reply(403, { ok: false, error: "이미 생성된 학습지만 출력할 수 있습니다." });
         }
         const allowAi = isTeacherActor && canUseAiGeneration(auth);
         if (body.force && !allowAi) {
@@ -1798,6 +1882,94 @@ const server = http.createServer(async (req, res) => {
           worksheets,
           page_illustrations
         });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/print-orders" && req.method === "GET") {
+      if (!requireAuth(auth)) return;
+      const scope = canAccessPrintOrders(auth);
+      if (!scope.ok) return reply(403, { ok: false, error: scope.error });
+      try {
+        const result = await listPrintOrdersForScope({
+          actorType: auth.actorType,
+          requesterId: scope.requesterId,
+          academyId: auth.academyId || null,
+          isSuperAdmin: Boolean(auth.isSuperAdmin)
+        });
+        return reply(200, { ok: true, orders: result.orders || [] });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/print-orders" && req.method === "POST") {
+      if (!requireAuth(auth)) return;
+      const scope = canAccessPrintOrders(auth);
+      if (!scope.ok) return reply(403, { ok: false, error: scope.error });
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body.studentId, {
+          allowUnlockedFamily: true
+        });
+        if (resolved.error) {
+          return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        }
+        const targetStudent =
+          resolved.targetRow ||
+          (resolved.userId === auth.actorId ? auth.user : await getUserRawById(resolved.userId));
+        const order = await createPrintOrder({
+          requesterType: scope.requesterType,
+          requesterId: scope.requesterId,
+          requesterName: scope.requesterName,
+          requesterEmail: scope.requesterEmail,
+          academyId: scope.academyId,
+          academyName: scope.academyName,
+          studentId: resolved.userId,
+          studentName: targetStudent?.name || String(body.studentName || "학생"),
+          bundleTitle: body.bundleTitle,
+          periodDays: body.periodDays,
+          layoutMode: body.layoutMode,
+          bindingType: body.bindingType,
+          copies: body.copies,
+          estimatedPages: body.estimatedPages,
+          bundleConfig: body.bundleConfig,
+          recipientName: body.recipientName,
+          recipientPhone: body.recipientPhone,
+          postalCode: body.postalCode,
+          addressLine1: body.addressLine1,
+          addressLine2: body.addressLine2,
+          deliveryMemo: body.deliveryMemo
+        });
+        audit(
+          auth,
+          "print_order_create",
+          "print_order",
+          order.id,
+          `${order.order_code} (${order.student_name}, ${order.copies}권)`
+        );
+        return reply(201, { ok: true, order });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/print-orders/cancel" && req.method === "POST") {
+      if (!requireAuth(auth)) return;
+      const scope = canAccessPrintOrders(auth);
+      if (!scope.ok) return reply(403, { ok: false, error: scope.error });
+      try {
+        const body = await parseJsonBody(req);
+        const order = await cancelPrintOrderByRequester({
+          orderId: body.orderId,
+          actorType: auth.actorType,
+          requesterId: scope.requesterId,
+          academyId: auth.academyId || null,
+          isSuperAdmin: Boolean(auth.isSuperAdmin)
+        });
+        audit(auth, "print_order_cancel", "print_order", order.id, order.order_code);
+        return reply(200, { ok: true, order });
       } catch (err) {
         return reply(err.statusCode || 400, { ok: false, error: err.message });
       }
@@ -1920,7 +2092,9 @@ const server = http.createServer(async (req, res) => {
     // 4-B. 3-Stage Vocabulary Learning & Public Offline Grading APIs
     if (pathname === "/api/vocab/state" && req.method === "GET") {
       try {
-        const resolved = await resolveTargetStudentId(auth, urlObj.searchParams.get("userId"));
+        const resolved = await resolveTargetStudentId(auth, urlObj.searchParams.get("userId"), {
+          allowUnlockedFamily: true
+        });
         if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
         const allowedTiers = await getAllowedVocabTiers(auth.academyId, auth.isSuperAdmin);
         const state = await getStudentVocabState(resolved.userId, { allowedTiers });
@@ -2391,7 +2565,9 @@ const server = http.createServer(async (req, res) => {
     // 4-D. 10-Stage Storybook Grammar & Daily 5-Minute Gym APIs
     if (pathname === "/api/grammar/state" && req.method === "GET") {
       try {
-        const resolved = await resolveTargetStudentId(auth, urlObj.searchParams.get("userId"));
+        const resolved = await resolveTargetStudentId(auth, urlObj.searchParams.get("userId"), {
+          allowUnlockedFamily: true
+        });
         if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
         const bookId = String(urlObj.searchParams.get("bookId") || "").trim();
         if (bookId) {
@@ -2561,7 +2737,9 @@ const server = http.createServer(async (req, res) => {
     // 4-E. Kindergarten Pre-Grammar Phonics & Dolch Sight Words APIs
     if (pathname === "/api/phonics/state" && req.method === "GET") {
       try {
-        const resolved = await resolveTargetStudentId(auth, urlObj.searchParams.get("userId"));
+        const resolved = await resolveTargetStudentId(auth, urlObj.searchParams.get("userId"), {
+          allowUnlockedFamily: true
+        });
         if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
         const state = await getStudentPhonicsState(resolved.userId);
         return reply(200, { ok: true, ...state });
@@ -2721,7 +2899,9 @@ const server = http.createServer(async (req, res) => {
     // 4-F. Standalone Alphabet A-Z Session Progress APIs
     if (pathname === "/api/alphabet/progress" && req.method === "GET") {
       try {
-        const resolved = await resolveTargetStudentId(auth, urlObj.searchParams.get("userId"));
+        const resolved = await resolveTargetStudentId(auth, urlObj.searchParams.get("userId"), {
+          allowUnlockedFamily: true
+        });
         if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
         const progress = await getStudentAlphabetProgress(resolved.userId);
         return reply(200, { ok: true, progress });

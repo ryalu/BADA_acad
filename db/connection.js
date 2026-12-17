@@ -511,6 +511,38 @@ function initSqliteDatabase() {
       meta_json TEXT NOT NULL DEFAULT '{}',
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS print_orders (
+      id TEXT PRIMARY KEY,
+      order_code TEXT NOT NULL UNIQUE,
+      requester_type TEXT NOT NULL,
+      requester_id TEXT NOT NULL,
+      requester_name TEXT NOT NULL,
+      requester_email TEXT,
+      academy_id TEXT,
+      academy_name TEXT,
+      student_id TEXT NOT NULL,
+      student_name TEXT NOT NULL,
+      bundle_title TEXT NOT NULL,
+      period_days INTEGER NOT NULL DEFAULT 20,
+      layout_mode TEXT NOT NULL DEFAULT 'single_a4',
+      binding_type TEXT NOT NULL DEFAULT 'spring',
+      copies INTEGER NOT NULL DEFAULT 1,
+      estimated_pages INTEGER NOT NULL DEFAULT 0,
+      bundle_config_json TEXT NOT NULL DEFAULT '{}',
+      recipient_name TEXT NOT NULL,
+      recipient_phone TEXT NOT NULL,
+      postal_code TEXT,
+      address_line1 TEXT NOT NULL,
+      address_line2 TEXT,
+      delivery_memo TEXT,
+      status TEXT NOT NULL DEFAULT 'requested',
+      tracking_carrier TEXT,
+      tracking_number TEXT,
+      admin_note TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   const upsertPhonicsStmt = sqliteDb.prepare(`
@@ -602,7 +634,10 @@ function initSqliteDatabase() {
     "CREATE INDEX IF NOT EXISTS idx_users_family_id ON users (family_id) WHERE family_id IS NOT NULL AND deleted_at IS NULL",
     "CREATE INDEX IF NOT EXISTS idx_transfer_codes_student ON student_transfer_codes (student_id, created_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_study_logs_user_date ON student_study_logs (user_id, study_date DESC, id DESC)",
-    "CREATE INDEX IF NOT EXISTS idx_study_logs_academy_date ON student_study_logs (academy_id, study_date DESC)"
+    "CREATE INDEX IF NOT EXISTS idx_study_logs_academy_date ON student_study_logs (academy_id, study_date DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_print_orders_requester ON print_orders (requester_id, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_print_orders_academy ON print_orders (academy_id, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_print_orders_status ON print_orders (status, created_at DESC)"
   ];
   for (const sql of indexStmts) {
     try {

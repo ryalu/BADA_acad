@@ -1085,4 +1085,66 @@ export interface StudentWeeklySummaryItem {
 
 export type AcademyStudySummaryMap = Record<string, StudentWeeklySummaryItem>;
 
+export type PrintBundlePeriodDays = 5 | 10 | 20;
+export type PrintBundleLayoutMode = "single_a4" | "booklet_a5";
+export type PrintOrderBindingType = "spring" | "wireless" | "booklet_staple";
+export type PrintOrderStatus = "requested" | "producing" | "shipped" | "completed" | "cancelled";
+
+export interface PrintBundleConfig {
+  periodDays: PrintBundlePeriodDays;
+  layoutMode: PrintBundleLayoutMode;
+  bindingMargin: boolean;
+  includeAnswerKey: boolean;
+  includeBook: boolean;
+  includeBookStoryFront: boolean;
+  bookId: string;
+  bookTitle: string;
+  bookStartWeek: 1 | 2 | 3 | 4;
+  includeVocab: boolean;
+  vocabTier: ExtendedVocabTier;
+  vocabStage: 1 | 2 | 3;
+  vocabUnitKeys: string[];
+  includeAlphabet: boolean;
+  alphabetLetters: string[];
+  includePhonics: boolean;
+  phonicsStep: 1 | 2 | 3 | 4;
+  phonicsBookIdx: 1 | 2 | 3;
+  includeGrammar: boolean;
+  grammarStage: number;
+  grammarStartUnitId: string;
+}
+
+export interface PrintOrderRecord {
+  id: string;
+  order_code: string;
+  requester_type: "teacher" | "family" | "personal";
+  requester_id: string;
+  requester_name: string;
+  requester_email: string | null;
+  academy_id: string | null;
+  academy_name: string | null;
+  student_id: string;
+  student_name: string;
+  bundle_title: string;
+  period_days: PrintBundlePeriodDays;
+  layout_mode: PrintBundleLayoutMode;
+  binding_type: PrintOrderBindingType;
+  copies: number;
+  estimated_pages: number;
+  bundle_config: Partial<PrintBundleConfig>;
+  recipient_name: string;
+  recipient_phone: string;
+  postal_code: string | null;
+  address_line1: string;
+  address_line2: string | null;
+  delivery_memo: string | null;
+  status: PrintOrderStatus;
+  tracking_carrier: string | null;
+  tracking_number: string | null;
+  admin_note: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+
 

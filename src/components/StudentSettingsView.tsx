@@ -30,6 +30,7 @@ interface StudentSettingsViewProps {
   onPendingJoinRequestChanged: (req: PendingJoinRequest | null) => void;
   onFamilyConverted?: () => Promise<void> | void;
   onOpenFamilyConsole?: () => void;
+  onOpenPersonalWorksheets?: () => void;
   onAccountDeleted: () => Promise<void> | void;
 }
 
@@ -44,6 +45,7 @@ export const StudentSettingsView: React.FC<StudentSettingsViewProps> = ({
   onPendingJoinRequestChanged,
   onFamilyConverted,
   onOpenFamilyConsole,
+  onOpenPersonalWorksheets,
   onAccountDeleted
 }) => {
   const isPersonal = (user.account_type || "academy") === "personal";
@@ -439,6 +441,25 @@ export const StudentSettingsView: React.FC<StudentSettingsViewProps> = ({
           )}
           {joinErr && <p className="text-xs font-medium text-danger-600">{joinErr}</p>}
           {joinMsg && <p className="text-xs font-medium text-success-700">{joinMsg}</p>}
+        </section>
+      )}
+
+      {/* 2-A. Personal Integrated Worksheets & HQ Binding Order */}
+      {isPersonal && !family?.isOwnerSession && onOpenPersonalWorksheets && (
+        <section className="bg-white border border-[#e5dcc9] rounded-xl p-5 sm:p-6 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">맞춤 학습지 출력 · 본원 제본 신청</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              내 진도에 맞춰 매일 하루치 혼합 학습지를 PDF로 인쇄하거나 본원 제본·택배를 신청할 수 있습니다.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenPersonalWorksheets}
+            className="px-4 py-2 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-semibold transition cursor-pointer"
+          >
+            맞춤 학습지 열기
+          </button>
         </section>
       )}
 

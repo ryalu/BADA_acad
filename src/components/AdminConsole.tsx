@@ -5,7 +5,9 @@ import {
   Building2,
   KeyRound,
   LogOut,
+  Package,
   Plus,
+  Printer,
   RefreshCw,
   ScrollText,
   Users
@@ -19,6 +21,8 @@ import type {
   Book,
   ContentVisibility,
   PlatformSettings,
+  PrintOrderRecord,
+  PrintOrderStatus,
   SeasonalSong,
   TeacherAccount,
   VocabVisibilityMap,
@@ -27,7 +31,14 @@ import type {
 import { TeacherBooksTab } from "./teacher/TeacherBooksTab";
 import { TeacherSongsTab } from "./teacher/TeacherSongsTab";
 
-export type AdminTab = "academies" | "personal" | "transfer" | "content" | "account" | "audit";
+export type AdminTab =
+  | "academies"
+  | "personal"
+  | "transfer"
+  | "orders"
+  | "content"
+  | "account"
+  | "audit";
 
 interface AdminConsoleProps {
   activeTab: AdminTab;
@@ -87,8 +98,33 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
   vocab_visibility: "어휘 공개 변경",
   book_visibility: "원서 공개 변경",
   song_visibility: "시즌송 공개 변경",
-  admin_reset_password: "임시 비밀번호 발급"
+  admin_reset_password: "임시 비밀번호 발급",
+  print_order_create: "제본·택배 신청",
+  print_order_cancel: "제본·택배 신청 취소",
+  print_order_status: "제본·택배 상태 변경"
 };
+
+const ORDER_STATUS_META: Record<PrintOrderStatus, { label: string; cls: string }> = {
+  requested: { label: "신청 접수", cls: "bg-sky-50 text-sky-800 border-sky-200" },
+  producing: { label: "제작 중", cls: "bg-amber-50 text-amber-800 border-amber-200" },
+  shipped: { label: "발송 완료", cls: "bg-success-50 text-success-800 border-success-200" },
+  completed: { label: "수령 완료", cls: "bg-slate-100 text-slate-700 border-slate-200" },
+  cancelled: { label: "취소됨", cls: "bg-danger-50 text-danger-700 border-danger-200" }
+};
+
+const ORDER_BINDING_LABEL: Record<string, string> = {
+  spring: "스프링 제본",
+  wireless: "무선 책 제본",
+  booklet_staple: "중철 반접기 소책자"
+};
+
+function escPrintText(val: unknown): string {
+  return String(val ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
 
 function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return "-";
@@ -192,6 +228,30 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
   const [auditLoading, setAuditLoading] = useState(false);
 
+  // Print & binding orders state
+  const [printOrders, setPrintOrders] = useState<PrintOrderRecord[]>([]);
+  const [ordersFilter, setOrdersFilter] = useState<string>("ALL");
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [orderStatusCounts, setOrderStatusCounts] = useState<Record<string, number>>({
+    requested: 0,
+    producing: 0,
+    shipped: 0,
+    completed: 0,
+    cancelled: 0
+  });
+  const [orderDrafts, setOrderDrafts] = useState<
+    Record<
+      string,
+      {
+        status: PrintOrderStatus;
+        trackingCarrier: string;
+        trackingNumber: string;
+        adminNote: string;
+      }
+    >
+  >({});
+  const [savingOrderId, setSavingOrderId] = useState<string | null>(null);
+
   useEffect(() => {
     setSelfName(loggedTeacher.name || "");
     setSelfTitle(loggedTeacher.title_label || "");
@@ -283,13 +343,46 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     }
   };
 
+  const loadPrintOrders = async (statusFilter = ordersFilter) => {
+    setOrdersLoading(true);
+    try {
+      const res = await fetch(
+        `/api/admin/print-orders?status=${encodeURIComponent(statusFilter)}`
+      );
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        const list: PrintOrderRecord[] = Array.isArray(data.orders) ? data.orders : [];
+        setPrintOrders(list);
+        if (data.statusCounts) setOrderStatusCounts(data.statusCounts);
+        const drafts: typeof orderDrafts = {};
+        list.forEach((o) => {
+          drafts[o.id] = {
+            status: o.status,
+            trackingCarrier: o.tracking_carrier || "",
+            trackingNumber: o.tracking_number || "",
+            adminNote: o.admin_note || ""
+          };
+        });
+        setOrderDrafts(drafts);
+      } else {
+        setErrMsg(data.error || "제본·택배 주문을 불러오지 못했습니다.");
+      }
+    } catch {
+      setErrMsg("서버와 연결할 수 없습니다.");
+    } finally {
+      setOrdersLoading(false);
+    }
+  };
+
   useEffect(() => {
     void loadOverview();
+    void loadPrintOrders("ALL");
   }, []);
 
   useEffect(() => {
     if (activeTab === "personal") void loadPersonalUsers();
     if (activeTab === "transfer") void loadStudentsDirectory(sourceFilter);
+    if (activeTab === "orders") void loadPrintOrders(ordersFilter);
     if (activeTab === "audit") void loadAuditLogs();
   }, [activeTab]);
 
@@ -644,10 +737,92 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     }
   };
 
-  const navItems: Array<{ id: AdminTab; label: string; icon: React.ReactNode }> = [
+  const handleSaveOrderStatus = async (ord: PrintOrderRecord) => {
+    const draft = orderDrafts[ord.id];
+    if (!draft) return;
+    setSavingOrderId(ord.id);
+    setErrMsg("");
+    setMsg("");
+    try {
+      const res = await fetch("/api/admin/print-orders/status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: ord.id,
+          status: draft.status,
+          trackingCarrier: draft.trackingCarrier.trim() || null,
+          trackingNumber: draft.trackingNumber.trim() || null,
+          adminNote: draft.adminNote.trim() || null
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setErrMsg(data.error || "주문 상태를 변경하지 못했습니다.");
+        return;
+      }
+      setMsg(`주문 ${ord.order_code} 상태가 저장되었습니다.`);
+      await loadPrintOrders(ordersFilter);
+    } finally {
+      setSavingOrderId(null);
+    }
+  };
+
+  const handlePrintOrderSlip = (ord: PrintOrderRecord) => {
+    const cfg = ord.bundle_config || {};
+    const specs: string[] = [];
+    if (cfg.includeBook) specs.push(`원서: ${cfg.bookTitle || cfg.bookId || "-"} (${cfg.bookStartWeek || 1}주차~)`);
+    if (cfg.includeVocab) {
+      specs.push(`영단어: ${cfg.vocabTier || ""} ${cfg.vocabStage || 1}단계 (${(cfg.vocabUnitKeys || []).join(",")})`);
+    }
+    if (cfg.includeAlphabet) specs.push(`알파벳: ${(cfg.alphabetLetters || []).join(",")}`);
+    if (cfg.includePhonics) specs.push(`파닉스: Step ${cfg.phonicsStep || 1} · ${cfg.phonicsBookIdx || 1}권`);
+    if (cfg.includeGrammar) specs.push(`문법: Stage ${cfg.grammarStage || 1} (${cfg.grammarStartUnitId || ""})`);
+
+    const win = window.open("", "_blank", "width=900,height=780");
+    if (!win) return;
+    const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${escPrintText(ord.order_code)} 제작 사양서</title>
+      <style>
+        body { font-family: "Malgun Gothic", sans-serif; padding: 28px; color: #0f172a; }
+        h1 { font-size: 20px; margin: 0 0 6px; }
+        .sub { font-size: 12px; color: #475569; margin-bottom: 18px; }
+        .box { border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+        .box h2 { font-size: 14px; margin: 0 0 8px; color: #0369a1; }
+        .row { font-size: 13px; margin-bottom: 5px; line-height: 1.45; }
+        @media print { button { display: none; } }
+      </style></head><body>
+      <button onclick="window.print()" style="margin-bottom:16px;padding:8px 16px;cursor:pointer;">인쇄 / PDF 저장</button>
+      <h1>BADA 영어 본원 제본 제작 · 발송 사양서</h1>
+      <div class="sub">주문번호: ${escPrintText(ord.order_code)} · 접수일시: ${escPrintText(formatDateTime(ord.created_at))}</div>
+      <div class="box">
+        <h2>1. 교재 제본 사양</h2>
+        <div class="row"><strong>교재명:</strong> ${escPrintText(ord.bundle_title)}</div>
+        <div class="row"><strong>대상 학생:</strong> ${escPrintText(ord.student_name)} (신청: ${escPrintText(ord.academy_name || ord.requester_name)})</div>
+        <div class="row"><strong>기간 / 쪽수 / 부수:</strong> ${ord.period_days}일 묶음 · 예상 ${ord.estimated_pages}쪽 · ${ord.copies}권</div>
+        <div class="row"><strong>판형 / 제본:</strong> ${ord.layout_mode === "booklet_a5" ? "A5 반접기 소책자" : "A4 단면·양면"} · ${escPrintText(ORDER_BINDING_LABEL[ord.binding_type] || ord.binding_type)}</div>
+        <div class="row"><strong>포함 영역:</strong> ${escPrintText(specs.join(" / ") || "맞춤 구성")}</div>
+      </div>
+      <div class="box">
+        <h2>2. 택배 발송 정보</h2>
+        <div class="row"><strong>받는 분:</strong> ${escPrintText(ord.recipient_name)} (${escPrintText(ord.recipient_phone)})</div>
+        <div class="row"><strong>주소:</strong> ${ord.postal_code ? `[${escPrintText(ord.postal_code)}] ` : ""}${escPrintText(ord.address_line1)} ${escPrintText(ord.address_line2 || "")}</div>
+        <div class="row"><strong>배송 메모:</strong> ${escPrintText(ord.delivery_memo || "-")}</div>
+      </div>
+    </body></html>`;
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+  };
+
+  const navItems: Array<{ id: AdminTab; label: string; icon: React.ReactNode; badge?: number }> = [
     { id: "academies", label: "학원 현황", icon: <Building2 className="w-4 h-4" /> },
     { id: "personal", label: "개인 회원", icon: <Users className="w-4 h-4" /> },
     { id: "transfer", label: "소속 이동", icon: <ArrowLeftRight className="w-4 h-4" /> },
+    {
+      id: "orders",
+      label: "제본 · 택배 주문",
+      icon: <Package className="w-4 h-4" />,
+      badge: orderStatusCounts.requested > 0 ? orderStatusCounts.requested : undefined
+    },
     { id: "content", label: "마스터 콘텐츠", icon: <BookOpen className="w-4 h-4" /> },
     { id: "account", label: "비밀번호 · 계정", icon: <KeyRound className="w-4 h-4" /> },
     { id: "audit", label: "감사 로그", icon: <ScrollText className="w-4 h-4" /> }
@@ -694,14 +869,21 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onChangeTab(item.id)}
-                className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg text-sm font-semibold transition text-left cursor-pointer ${
+                className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-lg text-sm font-semibold transition text-left cursor-pointer ${
                   activeTab === item.id
                     ? "bg-[#0284c7] text-white"
                     : "text-slate-300 hover:bg-slate-800 hover:text-white"
                 }`}
               >
-                {item.icon}
-                <span>{item.label}</span>
+                <span className="inline-flex items-center gap-2.5">
+                  {item.icon}
+                  <span>{item.label}</span>
+                </span>
+                {item.badge !== undefined && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-extrabold">
+                    {item.badge}
+                  </span>
+                )}
               </button>
             ))}
           </nav>
@@ -1573,6 +1755,216 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               </form>
               {selfMsg && <p className="text-xs font-semibold text-[#0284c7]">{selfMsg}</p>}
             </section>
+          </div>
+        )}
+
+        {/* TAB 3-B: HQ PRINT & BINDING ORDERS */}
+        {activeTab === "orders" && (
+          <div className="space-y-6 max-w-6xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#e5dcc9]">
+              <div>
+                <h1 className="text-2xl font-bold text-slate-900">본원 제본 · 택배 주문 관리</h1>
+                <p className="text-xs text-slate-600 mt-1">
+                  학원·가족·개인 회원이 신청한 맞춤 통합 학습지 제본 내역을 확인하고 제작 및 송장 번호를 관리합니다.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadPrintOrders(ordersFilter)}
+                disabled={ordersLoading}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#e5dcc9] bg-white hover:bg-[#fbf8f2] text-xs font-semibold text-slate-700 disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${ordersLoading ? "animate-spin" : ""}`} />
+                새로고침
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { id: "ALL", label: "전체" },
+                  { id: "requested", label: `신청 접수 (${orderStatusCounts.requested || 0})` },
+                  { id: "producing", label: `제작 중 (${orderStatusCounts.producing || 0})` },
+                  { id: "shipped", label: `발송 완료 (${orderStatusCounts.shipped || 0})` },
+                  { id: "completed", label: `수령 완료 (${orderStatusCounts.completed || 0})` },
+                  { id: "cancelled", label: `취소 (${orderStatusCounts.cancelled || 0})` }
+                ]
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => {
+                    setOrdersFilter(f.id);
+                    void loadPrintOrders(f.id);
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer ${
+                    ordersFilter === f.id
+                      ? "bg-[#0284c7] text-white border-[#0284c7]"
+                      : "bg-white text-slate-700 border-[#e5dcc9] hover:bg-[#fbf8f2]"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            {printOrders.length === 0 ? (
+              <div className="bg-white border border-[#e5dcc9] rounded-xl p-8 text-center text-xs text-slate-500">
+                해당 조건의 제본·택배 주문이 없습니다.
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {printOrders.map((ord) => {
+                  const stMeta = ORDER_STATUS_META[ord.status] || ORDER_STATUS_META.requested;
+                  const draft = orderDrafts[ord.id] || {
+                    status: ord.status,
+                    trackingCarrier: ord.tracking_carrier || "",
+                    trackingNumber: ord.tracking_number || "",
+                    adminNote: ord.admin_note || ""
+                  };
+                  const cfg = ord.bundle_config || {};
+                  const specParts: string[] = [];
+                  if (cfg.includeBook) specParts.push(`원서: ${cfg.bookTitle || cfg.bookId || "-"}`);
+                  if (cfg.includeVocab) specParts.push(`어휘: ${cfg.vocabTier || ""} (${(cfg.vocabUnitKeys || []).join(",")})`);
+                  if (cfg.includeAlphabet) specParts.push(`알파벳: ${(cfg.alphabetLetters || []).join(",")}`);
+                  if (cfg.includePhonics) specParts.push(`파닉스 Step ${cfg.phonicsStep || 1}`);
+                  if (cfg.includeGrammar) specParts.push(`문법 Stage ${cfg.grammarStage || 1}`);
+
+                  return (
+                    <section
+                      key={ord.id}
+                      className="bg-white border border-[#e5dcc9] rounded-xl p-5 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-xs font-bold text-slate-900">
+                              {ord.order_code}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${stMeta.cls}`}
+                            >
+                              {stMeta.label}
+                            </span>
+                            <span className="text-xs text-slate-500">
+                              접수: {formatDateTime(ord.created_at)}
+                            </span>
+                          </div>
+                          <div className="text-sm font-bold text-slate-900">
+                            {ord.bundle_title}
+                          </div>
+                          <div className="text-xs text-slate-600">
+                            신청: <strong>{ord.academy_name || ord.requester_name}</strong> ({ord.requester_name}
+                            {ord.requester_email ? ` · ${ord.requester_email}` : ""}) · 학생:{" "}
+                            <strong>{ord.student_name}</strong>
+                          </div>
+                          <div className="text-xs text-slate-700">
+                            사양: {ord.period_days}일 ·{" "}
+                            {ord.layout_mode === "booklet_a5" ? "A5 소책자" : "A4"} ·{" "}
+                            {ORDER_BINDING_LABEL[ord.binding_type] || ord.binding_type} ·{" "}
+                            <strong>{ord.copies}권</strong> ({ord.estimated_pages}쪽)
+                            {specParts.length > 0 ? ` — ${specParts.join(" / ")}` : ""}
+                          </div>
+                          <div className="text-xs text-slate-600">
+                            배송지: {ord.recipient_name} ({ord.recipient_phone}) ·{" "}
+                            {ord.postal_code ? `[${ord.postal_code}] ` : ""}
+                            {ord.address_line1} {ord.address_line2 || ""}
+                            {ord.delivery_memo ? ` · 메모: ${ord.delivery_memo}` : ""}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handlePrintOrderSlip(ord)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#e5dcc9] bg-[#fbf8f2] hover:bg-[#f2ece1] text-xs font-semibold text-slate-800 cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          제작 사양서
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 pt-3 border-t border-[#e5dcc9] items-end text-xs">
+                        <div>
+                          <label className="block font-semibold text-slate-600 mb-1">상태</label>
+                          <select
+                            value={draft.status}
+                            onChange={(e) =>
+                              setOrderDrafts((prev) => ({
+                                ...prev,
+                                [ord.id]: { ...draft, status: e.target.value as PrintOrderStatus }
+                              }))
+                            }
+                            className="w-full px-2.5 py-2 rounded-lg border border-[#d8ceb8] bg-white font-semibold"
+                          >
+                            <option value="requested">신청 접수</option>
+                            <option value="producing">제작 중</option>
+                            <option value="shipped">발송 완료</option>
+                            <option value="completed">수령 완료</option>
+                            <option value="cancelled">취소됨</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-600 mb-1">택배사</label>
+                          <input
+                            type="text"
+                            maxLength={40}
+                            value={draft.trackingCarrier}
+                            onChange={(e) =>
+                              setOrderDrafts((prev) => ({
+                                ...prev,
+                                [ord.id]: { ...draft, trackingCarrier: e.target.value }
+                              }))
+                            }
+                            placeholder="예: CJ대한통운"
+                            className="w-full px-2.5 py-2 rounded-lg border border-[#d8ceb8] bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-600 mb-1">송장번호</label>
+                          <input
+                            type="text"
+                            maxLength={60}
+                            value={draft.trackingNumber}
+                            onChange={(e) =>
+                              setOrderDrafts((prev) => ({
+                                ...prev,
+                                [ord.id]: { ...draft, trackingNumber: e.target.value }
+                              }))
+                            }
+                            placeholder="운송장 번호"
+                            className="w-full px-2.5 py-2 rounded-lg border border-[#d8ceb8] bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-600 mb-1">안내 메모</label>
+                          <input
+                            type="text"
+                            maxLength={200}
+                            value={draft.adminNote}
+                            onChange={(e) =>
+                              setOrderDrafts((prev) => ({
+                                ...prev,
+                                [ord.id]: { ...draft, adminNote: e.target.value }
+                              }))
+                            }
+                            placeholder="발송 일정 등 안내"
+                            className="w-full px-2.5 py-2 rounded-lg border border-[#d8ceb8] bg-white"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          disabled={savingOrderId === ord.id}
+                          onClick={() => void handleSaveOrderStatus(ord)}
+                          className="py-2 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold disabled:opacity-50 cursor-pointer"
+                        >
+                          {savingOrderId === ord.id ? "저장 중..." : "상태 저장"}
+                        </button>
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 

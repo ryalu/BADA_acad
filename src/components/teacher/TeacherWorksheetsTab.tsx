@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { BookOpen, Layers, PenTool, RefreshCw, Search, Volume2 } from "lucide-react";
+import { BookOpen, Layers, Package, PenTool, RefreshCw, Search, Sparkles, Volume2 } from "lucide-react";
 import type { Book, StudentUser } from "../../types";
 import { ALL_BADA_LEVELS } from "../../utils/bookHelpers";
 import { getBookLevelRank } from "./worksheetThemes";
@@ -11,14 +11,23 @@ import {
 import { TeacherVocabWorksheetStudio } from "./TeacherVocabWorksheetStudio";
 import { TeacherAlphabetWorksheetStudio } from "./TeacherAlphabetWorksheetStudio";
 import { TeacherPhonicsWorksheetStudio } from "./TeacherPhonicsWorksheetStudio";
+import { TeacherGrammarWorksheetStudio } from "./TeacherGrammarWorksheetStudio";
+import { TeacherBundleWorksheetStudio } from "./TeacherBundleWorksheetStudio";
 
-export type WorksheetSectionId = "books" | "vocab" | "alphabet" | "phonics";
+export type WorksheetSectionId =
+  | "bundle"
+  | "books"
+  | "vocab"
+  | "alphabet"
+  | "phonics"
+  | "grammar";
 
 interface TeacherWorksheetsTabProps {
   users: StudentUser[];
   books: Book[];
   currentUser?: StudentUser;
   currentBook?: Book;
+  academyName?: string;
   canUseAi?: boolean;
   initialSection?: WorksheetSectionId;
   onSelectStudent: (userId: string) => void;
@@ -36,7 +45,7 @@ const GOAL_BADGE_MAP: Record<string, { label: string; cls: string }> = {
   },
   grammar_expression: {
     label: "문장·표현확장형",
-    cls: "bg-indigo-50 text-indigo-800 border-indigo-200"
+    cls: "bg-slate-100 text-slate-800 border-slate-300"
   },
   story_comprehension: {
     label: "스토리·독해형",
@@ -49,6 +58,7 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
   books,
   currentUser,
   currentBook,
+  academyName,
   canUseAi = true,
   initialSection,
   onSelectStudent,
@@ -205,12 +215,24 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
         </div>
       </div>
 
-      {/* Top Sub-tab Switcher: Storybook vs Vocabulary */}
+      {/* Top Sub-tab Switcher */}
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
+          onClick={() => setActiveSection("bundle")}
+          className={`px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer ${
+            activeSection === "bundle"
+              ? "btn-slate-glass"
+              : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
+          }`}
+        >
+          <Package className="w-3.5 h-3.5" />
+          맞춤 통합 묶음 · 제본 신청
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveSection("books")}
-          className={`px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 transition ${
+          className={`px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer ${
             activeSection === "books"
               ? "btn-slate-glass"
               : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
@@ -222,7 +244,7 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
         <button
           type="button"
           onClick={() => setActiveSection("vocab")}
-          className={`px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 transition ${
+          className={`px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer ${
             activeSection === "vocab"
               ? "btn-slate-glass"
               : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
@@ -234,7 +256,7 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
         <button
           type="button"
           onClick={() => setActiveSection("alphabet")}
-          className={`px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 transition ${
+          className={`px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer ${
             activeSection === "alphabet"
               ? "btn-slate-glass"
               : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
@@ -246,7 +268,7 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
         <button
           type="button"
           onClick={() => setActiveSection("phonics")}
-          className={`px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 transition ${
+          className={`px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer ${
             activeSection === "phonics"
               ? "btn-slate-glass"
               : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
@@ -255,9 +277,33 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
           <Volume2 className="w-3.5 h-3.5" />
           파닉스 학습지
         </button>
+        <button
+          type="button"
+          onClick={() => setActiveSection("grammar")}
+          className={`px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer ${
+            activeSection === "grammar"
+              ? "btn-slate-glass"
+              : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          문법 학습지
+        </button>
       </div>
 
-      {activeSection === "vocab" ? (
+      {activeSection === "bundle" ? (
+        <TeacherBundleWorksheetStudio
+          users={users}
+          books={books}
+          currentUser={currentUser}
+          currentBook={currentBook}
+          academyName={academyName}
+          nameMode={nameMode}
+          canUseAi={canUseAi}
+          onSelectStudent={onSelectStudent}
+          onDataUpdated={onDataUpdated}
+        />
+      ) : activeSection === "vocab" ? (
         <TeacherVocabWorksheetStudio
           users={users}
           currentUser={currentUser}
@@ -273,6 +319,13 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
         />
       ) : activeSection === "phonics" ? (
         <TeacherPhonicsWorksheetStudio
+          users={users}
+          currentUser={currentUser}
+          nameMode={nameMode}
+          onSelectStudent={onSelectStudent}
+        />
+      ) : activeSection === "grammar" ? (
+        <TeacherGrammarWorksheetStudio
           users={users}
           currentUser={currentUser}
           nameMode={nameMode}

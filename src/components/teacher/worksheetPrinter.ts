@@ -2635,134 +2635,8 @@ function buildBookletPadPage(pageNumber: number, theme: WorksheetTheme): string 
     </section>`;
 }
 
-export function buildWorksheetDocumentHtml({
-  weekKey,
-  targetBook,
-  worksheets,
-  pageIllustrations = [],
-  studentName = "학생",
-  nameMode = "none",
-  assetOrigin
-}: PrintBookWorksheetOptions): string {
-  const origin =
-    assetOrigin ?? (typeof window !== "undefined" ? window.location.origin : "");
-  const theme = getWorksheetTheme(targetBook);
-  const data = extractNormalizedData(targetBook, worksheets);
-  const effectiveIllustrations =
-    pageIllustrations.length > 0
-      ? pageIllustrations
-      : targetBook.page_illustrations || [];
-
-  const coverIll = effectiveIllustrations.find(
-    (p) => Boolean(p?.is_cover) || Number(p?.page_index) === -1
-  );
-  const storyPageIlls = effectiveIllustrations.filter(
-    (p) => !p?.is_cover && Number(p?.page_index) >= 0
-  );
-
-  const customCoverEndpoint = targetBook.has_custom_cover
-    ? `/api/books/cover?bookId=${encodeURIComponent(targetBook.id)}&v=${encodeURIComponent(
-        targetBook.cover_version || targetBook.text_hash || "1"
-      )}`
-    : "";
-  const resolvedCoverUrl = toAssetUrl(
-    coverIll?.image_url ||
-      customCoverEndpoint ||
-      theme.coverImageUrl ||
-      storyPageIlls[0]?.image_url ||
-      "",
-    origin
-  );
-
-  const normalizedMode: WorksheetPrintMode =
-    weekKey === "week3_4_study"
-      ? "week3"
-      : weekKey === "week3_4_test"
-        ? "week4"
-        : weekKey;
-
-  let pages: string[] = [];
-
-  if (normalizedMode === "week1") {
-    pages = buildWeek1Pages({ targetBook, data, theme, nameMode, studentName, origin });
-  } else if (normalizedMode === "week2") {
-    pages = buildWeek2Pages({
-      targetBook,
-      data,
-      pageIllustrations: storyPageIlls,
-      theme,
-      nameMode,
-      studentName,
-      origin
-    });
-  } else if (normalizedMode === "week3") {
-    pages = buildWeek3Pages({
-      targetBook,
-      data,
-      pageIllustrations: storyPageIlls,
-      theme,
-      nameMode,
-      studentName,
-      origin
-    });
-  } else if (normalizedMode === "week4") {
-    pages = buildWeek4Pages({ targetBook, data, theme, nameMode, studentName, origin });
-  } else {
-    const cover = buildStorybookCoverPage({
-      targetBook,
-      coverUrl: resolvedCoverUrl,
-      theme,
-      nameMode,
-      studentName
-    });
-    const storyPages = buildAuthenticStoryPages({
-      targetBook,
-      storyPageIllustrations: storyPageIlls,
-      fallbackCoverUrl: resolvedCoverUrl,
-      theme,
-      origin
-    });
-    const w1 = buildWeek1Pages({ targetBook, data, theme, nameMode, studentName, origin });
-    const w2 = buildWeek2Pages({
-      targetBook,
-      data,
-      pageIllustrations: storyPageIlls,
-      theme,
-      nameMode,
-      studentName,
-      origin
-    });
-    const w3 = buildWeek3Pages({
-      targetBook,
-      data,
-      pageIllustrations: storyPageIlls,
-      theme,
-      nameMode,
-      studentName,
-      origin
-    });
-    const w4 = buildWeek4Pages({ targetBook, data, theme, nameMode, studentName, origin });
-    pages = [cover, ...storyPages, ...w1, ...w2, ...w3, ...w4];
-  }
-
-  const isBooklet = normalizedMode === "book_booklet";
-  const contentHtml = isBooklet
-    ? buildBookletImpositionHtml(pages, (num) => buildBookletPadPage(num, theme))
-    : pages.join("");
-
-  const toolbarTip = isBooklet
-    ? "양면 인쇄(짧은 쪽 넘기기)로 출력 후 가운데 점선을 따라 반으로 접어 묶어 주세요."
-    : "A4 1장씩 바로 인쇄하거나, 인쇄 설정에서 [시트당 페이지 수: 2]로 설정하면 반접기 크기로 출력됩니다.";
-
-  return `<!doctype html>
-<html lang="ko">
-<head>
-<meta charset="utf-8" />
-<title>${escHtml(targetBook.title)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Andika:wght@400;700&family=Fredoka:wght@500;600;700&family=Gowun+Dodum&family=Jua&display=swap" rel="stylesheet" />
-<style>
+export function buildBookWorksheetCss(theme: WorksheetTheme, isBooklet: boolean): string {
+  return `
   @page {
     size: ${isBooklet ? "A4 landscape" : "A4 portrait"};
     margin: ${isBooklet ? "8mm" : "12mm"};
@@ -3448,6 +3322,220 @@ export function buildWorksheetDocumentHtml({
       page-break-after: auto;
     }
   }
+`;
+}
+
+export function extractBookBundleParts({
+  targetBook,
+  worksheets,
+  pageIllustrations = [],
+  studentName = "학생",
+  nameMode = "none",
+  assetOrigin
+}: Omit<PrintBookWorksheetOptions, "weekKey">): {
+  coverUrl: string;
+  theme: WorksheetTheme;
+  storyPages: string[];
+  weekPages: { 1: string[]; 2: string[]; 3: string[]; 4: string[] };
+  bookCss: string;
+} {
+  const origin =
+    assetOrigin ?? (typeof window !== "undefined" ? window.location.origin : "");
+  const theme = getWorksheetTheme(targetBook);
+  const data = extractNormalizedData(targetBook, worksheets);
+  const effectiveIllustrations =
+    pageIllustrations.length > 0
+      ? pageIllustrations
+      : targetBook.page_illustrations || [];
+
+  const coverIll = effectiveIllustrations.find(
+    (p) => Boolean(p?.is_cover) || Number(p?.page_index) === -1
+  );
+  const storyPageIlls = effectiveIllustrations.filter(
+    (p) => !p?.is_cover && Number(p?.page_index) >= 0
+  );
+
+  const customCoverEndpoint = targetBook.has_custom_cover
+    ? `/api/books/cover?bookId=${encodeURIComponent(targetBook.id)}&v=${encodeURIComponent(
+        targetBook.cover_version || targetBook.text_hash || "1"
+      )}`
+    : "";
+  const coverUrl = toAssetUrl(
+    coverIll?.image_url ||
+      customCoverEndpoint ||
+      theme.coverImageUrl ||
+      storyPageIlls[0]?.image_url ||
+      "",
+    origin
+  );
+
+  const storyPages = buildAuthenticStoryPages({
+    targetBook,
+    storyPageIllustrations: storyPageIlls,
+    fallbackCoverUrl: coverUrl,
+    theme,
+    origin
+  });
+
+  return {
+    coverUrl,
+    theme,
+    storyPages,
+    weekPages: {
+      1: buildWeek1Pages({ targetBook, data, theme, nameMode, studentName, origin }),
+      2: buildWeek2Pages({
+        targetBook,
+        data,
+        pageIllustrations: storyPageIlls,
+        theme,
+        nameMode,
+        studentName,
+        origin
+      }),
+      3: buildWeek3Pages({
+        targetBook,
+        data,
+        pageIllustrations: storyPageIlls,
+        theme,
+        nameMode,
+        studentName,
+        origin
+      }),
+      4: buildWeek4Pages({ targetBook, data, theme, nameMode, studentName, origin })
+    },
+    bookCss: buildBookWorksheetCss(theme, false)
+  };
+}
+
+export function buildWorksheetDocumentHtml({
+  weekKey,
+  targetBook,
+  worksheets,
+  pageIllustrations = [],
+  studentName = "학생",
+  nameMode = "none",
+  assetOrigin
+}: PrintBookWorksheetOptions): string {
+  const origin =
+    assetOrigin ?? (typeof window !== "undefined" ? window.location.origin : "");
+  const theme = getWorksheetTheme(targetBook);
+  const data = extractNormalizedData(targetBook, worksheets);
+  const effectiveIllustrations =
+    pageIllustrations.length > 0
+      ? pageIllustrations
+      : targetBook.page_illustrations || [];
+
+  const coverIll = effectiveIllustrations.find(
+    (p) => Boolean(p?.is_cover) || Number(p?.page_index) === -1
+  );
+  const storyPageIlls = effectiveIllustrations.filter(
+    (p) => !p?.is_cover && Number(p?.page_index) >= 0
+  );
+
+  const customCoverEndpoint = targetBook.has_custom_cover
+    ? `/api/books/cover?bookId=${encodeURIComponent(targetBook.id)}&v=${encodeURIComponent(
+        targetBook.cover_version || targetBook.text_hash || "1"
+      )}`
+    : "";
+  const resolvedCoverUrl = toAssetUrl(
+    coverIll?.image_url ||
+      customCoverEndpoint ||
+      theme.coverImageUrl ||
+      storyPageIlls[0]?.image_url ||
+      "",
+    origin
+  );
+
+  const normalizedMode: WorksheetPrintMode =
+    weekKey === "week3_4_study"
+      ? "week3"
+      : weekKey === "week3_4_test"
+        ? "week4"
+        : weekKey;
+
+  let pages: string[] = [];
+
+  if (normalizedMode === "week1") {
+    pages = buildWeek1Pages({ targetBook, data, theme, nameMode, studentName, origin });
+  } else if (normalizedMode === "week2") {
+    pages = buildWeek2Pages({
+      targetBook,
+      data,
+      pageIllustrations: storyPageIlls,
+      theme,
+      nameMode,
+      studentName,
+      origin
+    });
+  } else if (normalizedMode === "week3") {
+    pages = buildWeek3Pages({
+      targetBook,
+      data,
+      pageIllustrations: storyPageIlls,
+      theme,
+      nameMode,
+      studentName,
+      origin
+    });
+  } else if (normalizedMode === "week4") {
+    pages = buildWeek4Pages({ targetBook, data, theme, nameMode, studentName, origin });
+  } else {
+    const cover = buildStorybookCoverPage({
+      targetBook,
+      coverUrl: resolvedCoverUrl,
+      theme,
+      nameMode,
+      studentName
+    });
+    const storyPages = buildAuthenticStoryPages({
+      targetBook,
+      storyPageIllustrations: storyPageIlls,
+      fallbackCoverUrl: resolvedCoverUrl,
+      theme,
+      origin
+    });
+    const w1 = buildWeek1Pages({ targetBook, data, theme, nameMode, studentName, origin });
+    const w2 = buildWeek2Pages({
+      targetBook,
+      data,
+      pageIllustrations: storyPageIlls,
+      theme,
+      nameMode,
+      studentName,
+      origin
+    });
+    const w3 = buildWeek3Pages({
+      targetBook,
+      data,
+      pageIllustrations: storyPageIlls,
+      theme,
+      nameMode,
+      studentName,
+      origin
+    });
+    const w4 = buildWeek4Pages({ targetBook, data, theme, nameMode, studentName, origin });
+    pages = [cover, ...storyPages, ...w1, ...w2, ...w3, ...w4];
+  }
+
+  const isBooklet = normalizedMode === "book_booklet";
+  const contentHtml = isBooklet
+    ? buildBookletImpositionHtml(pages, (num) => buildBookletPadPage(num, theme))
+    : pages.join("");
+
+  const toolbarTip = isBooklet
+    ? "양면 인쇄(짧은 쪽 넘기기)로 출력 후 가운데 점선을 따라 반으로 접어 묶어 주세요."
+    : "A4 1장씩 바로 인쇄하거나, 인쇄 설정에서 [시트당 페이지 수: 2]로 설정하면 반접기 크기로 출력됩니다.";
+
+  return `<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<title>${escHtml(targetBook.title)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Andika:wght@400;700&family=Fredoka:wght@500;600;700&family=Gowun+Dodum&family=Jua&display=swap" rel="stylesheet" />
+<style>
+${buildBookWorksheetCss(theme, isBooklet)}
 </style>
 </head>
 <body>

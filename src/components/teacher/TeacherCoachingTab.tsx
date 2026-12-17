@@ -732,7 +732,28 @@ export const TeacherCoachingTab: React.FC<TeacherCoachingTabProps> = ({
 
       {/* 3. Stage-appropriate Quick Worksheets */}
       {subTab === "worksheets" && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="space-y-4">
+          <div className="bg-sky-50/75 border border-sky-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-black text-slate-900">
+                {currentUser.name} 학생 맞춤 통합 학습지 묶음 · 본원 제본 신청
+              </h3>
+              <p className="text-xs text-slate-600 mt-0.5">
+                원서 본문을 맨 앞에 두고 1주·2주·1개월 하루치 분량으로 섞어 PDF 출력하거나 본원 제본·택배를 신청합니다.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onOpenWorksheets ? onOpenWorksheets("bundle") : onChangeTab("worksheets")
+              }
+              className="btn-slate-glass px-4 py-2 rounded-full text-xs font-extrabold cursor-pointer"
+            >
+              통합 묶음 · 제본 신청 열기
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Storybook worksheets */}
           <div className="bg-white border border-[#e5dcc9] rounded-2xl p-4 space-y-3">
             <div className="flex items-center justify-between">
@@ -856,9 +877,21 @@ export const TeacherCoachingTab: React.FC<TeacherCoachingTabProps> = ({
                 </div>
               </>
             ) : (
-              <p className="text-xs text-slate-600">
-                현재 <strong>문법 Stage {grammarState?.progress.current_stage || 1}</strong> 진행 중입니다. (세부 설정에서 파닉스 트랙 전환 가능)
-              </p>
+              <div className="space-y-2.5">
+                <p className="text-xs text-slate-600">
+                  현재 <strong>문법 Stage {grammarState?.progress.current_stage || 1}</strong> 진행 중입니다. (세부 설정에서 파닉스 트랙 전환 가능)
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenWorksheets ? onOpenWorksheets("grammar") : onChangeTab("worksheets")
+                  }
+                  className="btn-water-glass px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  문법 학습지 열기
+                </button>
+              </div>
             )}
           </div>
 
@@ -890,6 +923,7 @@ export const TeacherCoachingTab: React.FC<TeacherCoachingTabProps> = ({
               </button>
             </div>
           )}
+          </div>
         </div>
       )}
 

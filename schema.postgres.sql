@@ -489,3 +489,45 @@ CREATE INDEX IF NOT EXISTS idx_study_logs_user_date
   ON student_study_logs (user_id, study_date DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_study_logs_academy_date
   ON student_study_logs (academy_id, study_date DESC);
+
+-- ============================================================================
+-- PHASE 3: BUNDLE PRINT & BINDING ORDERS (HQ BINDING & DELIVERY)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS print_orders (
+  id VARCHAR(80) PRIMARY KEY,
+  order_code VARCHAR(32) NOT NULL UNIQUE,
+  requester_type VARCHAR(20) NOT NULL,
+  requester_id VARCHAR(80) NOT NULL,
+  requester_name VARCHAR(80) NOT NULL,
+  requester_email VARCHAR(140),
+  academy_id VARCHAR(80),
+  academy_name VARCHAR(100),
+  student_id VARCHAR(80) NOT NULL,
+  student_name VARCHAR(80) NOT NULL,
+  bundle_title VARCHAR(160) NOT NULL,
+  period_days INTEGER NOT NULL DEFAULT 20,
+  layout_mode VARCHAR(24) NOT NULL DEFAULT 'single_a4',
+  binding_type VARCHAR(30) NOT NULL DEFAULT 'spring',
+  copies INTEGER NOT NULL DEFAULT 1,
+  estimated_pages INTEGER NOT NULL DEFAULT 0,
+  bundle_config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  recipient_name VARCHAR(80) NOT NULL,
+  recipient_phone VARCHAR(40) NOT NULL,
+  postal_code VARCHAR(16),
+  address_line1 VARCHAR(200) NOT NULL,
+  address_line2 VARCHAR(200),
+  delivery_memo TEXT,
+  status VARCHAR(24) NOT NULL DEFAULT 'requested',
+  tracking_carrier VARCHAR(60),
+  tracking_number VARCHAR(80),
+  admin_note TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_print_orders_requester
+  ON print_orders (requester_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_print_orders_academy
+  ON print_orders (academy_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_print_orders_status
+  ON print_orders (status, created_at DESC);

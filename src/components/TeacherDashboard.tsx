@@ -306,6 +306,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             books={books}
             currentUser={currentUser}
             currentBook={currentBook}
+            academyName={academy?.name}
             canUseAi={canUseAi}
             initialSection={worksheetSection}
             onSelectStudent={onSelectStudent}

@@ -33,6 +33,7 @@ import { SeasonalSongStudio } from "./components/song/SeasonalSongStudio";
 import { AlphabetStudio } from "./components/alphabet/AlphabetStudio";
 import { TreasureBookshelf } from "./components/TreasureBookshelf";
 import { TeacherDashboard, type TeacherTab } from "./components/TeacherDashboard";
+import { TeacherWorksheetsTab } from "./components/teacher/TeacherWorksheetsTab";
 import { OceanBackdrop } from "./components/OceanBackdrop";
 
 const STORAGE_ACTIVE_STUDENT_KEY = "bada_active_student_id";
@@ -411,13 +412,15 @@ export default function App() {
       ? "personal"
       : route.includes("/transfer")
         ? "transfer"
-        : route.includes("/content")
-          ? "content"
-          : route.includes("/account")
-            ? "account"
-            : route.includes("/audit")
-              ? "audit"
-              : "academies";
+        : route.includes("/orders")
+          ? "orders"
+          : route.includes("/content")
+            ? "content"
+            : route.includes("/account")
+              ? "account"
+              : route.includes("/audit")
+                ? "audit"
+                : "academies";
 
     return (
       <AdminConsole
@@ -565,9 +568,11 @@ export default function App() {
             ? "curriculum"
             : route.includes("/treasure")
               ? "treasure"
-              : route.includes("/settings")
-                ? "settings"
-                : "home";
+              : route.includes("/worksheets")
+                ? "worksheets"
+                : route.includes("/settings")
+                  ? "settings"
+                  : "home";
 
   return (
     <div className="min-h-screen bg-transparent flex flex-col">
@@ -716,12 +721,45 @@ export default function App() {
             }}
             onPendingJoinRequestChanged={setPendingJoinRequest}
             onOpenFamilyConsole={() => navigate("/family")}
+            onOpenPersonalWorksheets={
+              (currentUser.account_type || "academy") === "personal" && !family?.isOwnerSession
+                ? () => navigate("/student/worksheets")
+                : undefined
+            }
             onFamilyConverted={async () => {
               await loadBootstrap(false);
               navigate("/family");
             }}
             onAccountDeleted={() => handleLogout()}
           />
+        )}
+
+        {studentPage === "worksheets" && (currentUser.account_type || "academy") === "personal" && (
+          <div className="space-y-4">
+            <button
+              type="button"
+              onClick={() => navigate("/student/settings")}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-xs font-bold text-slate-800 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              설정으로 돌아가기
+            </button>
+            <div className="bg-white border border-[#e5dcc9] rounded-2xl p-5 md:p-6">
+              <TeacherWorksheetsTab
+                users={[currentUser]}
+                books={books}
+                currentUser={currentUser}
+                currentBook={currentBook}
+                academyName="개인 회원"
+                canUseAi={false}
+                initialSection="bundle"
+                onSelectStudent={() => {}}
+                onDataUpdated={(payload) => {
+                  if (payload.books) setBooks(payload.books);
+                }}
+              />
+            </div>
+          </div>
         )}
 
         {studentPage === "alphabet" && (

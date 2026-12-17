@@ -1157,7 +1157,9 @@ export const FamilyDashboard: React.FC<FamilyDashboardProps> = ({
               books={books}
               currentUser={selectedMember ? toStudentUserShape(selectedMember) : undefined}
               currentBook={selectedWorksheetBook}
+              academyName={family.familyName || "가족 계정"}
               canUseAi={false}
+              initialSection="bundle"
               onSelectStudent={(uid) => setSelectedMemberId(uid)}
               onDataUpdated={(payload) => {
                 if (payload.books) onDataUpdated({ books: payload.books });

@@ -706,6 +706,174 @@ function wrapAlphabetPrintDocument(
 </html>`;
 }
 
+export const ALPHABET_DAILY_BLOCK_CSS = `
+  .ab-daily-wrap { display: flex; flex-direction: column; gap: 10px; }
+  .ab-daily-card {
+    border: 1.6px solid #e5dcc9;
+    border-radius: 12px;
+    background: #fdfaf2;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .ab-daily-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ab-daily-title { font-family: "Fredoka", "Jua", sans-serif; font-size: 15px; font-weight: 700; color: #0f172a; }
+  .ab-daily-cue {
+    font-size: 11px;
+    font-weight: 800;
+    color: #c2410c;
+    background: #fff7ed;
+    border: 1px solid #fed7aa;
+    border-radius: 999px;
+    padding: 1.5px 9px;
+  }
+  .ab-daily-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .ab-daily-cell {
+    height: 24mm;
+    border: 1.2px solid #e5dcc9;
+    border-radius: 8px;
+    background: #ffffff;
+    overflow: hidden;
+  }
+  .ab-daily-cell .glyph-svg { width: 100%; height: 100%; display: block; }
+  .ab-daily-quiz {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .ab-mini-panel {
+    border: 1.4px solid #cbd5e1;
+    border-radius: 10px;
+    background: #ffffff;
+    padding: 7px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .ab-mini-lbl { font-size: 11.5px; font-weight: 800; color: #0369a1; }
+  .ab-pair-row { display: flex; align-items: center; justify-content: space-between; font-family: "Andika", sans-serif; font-size: 17px; font-weight: 700; }
+  .ab-seq-strip { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .ab-seq-pill {
+    min-width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    border: 1.4px solid #e5dcc9;
+    background: #fdfaf2;
+    font-family: "Andika", sans-serif;
+    font-size: 16px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 5px;
+  }
+  .ab-seq-pill.is-blank { background: #ffffff; border-style: dashed; border-color: #64748b; color: transparent; }
+`;
+
+export function renderAlphabetDailyBlockHtml(
+  letters: string[],
+  seed: number
+): { html: string; answerText: string } {
+  const clean = letters
+    .map((ch) => String(ch || "").trim().slice(0, 1).toUpperCase())
+    .filter((ch) => /^[A-Z]$/.test(ch))
+    .slice(0, 2);
+  const activeLetters = clean.length > 0 ? clean : ["A"];
+
+  const traceBlocks = activeLetters
+    .map((upper) => {
+      const uSpec = ALPHABET_GLYPHS[upper];
+      const lSpec = ALPHABET_GLYPHS[upper.toLowerCase()];
+      if (!uSpec || !lSpec) return "";
+      const cue = lSpec.bdHint
+        ? lSpec.bdHint
+        : uSpec.isMagicCGroup || lSpec.isMagicCGroup
+          ? "Magic C"
+          : `${upper}${upper.toLowerCase()} 획순`;
+      const cells = [
+        renderGlyphBoxSvg(uSpec, "model"),
+        renderGlyphBoxSvg(uSpec, "trace"),
+        renderGlyphBoxSvg(uSpec, "blank"),
+        renderGlyphBoxSvg(lSpec, "model"),
+        renderGlyphBoxSvg(lSpec, "trace")
+      ]
+        .map((svg) => `<div class="ab-daily-cell">${svg}</div>`)
+        .join("");
+      return `
+        <div class="ab-daily-card">
+          <div class="ab-daily-head">
+            <span class="ab-daily-title">${escHtml(upper)} ${escHtml(upper.toLowerCase())} 따라쓰기</span>
+            <span class="ab-daily-cue">${escHtml(cue)}</span>
+          </div>
+          <div class="ab-daily-row">${cells}</div>
+        </div>
+      `;
+    })
+    .join("");
+
+  // Mini matching + sequence check around the day's letter
+  const anchorCode = activeLetters[0].charCodeAt(0);
+  const seqStart = Math.max(65, Math.min(86, anchorCode - 1));
+  const seqLetters = Array.from({ length: 5 }, (_, i) => String.fromCharCode(seqStart + i));
+  const blankIdx = (seed % 3) + 1;
+  const seqAnswer = seqLetters[blankIdx];
+
+  const pairPool = Array.from(new Set([
+    ...activeLetters,
+    seqLetters[0],
+    seqLetters[seqLetters.length - 1]
+  ])).slice(0, 4);
+  const lowerShuffled = deterministicShuffle(
+    pairPool.map((c) => c.toLowerCase()),
+    seed + 31
+  );
+
+  const html = `
+    <div class="ab-daily-wrap">
+      ${traceBlocks}
+      <div class="ab-daily-quiz">
+        <div class="ab-mini-panel">
+          <div class="ab-mini-lbl">대문자 · 소문자 선으로 잇기</div>
+          ${pairPool
+            .map(
+              (u, i) => `
+              <div class="ab-pair-row">
+                <span>${escHtml(u)}</span>
+                <span style="color:#94a3b8;font-size:12px;">○ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ○</span>
+                <span>${escHtml(lowerShuffled[i] || u.toLowerCase())}</span>
+              </div>`
+            )
+            .join("")}
+        </div>
+        <div class="ab-mini-panel">
+          <div class="ab-mini-lbl">빈칸에 알맞은 알파벳 쓰기</div>
+          <div class="ab-seq-strip">
+            ${seqLetters
+              .map((ch, idx) =>
+                idx === blankIdx
+                  ? `<span class="ab-seq-pill is-blank">?</span>`
+                  : `<span class="ab-seq-pill">${escHtml(ch)}</span>`
+              )
+              .join("")}
+          </div>
+          <div style="font-size:11.5px;font-weight:700;color:#475569;">대문자 · 소문자 함께 써 보기: ______ / ______</div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  return {
+    html,
+    answerText: `알파벳 순서 빈칸: ${seqAnswer} (${seqAnswer.toLowerCase()})`
+  };
+}
+
 export function buildAlphabetWorksheetHtml(options: PrintAlphabetWorksheetOptions): string {
   const letters = Array.from(
     new Set(

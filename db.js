@@ -19,6 +19,7 @@ const phonicsBooksMod = require("./db/phonicsBooks");
 const phonicsMod = require("./db/phonics");
 const alphabetMod = require("./db/alphabet");
 const studyLogsMod = require("./db/studyLogs");
+const printOrdersMod = require("./db/printOrders");
 
 const {
   DEFAULT_ACADEMY_ID,
@@ -474,5 +475,10 @@ module.exports = {
   recordAlphabetTraceLog: studyLogsMod.recordAlphabetTraceLog,
   resolveVocabWordLabels: studyLogsMod.resolveVocabWordLabels,
   listStudentStudyLogs: studyLogsMod.listStudentStudyLogs,
-  getAcademyStudyLogSummary: studyLogsMod.getAcademyStudyLogSummary
+  getAcademyStudyLogSummary: studyLogsMod.getAcademyStudyLogSummary,
+  // Integrated bundle print & binding orders
+  createPrintOrder: printOrdersMod.createPrintOrder,
+  listPrintOrdersForScope: printOrdersMod.listPrintOrdersForScope,
+  cancelPrintOrderByRequester: printOrdersMod.cancelPrintOrderByRequester,
+  updatePrintOrderStatusAdmin: printOrdersMod.updatePrintOrderStatusAdmin
 };
