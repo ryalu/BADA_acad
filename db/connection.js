@@ -886,6 +886,19 @@ async function backfillMultiAcademyPostgres(pool) {
 let pgPool = null;
 let activeDbEngine = "sqlite";
 
+function formatPgError(err) {
+  if (!err) return "unknown";
+  if (err.message) return err.message;
+  if (err.code) return String(err.code);
+  if (Array.isArray(err.errors) && err.errors.length > 0) {
+    const inner = err.errors
+      .map((e) => e?.message || e?.code || String(e || ""))
+      .filter(Boolean);
+    if (inner.length > 0) return inner.join(", ");
+  }
+  return String(err);
+}
+
 async function initPostgresPoolIfConfigured() {
   const dbUrl = process.env.DATABASE_URL;
   const usePg = Boolean(dbUrl || process.env.PGHOST || process.env.USE_POSTGRES === "true");
@@ -904,6 +917,7 @@ async function initPostgresPoolIfConfigured() {
   const poolConfig = dbUrl
     ? {
         connectionString: dbUrl,
+        connectionTimeoutMillis: 6000,
         ssl: process.env.PGSSLMODE === "require" || (dbUrl.includes("supabase") || dbUrl.includes("neon.tech"))
           ? { rejectUnauthorized: false }
           : false
@@ -913,12 +927,41 @@ async function initPostgresPoolIfConfigured() {
         port: Number(process.env.PGPORT) || 5432,
         user: process.env.PGUSER || "postgres",
         password: process.env.PGPASSWORD || "postgres",
-        database: process.env.PGDATABASE || "bada_english"
+        database: process.env.PGDATABASE || "bada_english",
+        connectionTimeoutMillis: 6000
       };
 
+  const MAX_CONNECT_ATTEMPTS = 8;
+  const RETRY_DELAY_MS = 2000;
+  let candidatePool = null;
+  let lastConnectErr = null;
+
+  for (let attempt = 1; attempt <= MAX_CONNECT_ATTEMPTS; attempt += 1) {
+    const attemptPool = new Pool(poolConfig);
+    try {
+      await attemptPool.query("SELECT 1");
+      candidatePool = attemptPool;
+      break;
+    } catch (err) {
+      lastConnectErr = err;
+      await attemptPool.end().catch(() => {});
+      if (attempt < MAX_CONNECT_ATTEMPTS) {
+        console.warn(
+          `⏳ [BADA DB] PostgreSQL 연결 재시도 (${attempt}/${MAX_CONNECT_ATTEMPTS}): ${formatPgError(err)}`
+        );
+        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+      }
+    }
+  }
+
+  if (!candidatePool) {
+    console.warn(
+      `⚠️ [BADA DB] PostgreSQL 연결 실패 (${formatPgError(lastConnectErr)}) ➔ 내장 SQLite 엔진으로 자동 전환하여 실행합니다.`
+    );
+    return false;
+  }
+
   try {
-    const candidatePool = new Pool(poolConfig);
-    await candidatePool.query("SELECT 1");
 
     const schemaSql = fs.readFileSync(path.join(ROOT_DIR, "schema.postgres.sql"), "utf8");
     await candidatePool.query(schemaSql);
@@ -1020,7 +1063,8 @@ async function initPostgresPoolIfConfigured() {
     console.log("🐘 [BADA DB] PostgreSQL 데이터베이스 연결 및 스키마 동기화 완료!");
     return true;
   } catch (err) {
-    console.warn(`⚠️ [BADA DB] PostgreSQL 연결 실패 (${err.message}) ➔ 내장 SQLite 엔진으로 자동 전환하여 실행합니다.`);
+    await candidatePool.end().catch(() => {});
+    console.warn(`⚠️ [BADA DB] PostgreSQL 연결 실패 (${formatPgError(err)}) ➔ 내장 SQLite 엔진으로 자동 전환하여 실행합니다.`);
     return false;
   }
 }
