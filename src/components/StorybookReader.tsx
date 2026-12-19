@@ -24,6 +24,10 @@ import {
   splitBookIntoContextPages
 } from "../utils/bookHelpers";
 import { playPageFlipSound, playSoftTone, speakEnglish, stopAllSpeech } from "../utils/speech";
+import {
+  createClassroomAudioRecorder,
+  type ClassroomAudioRecorder
+} from "../utils/audioRecorder";
 
 interface StorybookReaderProps {
   book: Book;
@@ -176,127 +180,42 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
   const advanceTimeoutRef = useRef<number | null>(null);
   const flipTimerRef = useRef<number | null>(null);
   const vadTimerRef = useRef<number | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const analyserRef = useRef<AnalyserNode | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
-  const recordedChunksRef = useRef<BlobPart[]>([]);
+  const recorderCtrlRef = useRef<ClassroomAudioRecorder | null>(null);
+  const recResumeTimerRef = useRef<number | null>(null);
+  const recPauseTimerRef = useRef<number | null>(null);
   const sessionTranscriptRef = useRef<string[]>([]);
 
-  const startAudioCapture = useCallback(async (): Promise<boolean> => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") return true;
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") return false;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true
-        }
-      });
-      mediaStreamRef.current = stream;
+  const ensureRecorderCtrl = useCallback((): ClassroomAudioRecorder => {
+    if (!recorderCtrlRef.current) {
+      recorderCtrlRef.current = createClassroomAudioRecorder();
+    }
+    return recorderCtrlRef.current;
+  }, []);
 
-      let recordStream: MediaStream = stream;
-      try {
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        if (AudioCtx) {
-          const ctx = audioCtxRef.current && audioCtxRef.current.state !== "closed"
-            ? audioCtxRef.current
-            : new AudioCtx();
-          audioCtxRef.current = ctx;
-          if (ctx.state === "suspended") {
-            await ctx.resume();
-          }
-          const source = ctx.createMediaStreamSource(stream);
-          const gainNode = ctx.createGain();
-          gainNode.gain.value = 2.6;
-          const analyser = ctx.createAnalyser();
-          analyser.fftSize = 256;
-          source.connect(gainNode);
-          gainNode.connect(analyser);
-          analyserRef.current = analyser;
-
-          if (typeof ctx.createMediaStreamDestination === "function") {
-            const dest = ctx.createMediaStreamDestination();
-            gainNode.connect(dest);
-            recordStream = dest.stream;
-          }
-        }
-      } catch {
-        analyserRef.current = null;
-        recordStream = stream;
-      }
-
-      const preferredMime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((m) =>
-        MediaRecorder.isTypeSupported?.(m)
-      );
-      const recorder = preferredMime
-        ? new MediaRecorder(recordStream, { mimeType: preferredMime, audioBitsPerSecond: 32000 })
-        : new MediaRecorder(recordStream, { audioBitsPerSecond: 32000 });
-      recordedChunksRef.current = [];
-      recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) recordedChunksRef.current.push(ev.data);
-      };
-      recorder.start(400);
-      mediaRecorderRef.current = recorder;
-      return true;
-    } catch {
-      return false;
+  const clearRecorderTimers = useCallback(() => {
+    if (recResumeTimerRef.current !== null) {
+      window.clearTimeout(recResumeTimerRef.current);
+      recResumeTimerRef.current = null;
+    }
+    if (recPauseTimerRef.current !== null) {
+      window.clearTimeout(recPauseTimerRef.current);
+      recPauseTimerRef.current = null;
     }
   }, []);
+
+  const startAudioCapture = useCallback(
+    async (options?: { startPaused?: boolean }): Promise<boolean> => {
+      return await ensureRecorderCtrl().start(options);
+    },
+    [ensureRecorderCtrl]
+  );
 
   const stopAudioCaptureAndGetDataUrl = useCallback(async (): Promise<string> => {
-    const rec = mediaRecorderRef.current;
-    const stream = mediaStreamRef.current;
-    mediaRecorderRef.current = null;
-    mediaStreamRef.current = null;
-    analyserRef.current = null;
-    if (audioCtxRef.current && audioCtxRef.current.state !== "closed") {
-      try {
-        await audioCtxRef.current.close();
-      } catch {
-        // ignore close errors
-      }
-      audioCtxRef.current = null;
-    }
-
-    if (!rec) {
-      if (stream) stream.getTracks().forEach((t) => t.stop());
-      return "";
-    }
-
-    const blob = await new Promise<Blob>((resolve) => {
-      const finalize = () => {
-        if (stream) stream.getTracks().forEach((t) => t.stop());
-        resolve(new Blob(recordedChunksRef.current, { type: rec.mimeType || "audio/webm" }));
-      };
-      if (rec.state === "inactive") {
-        finalize();
-      } else {
-        rec.onstop = finalize;
-        try {
-          if (rec.state === "recording") rec.requestData();
-        } catch {
-          // ignore requestData errors
-        }
-        try {
-          rec.stop();
-        } catch {
-          finalize();
-        }
-      }
-    });
-
-    if (!blob || blob.size === 0) return "";
-    return await new Promise<string>((resolve) => {
-      const reader = new FileReader();
-      reader.onloadend = () => resolve(typeof reader.result === "string" ? reader.result : "");
-      reader.onerror = () => resolve("");
-      reader.readAsDataURL(blob);
-    });
-  }, []);
+    clearRecorderTimers();
+    const ctrl = recorderCtrlRef.current;
+    if (!ctrl) return "";
+    return await ctrl.stopAndGetTrimmedDataUrl();
+  }, [clearRecorderTimers]);
 
   const triggerBookFlip = useCallback((dir: "next" | "prev") => {
     if (flipTimerRef.current !== null) {
@@ -338,11 +257,13 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
       }
       recognitionRef.current = null;
     }
+    clearRecorderTimers();
+    recorderCtrlRef.current?.pause();
     stopAllSpeech();
     setMicLevel(0);
     setVoiceStatus("idle");
     setRecognizedText("");
-  }, []);
+  }, [clearRecorderTimers]);
 
   // Reset reading indices when book or week changes
   useEffect(() => {
@@ -361,11 +282,14 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
   useEffect(() => {
     return () => {
       stopVoiceSession();
+      clearRecorderTimers();
+      recorderCtrlRef.current?.dispose();
+      recorderCtrlRef.current = null;
       if (flipTimerRef.current !== null) {
         window.clearTimeout(flipTimerRef.current);
       }
     };
-  }, [stopVoiceSession]);
+  }, [stopVoiceSession, clearRecorderTimers]);
 
   const pageIllustrations = useBookIllustrations(book);
   const currentSpread = spreads[pageIdx] || spreads[0] || { pageIndex: 0, sentences: [] };
@@ -580,6 +504,8 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
       const SpeechRecognitionCtor =
         (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
+      clearRecorderTimers();
+      recorderCtrlRef.current?.pause();
       setVoiceStatus("playing");
       setRecognizedText("");
 
@@ -621,6 +547,11 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
             if (recordedWord) {
               sessionTranscriptRef.current.push(recordedWord);
             }
+            clearRecorderTimers();
+            recPauseTimerRef.current = window.setTimeout(() => {
+              recorderCtrlRef.current?.pause();
+              recPauseTimerRef.current = null;
+            }, 120);
             setMicLevel(0);
             setVoiceStatus("matched");
             playSoftTone(780, 0.14);
@@ -645,7 +576,8 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
             }, 380);
           };
 
-          const hasAnalyser = Boolean(analyserRef.current);
+          const activeAnalyser = recorderCtrlRef.current?.getAnalyser() || null;
+          const hasAnalyser = Boolean(activeAnalyser);
           if (!SpeechRecognitionCtor && !hasAnalyser) {
             setVoiceStatus("unsupported");
             autoLoopRef.current = false;
@@ -656,9 +588,18 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
           setVoiceStatus("listening");
           setRecognizedText("");
 
-          // Real-time Web Audio VAD (amplified mic + child-friendly threshold)
-          if (analyserRef.current) {
-            const analyser = analyserRef.current;
+          // Wait 120ms for TTS speaker echo to decay before capturing student's voice
+          clearRecorderTimers();
+          recResumeTimerRef.current = window.setTimeout(() => {
+            if (autoLoopRef.current && !matched) {
+              recorderCtrlRef.current?.resume();
+            }
+            recResumeTimerRef.current = null;
+          }, 120);
+
+          // Real-time Web Audio VAD (separate amplified VAD branch, never recorded)
+          if (activeAnalyser) {
+            const analyser = activeAnalyser;
             const buf = new Uint8Array(analyser.fftSize);
             vadTimerRef.current = window.setInterval(() => {
               if (matched || !autoLoopRef.current) return;
@@ -733,7 +674,7 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
                 recognition.onerror = (err: any) => {
                   if (matched || !autoLoopRef.current) return;
                   if (err?.error === "not-allowed" || err?.error === "service-not-allowed") {
-                    if (!analyserRef.current) {
+                    if (!recorderCtrlRef.current?.getAnalyser()) {
                       setVoiceStatus("unsupported");
                       autoLoopRef.current = false;
                       setIsAutoLoop(false);
@@ -768,7 +709,7 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
 
                 recognition.start();
               } catch {
-                if (!analyserRef.current) {
+                if (!recorderCtrlRef.current?.getAnalyser()) {
                   setVoiceStatus("unsupported");
                   autoLoopRef.current = false;
                   setIsAutoLoop(false);
@@ -781,10 +722,10 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
         contextNextWord
       );
     },
-    [weekNum, advanceStep, stopVoiceSession]
+    [weekNum, advanceStep, stopVoiceSession, clearRecorderTimers]
   );
 
-  const handleToggleVoicePractice = () => {
+  const handleToggleVoicePractice = async () => {
     if (isAutoLoop) {
       stopVoiceSession();
       return;
@@ -801,7 +742,8 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
 
     setRepeatSubmittedMsg(null);
     sessionTranscriptRef.current = [];
-    void startAudioCapture();
+    // Prepare recorder in paused state; it resumes strictly during the student's turn.
+    await startAudioCapture({ startPaused: true });
     autoLoopRef.current = true;
     setIsAutoLoop(true);
 
@@ -925,7 +867,6 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
   const handleManualNext = () => {
     const wasAutoLoop = isAutoLoop;
     stopVoiceSession();
-    void startAudioCapture();
     playSoftTone(720, 0.12);
 
     const currentUnit =
@@ -1126,7 +1067,6 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
             size="lg"
             onClick={() => {
               playPageFlipSound();
-              void startAudioCapture();
               setIsCoverOpen(true);
             }}
             className="shadow-[0_24px_48px_-14px_rgba(30,41,59,0.28)]"
@@ -1138,7 +1078,6 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
             type="button"
             onClick={() => {
               playPageFlipSound();
-              void startAudioCapture();
               setIsCoverOpen(true);
             }}
             className="w-full py-3.5 px-6 rounded-full btn-water-glass font-bold text-sm inline-flex items-center justify-center gap-2"

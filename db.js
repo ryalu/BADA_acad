@@ -20,6 +20,7 @@ const phonicsMod = require("./db/phonics");
 const alphabetMod = require("./db/alphabet");
 const studyLogsMod = require("./db/studyLogs");
 const printOrdersMod = require("./db/printOrders");
+const reportsMod = require("./db/reports");
 
 const {
   DEFAULT_ACADEMY_ID,
@@ -427,6 +428,8 @@ module.exports = {
   // Media & TTS cache
   saveStudentRecording: mediaMod.saveStudentRecording,
   listStudentRecordings: mediaMod.listStudentRecordings,
+  getAcademyRecordingSummary: mediaMod.getAcademyRecordingSummary,
+  markRecordingReviewed: mediaMod.markRecordingReviewed,
   getCachedTtsAudio: mediaMod.getCachedTtsAudio,
   saveCachedTtsAudio: mediaMod.saveCachedTtsAudio,
   // Vocabulary
@@ -480,5 +483,11 @@ module.exports = {
   createPrintOrder: printOrdersMod.createPrintOrder,
   listPrintOrdersForScope: printOrdersMod.listPrintOrdersForScope,
   cancelPrintOrderByRequester: printOrdersMod.cancelPrintOrderByRequester,
-  updatePrintOrderStatusAdmin: printOrdersMod.updatePrintOrderStatusAdmin
+  updatePrintOrderStatusAdmin: printOrdersMod.updatePrintOrderStatusAdmin,
+  // Structured learning reports & parent mobile share links
+  getStudentReport: reportsMod.getStudentReport,
+  listStudentReportHistory: reportsMod.listStudentReportHistory,
+  upsertStudentReport: reportsMod.upsertStudentReport,
+  listAcademyReportStatuses: reportsMod.listAcademyReportStatuses,
+  getPublicReportByToken: reportsMod.getPublicReportByToken
 };

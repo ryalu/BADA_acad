@@ -16,6 +16,10 @@ import {
 import type { SeasonalSong, StudentSongProgress, StudentUser } from "../../types";
 import { getSeasonVisualMeta, resolveStudentSongTrack } from "../../utils/songHelpers";
 import { playSoftTone, speakEnglish, stopAllSpeech } from "../../utils/speech";
+import {
+  createClassroomAudioRecorder,
+  type ClassroomAudioRecorder
+} from "../../utils/audioRecorder";
 import { SongMediaPlayer, type SongSeekRequest } from "./SongMediaPlayer";
 import {
   SeasonalCardAmbient,
@@ -106,10 +110,8 @@ export const SeasonalSongStudio: React.FC<SeasonalSongStudioProps> = ({
   const [recordedBlobUrl, setRecordedBlobUrl] = useState<string>("");
   const [submittingRec, setSubmittingRec] = useState(false);
   const [recNotice, setRecNotice] = useState("");
-  const mediaRecRef = useRef<MediaRecorder | null>(null);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const recorderCtrlRef = useRef<ClassroomAudioRecorder | null>(null);
   const recTimerRef = useRef<number | null>(null);
-  const chunksRef = useRef<BlobPart[]>([]);
 
   const loadProgress = async () => {
     try {
@@ -136,9 +138,8 @@ export const SeasonalSongStudio: React.FC<SeasonalSongStudioProps> = ({
     return () => {
       stopAllSpeech();
       if (recTimerRef.current !== null) window.clearInterval(recTimerRef.current);
-      if (mediaStreamRef.current) {
-        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
-      }
+      recorderCtrlRef.current?.dispose();
+      recorderCtrlRef.current = null;
       try {
         recRef.current?.stop();
       } catch {
@@ -301,59 +302,43 @@ export const SeasonalSongStudio: React.FC<SeasonalSongStudioProps> = ({
       setRecNotice("이 브라우저에서는 마이크 녹음을 사용할 수 없습니다.");
       return;
     }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      mediaStreamRef.current = stream;
-      chunksRef.current = [];
-      const mr = new MediaRecorder(stream);
-      mediaRecRef.current = mr;
-
-      mr.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
-      };
-      mr.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: mr.mimeType || "audio/webm" });
-        const blobUrl = URL.createObjectURL(blob);
-        setRecordedBlobUrl(blobUrl);
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          setRecordedAudioUrl(typeof reader.result === "string" ? reader.result : "");
-        };
-        reader.readAsDataURL(blob);
-        stream.getTracks().forEach((t) => t.stop());
-        mediaStreamRef.current = null;
-      };
-
-      mr.start();
-      setIsRecording(true);
-      setRecSeconds(0);
-      if (recTimerRef.current !== null) window.clearInterval(recTimerRef.current);
-      recTimerRef.current = window.setInterval(() => {
-        setRecSeconds((s) => {
-          if (s >= 119) {
-            handleStopFullRecording();
-            return 120;
-          }
-          return s + 1;
-        });
-      }, 1000);
-    } catch {
+    const ctrl = createClassroomAudioRecorder();
+    recorderCtrlRef.current = ctrl;
+    const ok = await ctrl.start({ startPaused: false });
+    if (!ok) {
+      recorderCtrlRef.current = null;
       setRecNotice("마이크 권한을 허용해 주세요.");
+      return;
     }
+    setRecordedBlobUrl("");
+    setRecordedAudioUrl("");
+    setIsRecording(true);
+    setRecSeconds(0);
+    if (recTimerRef.current !== null) window.clearInterval(recTimerRef.current);
+    recTimerRef.current = window.setInterval(() => {
+      setRecSeconds((s) => {
+        if (s >= 119) {
+          void handleStopFullRecording();
+          return 120;
+        }
+        return s + 1;
+      });
+    }, 1000);
   };
 
-  const handleStopFullRecording = () => {
+  const handleStopFullRecording = async () => {
     if (recTimerRef.current !== null) {
       window.clearInterval(recTimerRef.current);
       recTimerRef.current = null;
     }
     setIsRecording(false);
-    try {
-      if (mediaRecRef.current && mediaRecRef.current.state !== "inactive") {
-        mediaRecRef.current.stop();
-      }
-    } catch {
-      // ignore
+    const ctrl = recorderCtrlRef.current;
+    recorderCtrlRef.current = null;
+    if (!ctrl) return;
+    const trimmedDataUrl = await ctrl.stopAndGetTrimmedDataUrl();
+    if (trimmedDataUrl) {
+      setRecordedAudioUrl(trimmedDataUrl);
+      setRecordedBlobUrl(trimmedDataUrl);
     }
   };
 

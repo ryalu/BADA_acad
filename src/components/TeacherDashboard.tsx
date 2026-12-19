@@ -118,7 +118,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
     },
     {
       id: "reports",
-      label: "주간 리포트",
+      label: "학습 리포트",
       icon: <BarChart3 className="w-4 h-4" />,
       isActive: activeTab === "reports"
     }

@@ -5,6 +5,7 @@ import type {
   StudyLogWeakItem,
   StudySessionType
 } from "../types";
+import { getUnitById, GRAMMAR_UNITS } from "../data/grammarCurriculum";
 
 export type StageBandId = "starter" | "foundation" | "elementary" | "intermediate";
 
@@ -131,6 +132,10 @@ export function formatKoreanDateShort(ymd: string): string {
 export interface WeekRangeInfo {
   startDate: string;
   endDate: string;
+  prevStartDate: string;
+  prevEndDate: string;
+  periodKey: string;
+  totalDays: number;
   dates: string[];
   labelKr: string;
   shortRangeKr: string;
@@ -141,6 +146,8 @@ export function getWeekRangeForOffset(weekOffset = 0): WeekRangeInfo {
   const dayOfWeek = getWeekdayIndex(today);
   const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
   const startDate = shiftDateStr(today, diffToMonday + weekOffset * 7);
+  const prevStartDate = shiftDateStr(startDate, -7);
+  const prevEndDate = shiftDateStr(startDate, -1);
   const dates: string[] = [];
   for (let i = 0; i < 7; i += 1) {
     dates.push(shiftDateStr(startDate, i));
@@ -160,10 +167,116 @@ export function getWeekRangeForOffset(weekOffset = 0): WeekRangeInfo {
   return {
     startDate,
     endDate,
+    prevStartDate,
+    prevEndDate,
+    periodKey: startDate,
+    totalDays: 7,
     dates,
     labelKr: `${prefix} (${shortRangeKr})`,
     shortRangeKr
   };
+}
+
+export interface MonthRangeInfo {
+  startDate: string;
+  endDate: string;
+  prevStartDate: string;
+  prevEndDate: string;
+  periodKey: string;
+  totalDays: number;
+  labelKr: string;
+  shortRangeKr: string;
+}
+
+export function getMonthRangeForOffset(monthOffset = 0): MonthRangeInfo {
+  const today = getKstTodayStr();
+  const [yStr, mStr] = today.split("-");
+  const baseYear = Number(yStr) || new Date().getFullYear();
+  const baseMonthIdx = (Number(mStr) || 1) - 1;
+  const targetStart = new Date(Date.UTC(baseYear, baseMonthIdx + monthOffset, 1));
+  const ty = targetStart.getUTCFullYear();
+  const tm = targetStart.getUTCMonth();
+  const lastDay = new Date(Date.UTC(ty, tm + 1, 0)).getUTCDate();
+
+  const pad2 = (n: number) => String(n).padStart(2, "0");
+  const startDate = `${ty}-${pad2(tm + 1)}-01`;
+  const endDate = `${ty}-${pad2(tm + 1)}-${pad2(lastDay)}`;
+
+  const prevStartDt = new Date(Date.UTC(ty, tm - 1, 1));
+  const py = prevStartDt.getUTCFullYear();
+  const pm = prevStartDt.getUTCMonth();
+  const prevLastDay = new Date(Date.UTC(py, pm + 1, 0)).getUTCDate();
+  const prevStartDate = `${py}-${pad2(pm + 1)}-01`;
+  const prevEndDate = `${py}-${pad2(pm + 1)}-${pad2(prevLastDay)}`;
+
+  return {
+    startDate,
+    endDate,
+    prevStartDate,
+    prevEndDate,
+    periodKey: `${ty}-${pad2(tm + 1)}`,
+    totalDays: lastDay,
+    labelKr: `${ty}년 ${tm + 1}월`,
+    shortRangeKr: `${tm + 1}.1 ~ ${tm + 1}.${lastDay}`
+  };
+}
+
+export function resolveBookWeekStageLabelKr(weekNum: number): string {
+  switch (Number(weekNum)) {
+    case 1:
+      return "1주차 단어·소리 익히기";
+    case 2:
+      return "2주차 의미 단위 읽기";
+    case 3:
+      return "3주차 문장 낭독";
+    case 4:
+      return "4주차 유창성 완성";
+    default:
+      return `${weekNum}주차 읽기`;
+  }
+}
+
+export function resolveVocabTierLabelKr(tier?: string | null): string {
+  switch (String(tier || "").trim()) {
+    case "elem_800":
+      return "초등 필수 어휘";
+    case "mid_high":
+      return "중고등 기본 어휘";
+    case "mid_advanced":
+      return "중등 실력 어휘";
+    case "essential_forms":
+      return "필수 변화·기초 어휘";
+    default:
+      return "통합 영단어";
+  }
+}
+
+const GRAMMAR_TAG_FALLBACK_KR: Record<string, string> = {
+  word_order: "영어 어순",
+  plural: "하나/여럿 (단수·복수)",
+  be_verb: "be동사",
+  action_verb: "움직임 동사",
+  third_person_s: "3인칭 -s",
+  pronoun: "인칭대명사",
+  question: "질문 문장",
+  wh_question: "육하원칙 질문",
+  negative: "부정문",
+  preposition: "위치 전치사",
+  past_tense: "과거 표현",
+  adjective: "꾸미는 말 (형용사)",
+  noun: "이름말 (명사)"
+};
+
+export function resolveGrammarUnitTitleKr(unitIdOrTag?: string | null): string {
+  const clean = String(unitIdOrTag || "").trim();
+  if (!clean) return "핵심 문법";
+  const unit = getUnitById(clean);
+  if (unit) return unit.titleKr;
+  const fuzzy = GRAMMAR_UNITS.find((u) => clean.includes(u.id));
+  if (fuzzy) return fuzzy.titleKr;
+  const lower = clean.toLowerCase();
+  if (GRAMMAR_TAG_FALLBACK_KR[lower]) return GRAMMAR_TAG_FALLBACK_KR[lower];
+  return clean.replace(/^s\d+_u\d+_?/, "").replace(/_/g, " ") || clean;
 }
 
 export function getRecentRange(days: number): {

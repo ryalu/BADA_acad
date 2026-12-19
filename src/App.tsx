@@ -29,6 +29,7 @@ import { SpeakingStage } from "./components/SpeakingStage";
 import { CurriculumPlayground } from "./components/CurriculumPlayground";
 import { VocabStudio } from "./components/vocab/VocabStudio";
 import { VocabGradingPage } from "./components/vocab/VocabGradingPage";
+import { PublicReportPage } from "./components/PublicReportPage";
 import { SeasonalSongStudio } from "./components/song/SeasonalSongStudio";
 import { AlphabetStudio } from "./components/alphabet/AlphabetStudio";
 import { TreasureBookshelf } from "./components/TreasureBookshelf";
@@ -119,6 +120,9 @@ export default function App() {
   const bootstrapStartedRef = useRef(false);
 
   const isVocabGradingRoute = route === "/vocab-check" || route.startsWith("/vocab-check/");
+  const publicReportMatch = route.match(/^\/r\/([A-Za-z0-9_-]{8,48})\/?$/);
+  const publicReportToken = publicReportMatch ? publicReportMatch[1] : null;
+  const isPublicReportRoute = Boolean(publicReportToken);
 
   const navigate = (path: string, replace = false) => {
     const clean = path || "/";
@@ -219,11 +223,11 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!isVocabGradingRoute && !bootstrapStartedRef.current) {
+    if (!isVocabGradingRoute && !isPublicReportRoute && !bootstrapStartedRef.current) {
       bootstrapStartedRef.current = true;
       void loadBootstrap();
     }
-  }, [isVocabGradingRoute]);
+  }, [isVocabGradingRoute, isPublicReportRoute]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -235,7 +239,7 @@ export default function App() {
 
   // Enforce clean URL matching authenticated role (never expose stale /student, /teacher, or /admin routes)
   useEffect(() => {
-    if (loading || isVocabGradingRoute) return;
+    if (loading || isVocabGradingRoute || isPublicReportRoute) return;
     if (!authActorType) {
       if (route !== "/") {
         navigate("/", true);
@@ -263,7 +267,7 @@ export default function App() {
         navigate(family?.isOwnerSession ? "/family/profiles" : "/student", true);
       }
     }
-  }, [loading, isVocabGradingRoute, authActorType, loggedTeacher?.is_super_admin, family?.isOwnerSession, route]);
+  }, [loading, isVocabGradingRoute, isPublicReportRoute, authActorType, loggedTeacher?.is_super_admin, family?.isOwnerSession, route]);
 
   const handleLogout = async () => {
     try {
@@ -350,6 +354,11 @@ export default function App() {
         <VocabGradingPage />
       </>
     );
+  }
+
+  // 0-B. Public Parent Mobile Learning Report (/r/:token) — token-scoped read-only view
+  if (publicReportToken) {
+    return <PublicReportPage token={publicReportToken} />;
   }
 
   if (loading) {

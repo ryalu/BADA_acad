@@ -1,5 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Download, FileText, Printer, RefreshCw, RotateCcw } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  FileText,
+  Printer,
+  RefreshCw,
+  RotateCcw,
+  Volume2
+} from "lucide-react";
 import type {
   Academy,
   Book,
@@ -24,11 +35,13 @@ import { playSoftTone } from "../../utils/speech";
 import {
   formatKoreanDateShort,
   formatSimpleStageLabel,
+  getMonthRangeForOffset,
   getRecentRange,
   getSessionTypeLabel,
   SESSION_TYPE_LABEL_KR,
   summarizeFocusRecommendations
 } from "../../utils/teacherHelpers";
+import { buildStructuredLearningReport } from "../../utils/reportBuilder";
 import { printAlphabetWorksheetHtml } from "./alphabetWorksheetPrinter";
 import { printPhonicsWorksheetHtml } from "./phonicsWorksheetPrinter";
 import { TeacherGrammarPanel } from "./TeacherGrammarPanel";
@@ -53,7 +66,7 @@ interface TeacherCoachingTabProps {
   onDataUpdated: (payload: { users?: StudentUser[]; books?: Book[] }) => void;
 }
 
-type CoachingSubTab = "progress" | "report" | "worksheets" | "details";
+type CoachingSubTab = "overview" | "report" | "manage";
 
 export const TeacherCoachingTab: React.FC<TeacherCoachingTabProps> = ({
   users,
@@ -69,7 +82,9 @@ export const TeacherCoachingTab: React.FC<TeacherCoachingTabProps> = ({
   onOpenWorksheets,
   onDataUpdated
 }) => {
-  const [subTab, setSubTab] = useState<CoachingSubTab>("progress");
+  const [subTab, setSubTab] = useState<CoachingSubTab>("overview");
+  const [showRawLogs, setShowRawLogs] = useState(false);
+  const [reviewingRecId, setReviewingRecId] = useState<string | null>(null);
   const [periodDays, setPeriodDays] = useState<7 | 14 | 30>(7);
   const [sessionFilter, setSessionFilter] = useState<string>("ALL");
 
@@ -256,7 +271,7 @@ export const TeacherCoachingTab: React.FC<TeacherCoachingTabProps> = ({
   }, [currentUser.id, currentBook?.id, canUseAi]);
 
   useEffect(() => {
-    if (subTab !== "details" || !canvasRef.current) return;
+    if (subTab !== "manage" || !canvasRef.current) return;
     const canvas = canvasRef.current;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -453,6 +468,70 @@ export const TeacherCoachingTab: React.FC<TeacherCoachingTabProps> = ({
     [logs]
   );
 
+  const handleToggleRecordingReviewed = async (rec: StudentRecording, reviewed: boolean) => {
+    setReviewingRecId(rec.id);
+    try {
+      const res = await fetch("/api/recordings/review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ recordingId: rec.id, reviewed })
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        const nextReviewedAt = data.recording?.reviewed_at || null;
+        setStudentRecordings((prev) =>
+          prev.map((item) =>
+            item.id === rec.id ? { ...item, reviewed_at: nextReviewedAt } : item
+          )
+        );
+        playSoftTone(reviewed ? 780 : 540, 0.12);
+      }
+    } finally {
+      setReviewingRecId(null);
+    }
+  };
+
+  const overviewReport = useMemo(() => {
+    const r = getRecentRange(periodDays);
+    const curMonth = getMonthRangeForOffset(0);
+    return buildStructuredLearningReport({
+      periodType: periodDays >= 28 ? "monthly" : "weekly",
+      periodKey: periodDays >= 28 ? curMonth.periodKey : r.startDate,
+      periodLabelKr: `최근 ${periodDays}일`,
+      shortRangeKr: `${r.startDate.slice(5)} ~ ${r.endDate.slice(5)}`,
+      startDate: r.startDate,
+      endDate: r.endDate,
+      totalDays: periodDays,
+      academyName: academy?.name || "BADA 영어",
+      teacherName: loggedTeacher?.name || "담당 선생님",
+      student: currentUser,
+      book: currentBook,
+      logs,
+      prevLogs: [],
+      vocabState,
+      phonicsState,
+      grammarState,
+      alphaProg,
+      recordings: studentRecordings
+    });
+  }, [
+    periodDays,
+    academy?.name,
+    loggedTeacher?.name,
+    currentUser,
+    currentBook,
+    logs,
+    vocabState,
+    phonicsState,
+    grammarState,
+    alphaProg,
+    studentRecordings
+  ]);
+
+  const unreviewedRecCount = studentRecordings.filter(
+    (r) => Boolean(r.audio_data_url) && !r.reviewed_at
+  ).length;
+
   const focusRecommendations = useMemo(
     () => summarizeFocusRecommendations(weakItemCounts, dailySummary, logs),
     [weakItemCounts, dailySummary, logs]
@@ -549,14 +628,19 @@ export const TeacherCoachingTab: React.FC<TeacherCoachingTabProps> = ({
         </div>
       </div>
 
-      {/* 4 Sub-tabs */}
+      {/* 3 Action-First Sub-tabs */}
       <div className="flex flex-wrap items-center gap-2">
         {(
           [
-            { id: "progress", label: "일별 진척도" },
-            { id: "report", label: "주간 리포트" },
-            { id: "worksheets", label: "지금 쓸 학습지" },
-            { id: "details", label: "세부 설정 · 녹음" }
+            {
+              id: "overview",
+              label:
+                unreviewedRecCount > 0
+                  ? `학습 결과 한눈에 (새 녹음 ${unreviewedRecCount})`
+                  : "학습 결과 한눈에"
+            },
+            { id: "report", label: "학부모 리포트" },
+            { id: "manage", label: "학습지 · 진도 관리" }
           ] as { id: CoachingSubTab; label: string }[]
         ).map((tab) => (
           <button
@@ -574,9 +658,10 @@ export const TeacherCoachingTab: React.FC<TeacherCoachingTabProps> = ({
         ))}
       </div>
 
-      {/* 1. Daily Study Progress */}
-      {subTab === "progress" && (
+      {/* 1. Unified Student Result Overview (Default) */}
+      {subTab === "overview" && (
         <div className="space-y-5">
+          {/* Period selector */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="inline-flex items-center rounded-xl bg-[#f2ece1] p-1 border border-[#e5dcc9]">
               {([7, 14, 30] as const).map((d) => (
@@ -594,125 +679,318 @@ export const TeacherCoachingTab: React.FC<TeacherCoachingTabProps> = ({
                 </button>
               ))}
             </div>
+            <div className="text-xs font-semibold text-slate-600">
+              {overviewReport.summary.headlineKr}
+            </div>
+          </div>
 
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-slate-600">영역 필터</span>
-              <select
-                value={sessionFilter}
-                onChange={(e) => setSessionFilter(e.target.value)}
-                className="px-3 py-1.5 rounded-xl bg-white border border-[#e5dcc9] text-xs font-bold text-slate-800 focus:outline-none focus:border-sky-500"
+          {/* 4 Domain Achievement Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {overviewReport.domains.map((d) => (
+              <div
+                key={d.id}
+                className="bg-white border border-[#e5dcc9] rounded-2xl p-4 space-y-2"
               >
-                <option value="ALL">전체 영역 ({logs.length})</option>
-                {availableSessionTypes.map((st) => (
-                  <option key={st} value={st}>
-                    {SESSION_TYPE_LABEL_KR[st] || st}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="bg-[#fdfaf2] border border-[#e5dcc9] rounded-2xl p-4 space-y-2.5">
-            <div className="text-xs font-extrabold text-slate-800">
-              보강할 점 분석 (최근 {periodDays}일)
-            </div>
-            {weakItemCounts.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5">
-                {weakItemCounts.slice(0, 10).map((w) => (
-                  <span
-                    key={w.item}
-                    className="px-2.5 py-1 rounded-full bg-danger-50 border border-danger-200 text-danger-700 text-xs font-bold"
-                  >
-                    {w.item} · {w.count}회
-                  </span>
-                ))}
-              </div>
-            ) : null}
-            <ul className="space-y-1 text-xs text-slate-700 list-disc pl-4">
-              {focusRecommendations.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="bg-white border border-[#e5dcc9] rounded-2xl p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-extrabold text-slate-800">
-                일자별 학습 타임라인
-              </h3>
-              {logsLoading && (
-                <span className="text-[11px] font-semibold text-slate-400">
-                  불러오는 중...
-                </span>
-              )}
-            </div>
-
-            {!logsLoading && groupedPeriodLogs.length === 0 ? (
-              <div className="rounded-xl bg-[#fbf8f2] border border-[#e5dcc9] p-5 text-xs text-slate-500">
-                선택한 기간에 기록된 학습 활동이 없습니다. 학생이 퀴즈·원서·파닉스·문법·알파벳·녹음을 완료하면 날짜별로 이곳에 쌓입니다.
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {groupedPeriodLogs.map((group) => (
-                  <div
-                    key={group.date}
-                    className="rounded-xl border border-[#e5dcc9] overflow-hidden"
-                  >
-                    <div className="bg-[#fbf8f2] px-3.5 py-2 border-b border-[#e5dcc9] flex items-center justify-between text-xs font-extrabold text-slate-800">
-                      <span>{formatKoreanDateShort(group.date)}</span>
-                      <span className="text-slate-500">
-                        {group.items.length}회 완료
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-sm font-black text-slate-900">{d.titleKr}</span>
+                  <span className="text-xs font-extrabold text-[#0284c7]">{d.primaryMetric}</span>
+                </div>
+                <div className="text-xs font-bold text-slate-700">{d.subtitleKr}</div>
+                <div className="text-[11px] text-slate-500">
+                  {d.statusText}
+                  {d.secondaryMetric ? ` · ${d.secondaryMetric}` : ""}
+                </div>
+                {typeof d.progressPct === "number" && (
+                  <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#2b6960]"
+                      style={{ width: `${Math.max(4, Math.min(100, d.progressPct))}%` }}
+                    />
+                  </div>
+                )}
+                {d.weakItems.length > 0 ? (
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {d.weakItems.map((w) => (
+                      <span
+                        key={w.label}
+                        className="px-2 py-0.5 rounded-full bg-danger-50 border border-danger-200 text-danger-700 text-[11px] font-bold"
+                      >
+                        {w.label}
                       </span>
-                    </div>
-                    <div className="divide-y divide-[#e5dcc9]">
-                      {group.items.map((lg) => (
-                        <div
-                          key={lg.id}
-                          className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
-                        >
-                          <div className="flex flex-wrap items-center gap-2 min-w-0">
-                            <span className="px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200 text-sky-800 font-bold shrink-0">
-                              {getSessionTypeLabel(lg.session_type)}
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-[11px] font-semibold text-success-700">
+                    특이 보강 항목 없음
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {/* 2-Column Action Area: Inline Recent Recordings | Focus Checklist & Coaching */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+            {/* Recent Recordings Inline */}
+            <div className="bg-white border border-[#e5dcc9] rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1.5 text-sm font-black text-slate-900">
+                  <Volume2 className="w-4 h-4 text-[#0284c7]" />
+                  최근 발음 녹음 바로 듣기
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void fetchStudentRecordings(currentUser.id)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700 text-[11px] font-bold cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  새로고침
+                </button>
+              </div>
+
+              {studentRecordings.length === 0 ? (
+                <p className="text-xs text-slate-500 py-4 text-center bg-[#fbf8f2] rounded-xl border border-[#e5dcc9]">
+                  아직 제출된 발음 녹음이 없습니다.
+                </p>
+              ) : (
+                <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+                  {studentRecordings.slice(0, 6).map((rec) => {
+                    const isSongRec = rec.book_id.startsWith("song:");
+                    const recSong = isSongRec
+                      ? seasonalSongs.find((s) => s.id === rec.book_id.slice(5))
+                      : null;
+                    const recBook = isSongRec ? null : books.find((b) => b.id === rec.book_id);
+                    const isReviewed = Boolean(rec.reviewed_at);
+                    return (
+                      <div
+                        key={rec.id}
+                        className="p-3 rounded-xl bg-[#fbf8f2] border border-[#e5dcc9] space-y-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="px-2 py-0.5 rounded-full btn-slate-glass text-[10px] font-bold shrink-0">
+                              {rec.week_num}주차 · {rec.repeat_num}회차
                             </span>
-                            <span className="font-bold text-slate-900">
-                              {lg.target_label || lg.target_id || "학습 완료"}
+                            <span className="font-bold text-slate-700 truncate max-w-[150px]">
+                              {isSongRec
+                                ? `시즌송 · ${recSong?.title || rec.book_id.slice(5)}`
+                                : recBook?.title || rec.book_id}
                             </span>
-                            {lg.weak_items.length > 0 && (
-                              <span className="text-[11px] font-semibold text-danger-700">
-                                보강: {lg.weak_items.join(", ")}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {typeof rec.ai_feedback?.score === "number" && (
+                              <span className="text-[11px] font-extrabold text-success-700">
+                                {rec.ai_feedback.score}점
                               </span>
                             )}
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            {lg.score_pct !== null && lg.score_pct !== undefined && (
-                              <span
-                                className={`font-extrabold ${
-                                  lg.score_pct >= 80
-                                    ? "text-success-700"
-                                    : lg.score_pct < 70
-                                      ? "text-danger-700"
-                                      : "text-slate-800"
+                            {rec.audio_data_url && (
+                              <button
+                                type="button"
+                                disabled={reviewingRecId === rec.id}
+                                onClick={() => void handleToggleRecordingReviewed(rec, !isReviewed)}
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold cursor-pointer transition disabled:opacity-50 ${
+                                  isReviewed
+                                    ? "bg-[#f0f7f6] border border-[#b8d8d3] text-[#2b6960]"
+                                    : "bg-[#0284c7] hover:bg-[#0369a1] text-white"
                                 }`}
                               >
-                                {lg.score_pct}%
-                                {lg.correct_count !== null &&
-                                lg.total_count !== null &&
-                                lg.total_count > 0
-                                  ? ` (${lg.correct_count}/${lg.total_count})`
-                                  : ""}
-                              </span>
-                            )}
-                            {lg.progress_pct !== null && lg.progress_pct !== undefined && (
-                              <span className="text-[11px] font-semibold text-slate-500">
-                                진도 {lg.progress_pct}%
-                              </span>
+                                <Check className="w-3 h-3" />
+                                {isReviewed ? "확인됨" : "확인 완료"}
+                              </button>
                             )}
                           </div>
                         </div>
-                      ))}
-                    </div>
+                        {rec.audio_data_url ? (
+                          <audio controls src={rec.audio_data_url} className="w-full h-9" />
+                        ) : (
+                          <p className="text-[11px] text-slate-400">음성 파일 없이 발화 기록만 저장됨</p>
+                        )}
+                        {rec.ai_feedback?.pronunciation_tip_kr && (
+                          <p className="text-[11px] text-slate-600 leading-relaxed">
+                            {rec.ai_feedback.pronunciation_tip_kr}
+                          </p>
+                        )}
+                        {rec.ai_feedback?.weak_words && rec.ai_feedback.weak_words.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {rec.ai_feedback.weak_words.slice(0, 4).map((w) => (
+                              <span
+                                key={w}
+                                className="px-2 py-0.5 rounded-full bg-danger-50 border border-danger-200 text-danger-700 text-[10px] font-bold"
+                              >
+                                {w}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Focus Points & Next Lesson Checklist */}
+            <div className="bg-[#fdfaf2] border border-[#e5dcc9] rounded-2xl p-4 space-y-3">
+              <div className="text-sm font-black text-slate-900">
+                보강 포인트 & 다음 수업 체크
+              </div>
+              {overviewReport.focusPlans.map((fp, i) => (
+                <div
+                  key={i}
+                  className="rounded-xl bg-white border border-[#e5dcc9] p-3 text-xs space-y-1"
+                >
+                  <div className="font-extrabold text-slate-900">{fp.topic}</div>
+                  <div className="text-slate-700 leading-relaxed">{fp.plan}</div>
+                </div>
+              ))}
+              {weakItemCounts.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {weakItemCounts.slice(0, 10).map((w) => (
+                    <span
+                      key={w.item}
+                      className="px-2.5 py-1 rounded-full bg-danger-50 border border-danger-200 text-danger-700 text-[11px] font-bold"
+                    >
+                      {w.item} · {w.count}회
+                    </span>
+                  ))}
+                </div>
+              )}
+              {focusRecommendations.length > 0 && (
+                <ul className="space-y-1 text-xs text-slate-600 list-disc pl-4">
+                  {focusRecommendations.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              )}
+              {canUseAi && currentBook && coachQuestions.length > 0 && (
+                <div className="pt-2 border-t border-[#e5dcc9] space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-extrabold text-sky-800">
+                      수업 추천 질문
+                    </span>
+                    <button
+                      type="button"
+                      onClick={loadCoachingQuestions}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 hover:text-slate-900 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      새로고침
+                    </button>
                   </div>
-                ))}
+                  {coachQuestions.slice(0, 3).map((q, idx) => (
+                    <div key={q.id || idx} className="text-xs text-slate-700">
+                      <span className="font-bold text-slate-900">"{q.question_en}"</span>{" "}
+                      <span className="text-[11px] text-slate-500">{q.coaching_tip_kr}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Collapsible Raw Daily Log Timeline */}
+          <div className="bg-white border border-[#e5dcc9] rounded-2xl overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowRawLogs((v) => !v)}
+              className="w-full px-4 py-3 flex items-center justify-between text-xs font-extrabold text-slate-700 hover:bg-[#fbf8f2] cursor-pointer"
+            >
+              <span>일자별 상세 활동 기록 펼쳐보기 ({logs.length}건)</span>
+              {showRawLogs ? (
+                <ChevronUp className="w-4 h-4 text-slate-500" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-slate-500" />
+              )}
+            </button>
+
+            {showRawLogs && (
+              <div className="p-4 pt-2 border-t border-[#e5dcc9] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-slate-600">영역 필터</span>
+                    <select
+                      value={sessionFilter}
+                      onChange={(e) => setSessionFilter(e.target.value)}
+                      className="px-3 py-1.5 rounded-xl bg-white border border-[#e5dcc9] text-xs font-bold text-slate-800 focus:outline-none focus:border-sky-500"
+                    >
+                      <option value="ALL">전체 영역 ({logs.length})</option>
+                      {availableSessionTypes.map((st) => (
+                        <option key={st} value={st}>
+                          {SESSION_TYPE_LABEL_KR[st] || st}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {logsLoading && (
+                    <span className="text-[11px] font-semibold text-slate-400">불러오는 중...</span>
+                  )}
+                </div>
+
+                {!logsLoading && groupedPeriodLogs.length === 0 ? (
+                  <div className="rounded-xl bg-[#fbf8f2] border border-[#e5dcc9] p-4 text-xs text-slate-500">
+                    선택한 기간에 기록된 학습 활동이 없습니다.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {groupedPeriodLogs.map((group) => (
+                      <div
+                        key={group.date}
+                        className="rounded-xl border border-[#e5dcc9] overflow-hidden"
+                      >
+                        <div className="bg-[#fbf8f2] px-3.5 py-2 border-b border-[#e5dcc9] flex items-center justify-between text-xs font-extrabold text-slate-800">
+                          <span>{formatKoreanDateShort(group.date)}</span>
+                          <span className="text-slate-500">{group.items.length}회 완료</span>
+                        </div>
+                        <div className="divide-y divide-[#e5dcc9]">
+                          {group.items.map((lg) => (
+                            <div
+                              key={lg.id}
+                              className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                <span className="px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200 text-sky-800 font-bold shrink-0">
+                                  {getSessionTypeLabel(lg.session_type)}
+                                </span>
+                                <span className="font-bold text-slate-900">
+                                  {lg.target_label || lg.target_id || "학습 완료"}
+                                </span>
+                                {lg.weak_items.length > 0 && (
+                                  <span className="text-[11px] font-semibold text-danger-700">
+                                    보강: {lg.weak_items.join(", ")}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                {lg.score_pct !== null && lg.score_pct !== undefined && (
+                                  <span
+                                    className={`font-extrabold ${
+                                      lg.score_pct >= 80
+                                        ? "text-success-700"
+                                        : lg.score_pct < 70
+                                          ? "text-danger-700"
+                                          : "text-slate-800"
+                                    }`}
+                                  >
+                                    {lg.score_pct}%
+                                    {lg.correct_count !== null &&
+                                    lg.total_count !== null &&
+                                    lg.total_count > 0
+                                      ? ` (${lg.correct_count}/${lg.total_count})`
+                                      : ""}
+                                  </span>
+                                )}
+                                {lg.progress_pct !== null && lg.progress_pct !== undefined && (
+                                  <span className="text-[11px] font-semibold text-slate-500">
+                                    진도 {lg.progress_pct}%
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -730,9 +1008,9 @@ export const TeacherCoachingTab: React.FC<TeacherCoachingTabProps> = ({
         />
       )}
 
-      {/* 3. Stage-appropriate Quick Worksheets */}
-      {subTab === "worksheets" && (
-        <div className="space-y-4">
+      {/* 3. Merged Worksheets & Curriculum Progress Management */}
+      {subTab === "manage" && (
+        <div className="space-y-6">
           <div className="bg-sky-50/75 border border-sky-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-black text-slate-900">
@@ -924,125 +1202,6 @@ export const TeacherCoachingTab: React.FC<TeacherCoachingTabProps> = ({
             </div>
           )}
           </div>
-        </div>
-      )}
-
-      {/* 4. Preserved Detailed Controls & Recordings */}
-      {subTab === "details" && (
-        <div className="space-y-8">
-          <div className="pt-2 space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  학생 주차별 발음 녹음 &amp; AI 분석함
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  학생이 따라 말하기를 완료하고 전송한 실제 녹음 파일과 AI 발음·억양 피드백입니다.
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void fetchStudentRecordings(currentUser.id)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700 text-xs font-bold transition cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  새로고침
-                </button>
-                <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 border border-sky-200">
-                  녹음 {studentRecordings.length}건
-                </span>
-              </div>
-            </div>
-
-            {studentRecordings.length === 0 ? (
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs text-slate-500">
-                아직 {currentUser.name} 학생이 제출한 발음 녹음 파일이 없습니다.
-              </div>
-            ) : (
-              <div className="space-y-3 max-h-[340px] overflow-y-auto pr-1">
-                {studentRecordings.map((rec) => {
-                  const isSongRec = rec.book_id.startsWith("song:");
-                  const recSong = isSongRec
-                    ? seasonalSongs.find((s) => s.id === rec.book_id.slice(5))
-                    : null;
-                  const recBook = isSongRec ? null : books.find((b) => b.id === rec.book_id);
-                  return (
-                    <div
-                      key={rec.id}
-                      className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold px-2.5 py-0.5 rounded-full btn-slate-glass">
-                            {rec.week_num}주차 · {rec.repeat_num}회차
-                          </span>
-                          <span className="text-xs font-semibold text-slate-700">
-                            {isSongRec
-                              ? `시즌송 · ${recSong?.title || rec.book_id.slice(5)}`
-                              : recBook?.title || rec.book_id}
-                          </span>
-                          {typeof rec.ai_feedback?.score === "number" && (
-                            <span className="text-xs font-bold text-success-700">
-                              AI 점수 {rec.ai_feedback.score}점
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[11px] text-slate-400">
-                          {new Date(rec.created_at).toLocaleString("ko-KR")}
-                        </span>
-                      </div>
-
-                      {rec.audio_data_url ? (
-                        <audio controls src={rec.audio_data_url} className="w-full h-9" />
-                      ) : (
-                        <p className="text-[11px] text-slate-400">
-                          음성 녹음 파일 없이 학습·발화 기록만 저장되었습니다.
-                        </p>
-                      )}
-
-                      {rec.transcript && (
-                        <p className="text-xs text-slate-600 bg-white border border-slate-200 rounded-lg px-3 py-2">
-                          <span className="font-bold text-slate-700">인식된 발화:</span>{" "}
-                          {rec.transcript}
-                        </p>
-                      )}
-
-                      {rec.ai_feedback?.pronunciation_tip_kr && (
-                        <div className="text-xs text-slate-700 space-y-1">
-                          <div>
-                            <span className="font-bold text-sky-700">발음 교정:</span>{" "}
-                            {rec.ai_feedback.pronunciation_tip_kr}
-                          </div>
-                          {rec.ai_feedback.intonation_tip_kr && (
-                            <div>
-                              <span className="font-bold text-amber-700">억양 팁:</span>{" "}
-                              {rec.ai_feedback.intonation_tip_kr}
-                            </div>
-                          )}
-                          {rec.ai_feedback.weak_words &&
-                            rec.ai_feedback.weak_words.length > 0 && (
-                              <div className="flex flex-wrap items-center gap-1 pt-1">
-                                <span className="font-bold text-danger-700">집중 단어:</span>
-                                {rec.ai_feedback.weak_words.map((w) => (
-                                  <span
-                                    key={w}
-                                    className="px-2 py-0.5 rounded-full bg-danger-50 text-danger-700 border border-danger-200 font-semibold"
-                                  >
-                                    {w}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 pt-6 border-t border-[#e5dcc9]">
             <div className="space-y-4">
               <div className="flex items-baseline justify-between">

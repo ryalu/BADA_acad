@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { GraduationCap, RotateCcw, Save, Settings, Trash2, Upload, UserPlus, X } from "lucide-react";
+import { Check, GraduationCap, RotateCcw, Save, Settings, Trash2, Upload, UserPlus, Volume2, X } from "lucide-react";
 import type {
   Academy,
   AcademyJoinRequest,
+  AcademyRecordingSummaryMap,
   AcademyStudySummaryMap,
   Book,
+  StudentRecording,
   StudentUser,
   TeacherAccount
 } from "../../types";
@@ -109,6 +111,12 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
     isDirectorOrAdmin ? "ALL" : loggedTeacher.id
   );
   const [weeklySummary, setWeeklySummary] = useState<AcademyStudySummaryMap>({});
+  const [recordingSummary, setRecordingSummary] = useState<AcademyRecordingSummaryMap>({});
+  const [triageFilter, setTriageFilter] = useState<"ALL" | "attention" | "new_recording">("ALL");
+  const [quickRecStudent, setQuickRecStudent] = useState<StudentUser | null>(null);
+  const [quickRecItems, setQuickRecItems] = useState<StudentRecording[]>([]);
+  const [quickRecLoading, setQuickRecLoading] = useState(false);
+  const [reviewingRecId, setReviewingRecId] = useState<string | null>(null);
 
   const [codeCopied, setCodeCopied] = useState(false);
   const [regeneratingCode, setRegeneratingCode] = useState(false);
@@ -180,15 +188,26 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
     const week0 = getWeekRangeForOffset(0);
     const loadWeeklySummary = async () => {
       try {
-        const res = await fetch(
-          `/api/students/study-logs/summary?startDate=${encodeURIComponent(
-            week0.startDate
-          )}&endDate=${encodeURIComponent(week0.endDate)}`
-        );
-        if (!res.ok) return;
-        const data = await res.json();
-        if (active && data.ok && data.summaries) {
-          setWeeklySummary(data.summaries as AcademyStudySummaryMap);
+        const [sumRes, recRes] = await Promise.all([
+          fetch(
+            `/api/students/study-logs/summary?startDate=${encodeURIComponent(
+              week0.startDate
+            )}&endDate=${encodeURIComponent(week0.endDate)}`
+          ),
+          fetch("/api/recordings/summary")
+        ]);
+        if (!active) return;
+        if (sumRes.ok) {
+          const data = await sumRes.json();
+          if (active && data.ok && data.summaries) {
+            setWeeklySummary(data.summaries as AcademyStudySummaryMap);
+          }
+        }
+        if (recRes.ok) {
+          const data = await recRes.json();
+          if (active && data.ok && data.summaries) {
+            setRecordingSummary(data.summaries as AcademyRecordingSummaryMap);
+          }
         }
       } catch {
         // ignore transient network error
@@ -199,6 +218,57 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
       active = false;
     };
   }, [mode, users.length]);
+
+  const openQuickRecordingModal = async (student: StudentUser) => {
+    setQuickRecStudent(student);
+    setQuickRecLoading(true);
+    setQuickRecItems([]);
+    try {
+      const res = await fetch(`/api/recordings?userId=${encodeURIComponent(student.id)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.recordings) setQuickRecItems(data.recordings as StudentRecording[]);
+    } catch {
+      // ignore transient error
+    } finally {
+      setQuickRecLoading(false);
+    }
+  };
+
+  const handleToggleRecordingReviewed = async (rec: StudentRecording, reviewed: boolean) => {
+    setReviewingRecId(rec.id);
+    try {
+      const res = await fetch("/api/recordings/review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ recordingId: rec.id, reviewed })
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        const nextReviewedAt = data.recording?.reviewed_at || null;
+        setQuickRecItems((prev) =>
+          prev.map((item) =>
+            item.id === rec.id ? { ...item, reviewed_at: nextReviewedAt } : item
+          )
+        );
+        setRecordingSummary((prev) => {
+          const cur = prev[rec.user_id];
+          if (!cur) return prev;
+          const delta = reviewed ? -1 : 1;
+          return {
+            ...prev,
+            [rec.user_id]: {
+              ...cur,
+              unreviewedCount: Math.max(0, cur.unreviewedCount + delta)
+            }
+          };
+        });
+        playSoftTone(reviewed ? 780 : 540, 0.12);
+      }
+    } finally {
+      setReviewingRecId(null);
+    }
+  };
 
   const handleRegisterStudent = async () => {
     if (!stuName.trim()) {
@@ -594,10 +664,29 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
     }
   };
 
+  const isAttentionStudent = (u: StudentUser): boolean => {
+    const wkSum = weeklySummary[u.id];
+    if (!wkSum || wkSum.log_count === 0) return true;
+    if (wkSum.avg_score_pct !== null && wkSum.avg_score_pct !== undefined && wkSum.avg_score_pct < 75) {
+      return true;
+    }
+    return false;
+  };
+
   const teacherFilteredUsers =
     teacherFilter === "ALL" ? users : users.filter((u) => u.teacher_id === teacherFilter);
   const myStudentCount = users.filter((u) => u.teacher_id === loggedTeacher.id).length;
+  const attentionCount = teacherFilteredUsers.filter(isAttentionStudent).length;
+  const newRecCount = teacherFilteredUsers.filter(
+    (u) => (recordingSummary[u.id]?.unreviewedCount || 0) > 0
+  ).length;
+
   const filteredUsers = teacherFilteredUsers
+    .filter((u) => {
+      if (triageFilter === "attention") return isAttentionStudent(u);
+      if (triageFilter === "new_recording") return (recordingSummary[u.id]?.unreviewedCount || 0) > 0;
+      return true;
+    })
     .filter(
       (u) =>
         stageBandFilter === "ALL" ||
@@ -930,7 +1019,7 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
         <div>
           <h2 className="text-2xl font-bold text-slate-900">내 학생</h2>
           <p className="text-xs text-slate-600 mt-1">
-            담당 {myStudentCount}명 · 전체 {users.length}명 · 학생 이름을 누르면 일별 진척도와 주간 리포트를 볼 수 있습니다.
+            담당 {myStudentCount}명 · 전체 {users.length}명 · 새 녹음 듣기와 학습 결과를 바로 확인합니다.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -1154,6 +1243,44 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
         </div>
       )}
 
+      {/* Quick Triage Bar */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setTriageFilter("ALL")}
+          className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer ${
+            triageFilter === "ALL"
+              ? "btn-slate-glass"
+              : "bg-white border border-[#e5dcc9] text-slate-700 hover:bg-[#f2ece1]"
+          }`}
+        >
+          전체 ({teacherFilteredUsers.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTriageFilter("attention")}
+          className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer ${
+            triageFilter === "attention"
+              ? "bg-amber-600 text-white"
+              : "bg-amber-50 border border-amber-200 text-amber-900 hover:bg-amber-100"
+          }`}
+        >
+          점검 필요 ({attentionCount})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTriageFilter("new_recording")}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer ${
+            triageFilter === "new_recording"
+              ? "bg-[#0284c7] text-white"
+              : "bg-sky-50 border border-sky-200 text-sky-800 hover:bg-sky-100"
+          }`}
+        >
+          <Volume2 className="w-3.5 h-3.5" />
+          새 녹음 있음 ({newRecCount})
+        </button>
+      </div>
+
       {/* Filter Bar (4 Stage Bands) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -1224,7 +1351,7 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
         />
       </div>
 
-      {/* Simplified 5-Column Student Table */}
+      {/* Simplified Student Status Table */}
       <div className="bg-white border border-[#e5dcc9] rounded-2xl overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
@@ -1233,13 +1360,14 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
               <th className="py-3 px-3">단계</th>
               <th className="py-3 px-3">현재 원서 · 진도</th>
               <th className="py-3 px-3">이번 주 학습</th>
+              <th className="py-3 px-3">녹음</th>
               <th className="py-3 px-4 text-right">관리</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#e5dcc9]">
             {filteredUsers.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-10 text-center text-xs text-slate-500">
+                <td colSpan={6} className="py-10 text-center text-xs text-slate-500">
                   표시할 학생이 없습니다.
                 </td>
               </tr>
@@ -1252,6 +1380,8 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
                   ? books.find((b) => b.id === u.current_book_id)
                   : undefined;
                 const wkSum = weeklySummary[u.id];
+                const recSum = recordingSummary[u.id];
+                const needsCheck = isAttentionStudent(u);
 
                 return (
                   <tr key={u.id} className="hover:bg-[#fbf8f2]/80 transition">
@@ -1264,8 +1394,13 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
                         }}
                         className="text-left group cursor-pointer"
                       >
-                        <div className="text-sm font-bold text-slate-900 group-hover:text-sky-700 transition">
-                          {u.name}
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-sm font-bold text-slate-900 group-hover:text-sky-700 transition">
+                            {u.name}
+                          </span>
+                          {needsCheck && (
+                            <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" title="점검 필요" />
+                          )}
                         </div>
                         <div className="text-[11px] text-slate-500">
                           {u.grade_label}
@@ -1286,7 +1421,7 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
                     </td>
 
                     <td className="py-3.5 px-3">
-                      <div className="text-xs font-bold text-slate-800 max-w-[230px] truncate">
+                      <div className="text-xs font-bold text-slate-800 max-w-[210px] truncate">
                         {currentBookObj ? currentBookObj.title : "미배정"}
                       </div>
                       <div className="text-[11px] font-semibold text-slate-500 mt-0.5">
@@ -1297,22 +1432,53 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
                     <td className="py-3.5 px-3 whitespace-nowrap">
                       {wkSum && wkSum.log_count > 0 ? (
                         <div className="space-y-0.5">
-                          <div className="text-xs font-extrabold text-success-700">
-                            {wkSum.study_days}/7일 · {wkSum.log_count}회
-                          </div>
-                          <div className="text-[11px] text-slate-500">
+                          <div
+                            className={`text-xs font-extrabold ${
+                              wkSum.avg_score_pct !== null && wkSum.avg_score_pct < 75
+                                ? "text-amber-700"
+                                : "text-success-700"
+                            }`}
+                          >
+                            {wkSum.study_days}/7일
                             {wkSum.avg_score_pct !== null && wkSum.avg_score_pct !== undefined
-                              ? `평균 ${wkSum.avg_score_pct}%`
-                              : "활동 완료"}
-                            {wkSum.top_weak_items.length > 0 && (
-                              <span className="ml-1.5 font-bold text-danger-700">
-                                보강 {wkSum.top_weak_items.length}
-                              </span>
-                            )}
+                              ? ` · 평균 ${wkSum.avg_score_pct}%`
+                              : ` · ${wkSum.log_count}회`}
                           </div>
+                          {wkSum.top_weak_items.length > 0 ? (
+                            <div className="text-[11px] font-bold text-danger-700 truncate max-w-[170px]">
+                              보강: {wkSum.top_weak_items.slice(0, 2).map((w) => w.item).join(", ")}
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-slate-500">안정 진행</div>
+                          )}
                         </div>
                       ) : (
-                        <span className="text-xs font-medium text-slate-400">기록 없음</span>
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold">
+                          미학습
+                        </span>
+                      )}
+                    </td>
+
+                    <td className="py-3.5 px-3 whitespace-nowrap">
+                      {recSum && recSum.unreviewedCount > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => void openQuickRecordingModal(u)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-50 border border-sky-200 hover:bg-sky-100 text-sky-800 text-[11px] font-extrabold cursor-pointer transition"
+                        >
+                          <Volume2 className="w-3 h-3" />
+                          새 녹음 {recSum.unreviewedCount}건
+                        </button>
+                      ) : recSum && recSum.totalCount > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => void openQuickRecordingModal(u)}
+                          className="text-[11px] font-semibold text-slate-500 hover:text-slate-900 hover:underline cursor-pointer"
+                        >
+                          녹음 {recSum.totalCount}건
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">없음</span>
                       )}
                     </td>
 
@@ -1325,7 +1491,7 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
                         }}
                         className="px-3 py-1.5 rounded-full btn-slate-glass text-xs font-bold cursor-pointer"
                       >
-                        학습 보기
+                        결과 보기
                       </button>
                       <button
                         type="button"
@@ -1601,6 +1767,100 @@ export const TeacherStudentsTab: React.FC<TeacherStudentsTabProps> = ({
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {quickRecStudent && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setQuickRecStudent(null)}
+        >
+          <div
+            className="bg-[#fdfaf2] border border-[#e5dcc9] rounded-2xl max-w-xl w-full p-5 space-y-4 shadow-xl max-h-[85vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#e5dcc9]">
+              <div>
+                <h3 className="text-base font-black text-slate-900">
+                  {quickRecStudent.name} 발음 녹음 빠른 듣기
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  새로 올라온 낭독을 듣고 확인 완료 처리를 할 수 있습니다.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuickRecStudent(null)}
+                className="p-1.5 rounded-lg hover:bg-[#f2ece1] text-slate-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {quickRecLoading ? (
+              <p className="py-8 text-center text-xs font-semibold text-slate-500">
+                녹음을 불러오고 있습니다...
+              </p>
+            ) : quickRecItems.length === 0 ? (
+              <p className="py-8 text-center text-xs text-slate-500">
+                아직 저장된 녹음이 없습니다.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {quickRecItems.slice(0, 8).map((rec) => {
+                  const recBook = books.find((b) => b.id === rec.book_id);
+                  const isReviewed = Boolean(rec.reviewed_at);
+                  return (
+                    <div
+                      key={rec.id}
+                      className="rounded-xl bg-white border border-[#e5dcc9] p-3.5 space-y-2"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded-full bg-[#f2ece1] font-bold text-slate-800">
+                            {rec.week_num}주차 · {rec.repeat_num}회차
+                          </span>
+                          <span className="font-bold text-slate-700 truncate max-w-[180px]">
+                            {rec.book_id.startsWith("song:") ? "시즌송 녹음" : recBook?.title || rec.book_id}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] text-slate-400">
+                            {new Date(rec.created_at).toLocaleDateString("ko-KR")}
+                          </span>
+                          {rec.audio_data_url && (
+                            <button
+                              type="button"
+                              disabled={reviewingRecId === rec.id}
+                              onClick={() => void handleToggleRecordingReviewed(rec, !isReviewed)}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer transition disabled:opacity-50 ${
+                                isReviewed
+                                  ? "bg-[#f0f7f6] border border-[#b8d8d3] text-[#2b6960]"
+                                  : "bg-[#0284c7] hover:bg-[#0369a1] text-white"
+                              }`}
+                            >
+                              <Check className="w-3 h-3" />
+                              {isReviewed ? "확인됨" : "확인 완료"}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {rec.audio_data_url ? (
+                        <audio controls src={rec.audio_data_url} className="w-full h-9" />
+                      ) : (
+                        <p className="text-[11px] text-slate-400">음성 파일 없이 기록만 저장됨</p>
+                      )}
+                      {rec.ai_feedback?.pronunciation_tip_kr && (
+                        <p className="text-[11px] text-slate-600 leading-relaxed">
+                          {rec.ai_feedback.pronunciation_tip_kr}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}

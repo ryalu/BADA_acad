@@ -531,3 +531,33 @@ CREATE INDEX IF NOT EXISTS idx_print_orders_academy
   ON print_orders (academy_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_print_orders_status
   ON print_orders (status, created_at DESC);
+
+-- ============================================================================
+-- PHASE 4: STRUCTURED LEARNING REPORTS, PARENT SHARE LINKS & RECORDING REVIEW
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS student_learning_reports (
+  id VARCHAR(80) PRIMARY KEY,
+  share_token VARCHAR(48) NOT NULL UNIQUE,
+  user_id VARCHAR(80) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  academy_id VARCHAR(80),
+  period_type VARCHAR(16) NOT NULL,
+  period_key VARCHAR(20) NOT NULL,
+  start_date VARCHAR(10) NOT NULL,
+  end_date VARCHAR(10) NOT NULL,
+  teacher_id VARCHAR(80),
+  teacher_name VARCHAR(80),
+  teacher_comment TEXT NOT NULL DEFAULT '',
+  home_tip TEXT NOT NULL DEFAULT '',
+  include_recording BOOLEAN NOT NULL DEFAULT FALSE,
+  snapshot_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  shared_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_learning_reports_user_period
+  ON student_learning_reports (user_id, period_type, period_key);
+CREATE INDEX IF NOT EXISTS idx_learning_reports_academy_period
+  ON student_learning_reports (academy_id, period_type, period_key);
+
+ALTER TABLE student_recordings ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;

@@ -107,6 +107,7 @@ async function listStudentRecordings(userId, options = {}) {
     }
     return rows.map((r) => ({
       ...r,
+      reviewed_at: r.reviewed_at instanceof Date ? r.reviewed_at.toISOString() : r.reviewed_at || null,
       ai_feedback: parseJsonField(r.ai_feedback_json, {})
     }));
   }
@@ -132,8 +133,132 @@ async function listStudentRecordings(userId, options = {}) {
   }
   return rows.map((r) => ({
     ...r,
+    reviewed_at: r.reviewed_at || null,
     ai_feedback: parseJsonField(r.ai_feedback_json, {})
   }));
+}
+
+async function getAcademyRecordingSummary(academyId) {
+  const cleanAcad = String(academyId || "").trim();
+  if (!cleanAcad) return { summaries: {} };
+
+  const pgPool = getPgPool();
+  let rows = [];
+  if (pgPool) {
+    ({ rows } = await pgPool.query(
+      `SELECT r.id, r.user_id, r.book_id, r.week_num, r.repeat_num,
+              r.created_at, r.reviewed_at,
+              (LENGTH(COALESCE(r.audio_data_url, '')) > 0) AS has_audio,
+              r.ai_feedback_json
+       FROM student_recordings r
+       INNER JOIN users u ON u.id = r.user_id
+       WHERE u.academy_id = $1 AND u.deleted_at IS NULL
+       ORDER BY r.created_at DESC`,
+      [cleanAcad]
+    ));
+  } else {
+    rows = getSqliteDb()
+      .prepare(
+        `SELECT r.id, r.user_id, r.book_id, r.week_num, r.repeat_num,
+                r.created_at, r.reviewed_at,
+                (LENGTH(COALESCE(r.audio_data_url, '')) > 0) AS has_audio,
+                r.ai_feedback_json
+         FROM student_recordings r
+         INNER JOIN users u ON u.id = r.user_id
+         WHERE u.academy_id = ? AND u.deleted_at IS NULL
+         ORDER BY r.created_at DESC`
+      )
+      .all(cleanAcad);
+  }
+
+  const summaries = {};
+  for (const r of rows) {
+    const uid = String(r.user_id || "").trim();
+    if (!uid) continue;
+    const hasAudio = Boolean(r.has_audio);
+    const reviewedAt = r.reviewed_at instanceof Date ? r.reviewed_at.toISOString() : r.reviewed_at || null;
+    const createdAt = r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at || null;
+    const fb = parseJsonField(r.ai_feedback_json, {});
+    if (!summaries[uid]) {
+      summaries[uid] = {
+        totalCount: 0,
+        unreviewedCount: 0,
+        latestRecording: {
+          id: r.id,
+          book_id: r.book_id,
+          week_num: Number(r.week_num) || 1,
+          repeat_num: Number(r.repeat_num) || 1,
+          created_at: createdAt,
+          reviewed_at: reviewedAt,
+          has_audio: hasAudio,
+          score: typeof fb?.score === "number" ? fb.score : null
+        }
+      };
+    }
+    summaries[uid].totalCount += 1;
+    if (hasAudio && !reviewedAt) {
+      summaries[uid].unreviewedCount += 1;
+    }
+  }
+  return { summaries };
+}
+
+async function markRecordingReviewed({ recordingId, academyId, isSuperAdmin = false, reviewed = true } = {}) {
+  const cleanId = String(recordingId || "").trim();
+  if (!cleanId) {
+    const err = new Error("recordingId가 필요합니다.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const pgPool = getPgPool();
+  let ownerRow = null;
+  if (pgPool) {
+    const { rows } = await pgPool.query(
+      `SELECT r.id, r.user_id, u.academy_id
+       FROM student_recordings r
+       INNER JOIN users u ON u.id = r.user_id
+       WHERE r.id = $1 AND u.deleted_at IS NULL
+       LIMIT 1`,
+      [cleanId]
+    );
+    ownerRow = rows[0] || null;
+  } else {
+    ownerRow = getSqliteDb()
+      .prepare(
+        `SELECT r.id, r.user_id, u.academy_id
+         FROM student_recordings r
+         INNER JOIN users u ON u.id = r.user_id
+         WHERE r.id = ? AND u.deleted_at IS NULL
+         LIMIT 1`
+      )
+      .get(cleanId);
+  }
+
+  if (!ownerRow) {
+    const err = new Error("녹음 기록을 찾을 수 없습니다.");
+    err.statusCode = 404;
+    throw err;
+  }
+  if (!isSuperAdmin && academyId && ownerRow.academy_id !== academyId) {
+    const err = new Error("소속 학원 학생의 녹음만 확인할 수 있습니다.");
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const nextVal = reviewed ? new Date().toISOString() : null;
+  if (pgPool) {
+    await pgPool.query(
+      "UPDATE student_recordings SET reviewed_at = $1::timestamptz WHERE id = $2",
+      [nextVal, cleanId]
+    );
+  } else {
+    getSqliteDb()
+      .prepare("UPDATE student_recordings SET reviewed_at = ? WHERE id = ?")
+      .run(nextVal, cleanId);
+  }
+
+  return { id: cleanId, user_id: ownerRow.user_id, reviewed_at: nextVal };
 }
 
 async function getCachedTtsAudio(cacheKey) {
@@ -174,6 +299,8 @@ async function saveCachedTtsAudio(cacheKey, audioBuf) {
 module.exports = {
   saveStudentRecording,
   listStudentRecordings,
+  getAcademyRecordingSummary,
+  markRecordingReviewed,
   getCachedTtsAudio,
   saveCachedTtsAudio
 };

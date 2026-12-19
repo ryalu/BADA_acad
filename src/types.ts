@@ -452,6 +452,7 @@ export interface StudentRecording {
     intonation_tip_kr?: string;
   };
   created_at: string;
+  reviewed_at?: string | null;
 }
 
 export interface PhonicsCurriculumWord {
@@ -1143,6 +1144,145 @@ export interface PrintOrderRecord {
   tracking_number: string | null;
   admin_note: string | null;
   created_at: string | null;
+  updated_at: string | null;
+}
+
+export type ReportPeriodType = "weekly" | "monthly";
+
+export interface ReportRhythmItem {
+  key: string;
+  label: string;
+  subLabel?: string;
+  active: boolean;
+  count: number;
+  avgScorePct: number | null;
+}
+
+export interface ReportDomainCard {
+  id: "reading" | "vocab" | "phonics" | "alphabet" | "grammar";
+  titleKr: string;
+  subtitleKr: string;
+  statusText: string;
+  primaryMetric: string;
+  secondaryMetric?: string;
+  progressPct?: number | null;
+  weakItems: Array<{ label: string; sub?: string }>;
+  noteKr?: string;
+}
+
+export interface ReportFocusPlan {
+  topic: string;
+  plan: string;
+}
+
+export interface StructuredLearningReport {
+  periodType: ReportPeriodType;
+  periodKey: string;
+  periodLabelKr: string;
+  shortRangeKr: string;
+  startDate: string;
+  endDate: string;
+  issuedDateKr: string;
+  academyName: string;
+  teacherName: string;
+  studentId: string;
+  studentName: string;
+  studentGrade: string;
+  stageLabel: string;
+  bookTitle: string;
+  summary: {
+    studyDays: number;
+    totalDays: number;
+    prevStudyDays: number;
+    studyDaysDelta: number;
+    totalActivities: number;
+    avgScorePct: number | null;
+    prevAvgScorePct: number | null;
+    scoreDelta: number | null;
+    statusLevel: "excellent" | "good" | "attention";
+    headlineKr: string;
+    rhythmItems: ReportRhythmItem[];
+  };
+  domains: ReportDomainCard[];
+  highlights: string[];
+  focusPlans: ReportFocusPlan[];
+  defaultTeacherComment: string;
+  defaultHomeTip: string;
+  sharedRecordingId?: string | null;
+  sharedRecordingLabel?: string | null;
+  sharedRecordingScore?: number | null;
+  sharedRecordingCreatedAt?: string | null;
+}
+
+export interface SavedLearningReport {
+  id: string;
+  share_token: string;
+  user_id: string;
+  academy_id: string | null;
+  period_type: ReportPeriodType;
+  period_key: string;
+  start_date: string;
+  end_date: string;
+  teacher_id: string | null;
+  teacher_name: string;
+  teacher_comment: string;
+  home_tip: string;
+  include_recording: boolean;
+  snapshot: Partial<StructuredLearningReport>;
+  shared_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface AcademyReportStatusItem {
+  hasComment: boolean;
+  sharedAt: string | null;
+  shareToken: string | null;
+  updatedAt: string | null;
+}
+
+export type AcademyReportStatusMap = Record<string, AcademyReportStatusItem>;
+
+export interface AcademyRecordingSummaryItem {
+  totalCount: number;
+  unreviewedCount: number;
+  latestRecording: {
+    id: string;
+    book_id: string;
+    week_num: number;
+    repeat_num: number;
+    created_at: string | null;
+    reviewed_at: string | null;
+    has_audio: boolean;
+    score: number | null;
+  } | null;
+}
+
+export type AcademyRecordingSummaryMap = Record<string, AcademyRecordingSummaryItem>;
+
+export interface PublicReportPayload {
+  id: string;
+  share_token: string;
+  period_type: ReportPeriodType;
+  period_key: string;
+  start_date: string;
+  end_date: string;
+  academy_name: string;
+  student_name: string;
+  student_grade: string;
+  teacher_name: string;
+  teacher_comment: string;
+  home_tip: string;
+  include_recording: boolean;
+  snapshot: Partial<StructuredLearningReport>;
+  shared_recording: {
+    id: string;
+    label: string;
+    audio_data_url: string;
+    score: number | null;
+    created_at: string | null;
+  } | null;
+  shared_at: string | null;
   updated_at: string | null;
 }
 

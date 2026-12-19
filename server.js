@@ -95,6 +95,8 @@ const {
   regenerateSingleBookIllustration,
   saveStudentRecording,
   listStudentRecordings,
+  getAcademyRecordingSummary,
+  markRecordingReviewed,
   getCachedTtsAudio,
   saveCachedTtsAudio,
   getOrCreateBookWorksheets,
@@ -142,7 +144,12 @@ const {
   createPrintOrder,
   listPrintOrdersForScope,
   cancelPrintOrderByRequester,
-  updatePrintOrderStatusAdmin
+  updatePrintOrderStatusAdmin,
+  getStudentReport,
+  listStudentReportHistory,
+  upsertStudentReport,
+  listAcademyReportStatuses,
+  getPublicReportByToken
 } = require("./db");
 const {
   planBookPagesWithLLM,
@@ -656,6 +663,20 @@ const server = http.createServer(async (req, res) => {
         ...getDbEngineInfo(),
         timestamp: new Date().toISOString()
       });
+    }
+
+    // 0-B. Public Parent Mobile Learning Report (token-scoped, zero PII)
+    const publicReportMatch = pathname.match(/^\/api\/public\/report\/([A-Za-z0-9_-]{8,48})$/);
+    if (publicReportMatch && req.method === "GET") {
+      try {
+        const report = await getPublicReportByToken(publicReportMatch[1]);
+        if (!report) {
+          return reply(404, { ok: false, error: "리포트를 찾을 수 없거나 만료되었습니다." });
+        }
+        return reply(200, { ok: true, report }, { "Cache-Control": "no-store" });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
     }
 
     // 1. Scoped Bootstrap endpoint
@@ -3029,6 +3050,95 @@ const server = http.createServer(async (req, res) => {
     }
 
     // 5.5 Student Voice Recordings (Tenant + Self Scoped + Unlocked Family)
+    if (pathname === "/api/recordings/summary" && req.method === "GET") {
+      if (!requireTeacher(auth)) return;
+      try {
+        const data = await getAcademyRecordingSummary(auth.academyId);
+        return reply(200, { ok: true, ...data }, { "Cache-Control": "private, no-store" });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/recordings/review" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      try {
+        const body = await parseJsonBody(req);
+        const updated = await markRecordingReviewed({
+          recordingId: body.recordingId,
+          academyId: auth.academyId,
+          isSuperAdmin: Boolean(auth.isSuperAdmin),
+          reviewed: body.reviewed !== false
+        });
+        return reply(200, { ok: true, recording: updated });
+      } catch (err) {
+        return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    // 5.6 Structured Learning Reports (Weekly & Monthly + Share Links)
+    if (pathname === "/api/reports/status" && req.method === "GET") {
+      if (!requireTeacher(auth)) return;
+      try {
+        const periodType = urlObj.searchParams.get("periodType") === "monthly" ? "monthly" : "weekly";
+        const periodKey = String(urlObj.searchParams.get("periodKey") || "").trim();
+        const data = await listAcademyReportStatuses({
+          academyId: auth.academyId,
+          periodType,
+          periodKey
+        });
+        return reply(200, { ok: true, ...data }, { "Cache-Control": "private, no-store" });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/reports/detail" && req.method === "GET") {
+      if (!requireTeacher(auth)) return;
+      try {
+        const resolved = await resolveTargetStudentId(auth, urlObj.searchParams.get("userId"));
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const periodType = urlObj.searchParams.get("periodType") === "monthly" ? "monthly" : "weekly";
+        const periodKey = String(urlObj.searchParams.get("periodKey") || "").trim();
+        const [report, history] = await Promise.all([
+          periodKey
+            ? getStudentReport({ userId: resolved.userId, periodType, periodKey })
+            : Promise.resolve(null),
+          listStudentReportHistory({ userId: resolved.userId, limit: 12 })
+        ]);
+        return reply(200, { ok: true, report, history }, { "Cache-Control": "private, no-store" });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/reports/save" && req.method === "POST") {
+      if (!requireTeacher(auth)) return;
+      try {
+        const body = await parseJsonBody(req, 512 * 1024);
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const saved = await upsertStudentReport({
+          userId: resolved.userId,
+          academyId: resolveLogAcademyId(auth, resolved),
+          periodType: body.periodType === "monthly" ? "monthly" : "weekly",
+          periodKey: body.periodKey,
+          startDate: body.startDate,
+          endDate: body.endDate,
+          teacherId: auth.teacher?.id || auth.actorId,
+          teacherName: auth.teacher?.name || "담당 선생님",
+          teacherComment: body.teacherComment,
+          homeTip: body.homeTip,
+          includeRecording: Boolean(body.includeRecording),
+          snapshot: body.snapshot,
+          markShared: Boolean(body.markShared)
+        });
+        return reply(200, { ok: true, report: saved });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
     if (pathname === "/api/recordings" && req.method === "GET") {
       const requestedUid = urlObj.searchParams.get("userId");
       if (requestedUid) {
