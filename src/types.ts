@@ -1024,6 +1024,7 @@ export interface StudentAlphabetProgress {
 
 export type StudySessionType =
   | "book_week"
+  | "book_quiz"
   | "age_track"
   | "vocab_quiz"
   | "vocab_test"

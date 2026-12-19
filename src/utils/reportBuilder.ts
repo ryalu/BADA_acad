@@ -220,29 +220,35 @@ export function buildStructuredLearningReport(
   // Build active domain cards
   const domains: ReportDomainCard[] = [];
 
-  // 1. Reading Domain (always shown if book assigned or reading/recording logs exist)
-  const readingLogs = logs.filter((lg) => lg.session_type === "book_week" || lg.session_type === "recording");
+  // 1. Reading Domain (always shown if book assigned or reading/recording/quiz logs exist)
+  const readingLogs = logs.filter(
+    (lg) =>
+      lg.session_type === "book_week" ||
+      lg.session_type === "book_quiz" ||
+      lg.session_type === "recording"
+  );
+  const quizLogs = logs.filter((lg) => lg.session_type === "book_quiz");
+  const quizAvg = avgOfScores(quizLogs);
   const activeWk = getStudentCurrentWeek(student);
   const wkProg = Number((student[`progress_w${activeWk}` as keyof StudentUser] as number) || 0);
   const repeats = Math.min(5, Math.floor(wkProg / 20));
   const recWithTip = periodRecordings.find((r) => Boolean(r.ai_feedback?.pronunciation_tip_kr)) || null;
   const recWeakWords = countWeakItems(
-    logs.filter((lg) => lg.session_type === "recording"),
+    logs.filter((lg) => lg.session_type === "recording" || lg.session_type === "book_quiz"),
     4
   );
   if (book || readingLogs.length > 0) {
+    const secondaryParts: string[] = [];
+    if (quizAvg !== null) secondaryParts.push(`이해 퀴즈 평균 ${quizAvg}%`);
+    if (periodRecordings.length > 0) secondaryParts.push(`낭독 녹음 ${periodRecordings.length}회`);
+    else if (readingLogs.length > 0 && quizAvg === null) secondaryParts.push(`학습 ${readingLogs.length}회`);
     domains.push({
       id: "reading",
       titleKr: "원서 읽기 · 낭독",
       subtitleKr: book ? book.title : "자유 독서",
       statusText: resolveBookWeekStageLabelKr(activeWk),
       primaryMetric: `${repeats}/5회 완료`,
-      secondaryMetric:
-        periodRecordings.length > 0
-          ? `낭독 녹음 ${periodRecordings.length}회`
-          : readingLogs.length > 0
-            ? `학습 ${readingLogs.length}회`
-            : "진행 대기",
+      secondaryMetric: secondaryParts.length > 0 ? secondaryParts.join(" · ") : "진행 대기",
       progressPct: Math.min(100, wkProg),
       weakItems: recWeakWords.map((w) => ({ label: w.item, sub: `${w.count}회` })),
       noteKr: recWithTip?.ai_feedback?.pronunciation_tip_kr || undefined

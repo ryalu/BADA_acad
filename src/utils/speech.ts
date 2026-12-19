@@ -658,3 +658,48 @@ export function playPageFlipSound(): void {
     // Ignore audio context restriction errors
   }
 }
+
+/**
+ * Gentle rising 2-note chime played right after native TTS finishes
+ * so children clearly hear when it is their turn to speak.
+ */
+export function playSpeakTurnCue(): void {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const note1 = ctx.createOscillator();
+    const gain1 = ctx.createGain();
+    note1.type = "sine";
+    note1.frequency.setValueAtTime(587, now); // D5
+    gain1.gain.setValueAtTime(0.001, now);
+    gain1.gain.linearRampToValueAtTime(0.09, now + 0.012);
+    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    note1.connect(gain1);
+    gain1.connect(ctx.destination);
+    note1.start(now);
+    note1.stop(now + 0.085);
+
+    const note2 = ctx.createOscillator();
+    const gain2 = ctx.createGain();
+    note2.type = "sine";
+    note2.frequency.setValueAtTime(880, now + 0.08); // A5
+    gain2.gain.setValueAtTime(0.001, now + 0.08);
+    gain2.gain.linearRampToValueAtTime(0.09, now + 0.092);
+    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.185);
+    note2.connect(gain2);
+    gain2.connect(ctx.destination);
+    note2.start(now + 0.08);
+    note2.stop(now + 0.19);
+
+    window.setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 320);
+  } catch {
+    // Ignore audio context restriction errors
+  }
+}

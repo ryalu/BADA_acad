@@ -2044,6 +2044,49 @@ const server = http.createServer(async (req, res) => {
       return reply(200, { ok: true, ...result });
     }
 
+    if (pathname === "/api/books/quiz-complete" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) {
+          return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        }
+        const bookId = String(body.bookId || "").trim();
+        const safeWeek = Math.min(4, Math.max(1, Number(body.weekNum) || 1));
+        const totalCount = Math.max(0, Math.min(50, Math.round(Number(body.totalCount) || 0)));
+        const correctCount = Math.max(0, Math.min(totalCount, Math.round(Number(body.correctCount) || 0)));
+        const scorePct =
+          body.scorePct !== undefined && body.scorePct !== null
+            ? Math.max(0, Math.min(100, Math.round(Number(body.scorePct) || 0)))
+            : totalCount > 0
+              ? Math.round((correctCount / totalCount) * 100)
+              : null;
+        const weakItems = Array.isArray(body.weakItems) ? body.weakItems : [];
+        const bookMeta = bookId ? await getBookMetaById(bookId).catch(() => null) : null;
+        const title = bookMeta?.title || "원서";
+        await logStudy({
+          userId: resolved.userId,
+          academyId: resolveLogAcademyId(auth, resolved),
+          sessionType: "book_quiz",
+          targetId: bookId || "book",
+          targetLabel: `${title} · ${safeWeek}주차 이해 퀴즈`,
+          scorePct,
+          correctCount: totalCount > 0 ? correctCount : null,
+          totalCount: totalCount > 0 ? totalCount : null,
+          progressPct: 100,
+          weakItems,
+          meta: {
+            week: safeWeek,
+            bookId,
+            source: resolveLogSource(auth)
+          }
+        });
+        return reply(200, { ok: true });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
     if (pathname === "/api/users/age-track-complete" && req.method === "POST") {
       try {
         const body = await parseJsonBody(req);

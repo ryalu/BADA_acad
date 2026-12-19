@@ -869,6 +869,7 @@ export default function App() {
                   book={currentBook}
                   weekNum={currentWeek}
                   userId={currentUser.id}
+                  student={currentUser}
                   weekProgress={(currentUser[`progress_w${currentWeek}` as keyof StudentUser] as number) || 0}
                   onRecordRepeatComplete={({ nextProgress, updatedUser }) => {
                     setUsers((prev) =>

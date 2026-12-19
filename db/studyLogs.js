@@ -13,6 +13,7 @@ const {
 
 const VALID_STUDY_SESSION_TYPES = new Set([
   "book_week",
+  "book_quiz",
   "age_track",
   "vocab_quiz",
   "vocab_test",

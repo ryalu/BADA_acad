@@ -73,6 +73,7 @@ export function formatSimpleStageLabel(level?: string | null): string {
 
 export const SESSION_TYPE_LABEL_KR: Record<StudySessionType, string> = {
   book_week: "원서 학습",
+  book_quiz: "원서 이해 퀴즈",
   age_track: "맞춤 학습",
   vocab_quiz: "영단어 퀴즈",
   vocab_test: "영단어 단원 평가",

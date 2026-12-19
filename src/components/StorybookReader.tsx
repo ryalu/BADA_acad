@@ -15,15 +15,22 @@ import {
 import type { Book, StudentUser } from "../types";
 import { BookCover } from "./BookCover";
 import { useBookIllustrations } from "./reader/useBookIllustrations";
-import { WordMeaningPopup } from "./reader/WordMeaningPopup";
+import { StorybookMiniQuiz } from "./reader/StorybookMiniQuiz";
 import { isPhonicsDecodableBookId } from "../data/phonicsKindergarten";
 import {
   getBookSentences,
   getSentenceChunksForWeek2,
+  getSentenceKoreanMeaning,
   lookupWordMeaning,
   splitBookIntoContextPages
 } from "../utils/bookHelpers";
-import { playPageFlipSound, playSoftTone, speakEnglish, stopAllSpeech } from "../utils/speech";
+import {
+  playPageFlipSound,
+  playSoftTone,
+  playSpeakTurnCue,
+  speakEnglish,
+  stopAllSpeech
+} from "../utils/speech";
 import {
   createClassroomAudioRecorder,
   type ClassroomAudioRecorder
@@ -33,6 +40,7 @@ interface StorybookReaderProps {
   book: Book;
   weekNum: 1 | 2 | 3 | 4;
   userId?: string;
+  student?: StudentUser | null;
   weekProgress?: number;
   onRecordRepeatComplete?: (payload: {
     repeatNum: number;
@@ -130,10 +138,11 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
   book,
   weekNum,
   userId,
+  student,
   weekProgress = 0,
   onRecordRepeatComplete,
   onBackHome,
-  onGoToFlashcards,
+  onGoToFlashcards: _onGoToFlashcards,
   onOpenPhonicsTest
 }) => {
   const sentences = useMemo(() => getBookSentences(book), [book]);
@@ -160,6 +169,8 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
   const [isFullPlaying, setIsFullPlaying] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
   const [isBookFinished, setIsBookFinished] = useState(false);
+  const [showMiniQuiz, setShowMiniQuiz] = useState(false);
+  const [hasListenedFullOnce, setHasListenedFullOnce] = useState(false);
   const [showCoverModal, setShowCoverModal] = useState(false);
   const [submittingRepeat, setSubmittingRepeat] = useState(false);
   const [repeatSubmittedMsg, setRepeatSubmittedMsg] = useState<string | null>(null);
@@ -170,6 +181,7 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
   } | null>(null);
 
   const completedRepeats = Math.min(5, Math.floor((weekProgress || 0) / 20));
+  const autoSubmittedRef = useRef(false);
 
   const recognitionRef = useRef<any>(null);
   const autoLoopRef = useRef(false);
@@ -275,6 +287,9 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
     setChunkIdx(0);
     setCompletedSentences(new Set());
     setIsBookFinished(false);
+    setShowMiniQuiz(false);
+    setHasListenedFullOnce(false);
+    autoSubmittedRef.current = false;
     setPinnedWordKey(null);
     setHoveredWordInfo(null);
   }, [book.id, weekNum, stopVoiceSession]);
@@ -573,7 +588,7 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
                 next.nextWordIdx,
                 next.nextChunkIdx
               );
-            }, 380);
+            }, 850);
           };
 
           const activeAnalyser = recorderCtrlRef.current?.getAnalyser() || null;
@@ -587,15 +602,14 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
 
           setVoiceStatus("listening");
           setRecognizedText("");
+          playSpeakTurnCue();
 
-          // Wait 120ms for TTS speaker echo to decay before capturing student's voice
+          // Wait 220ms for TTS echo & turn chime to decay before capturing student's voice
           clearRecorderTimers();
           recResumeTimerRef.current = window.setTimeout(() => {
-            if (autoLoopRef.current && !matched) {
-              recorderCtrlRef.current?.resume();
-            }
+            if (!autoLoopRef.current || matched) return;
+            recorderCtrlRef.current?.resume();
             recResumeTimerRef.current = null;
-          }, 120);
 
           // Real-time Web Audio VAD (separate amplified VAD branch, never recorded)
           if (activeAnalyser) {
@@ -718,6 +732,7 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
             };
             startRec();
           }
+          }, 220);
         },
         contextNextWord
       );
@@ -945,6 +960,7 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
     });
     if (queue.length === 0) return;
 
+    setHasListenedFullOnce(true);
     fullPlayRef.current = true;
     setIsFullPlaying(true);
 
@@ -1043,6 +1059,86 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
         phonetic: activeWordInfo.hasMeaning ? activeWordInfo.phonetic : "",
         nextWord: activeWords[safeWordIdx + 1] || ""
       };
+
+  // Auto-save recording & progress ONCE as soon as the child finishes the book
+  useEffect(() => {
+    if (isBookFinished && !autoSubmittedRef.current && !submittingRepeat) {
+      autoSubmittedRef.current = true;
+      void handleSubmitRepeatToTeacher();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isBookFinished]);
+
+  const handleRestartBook = () => {
+    stopVoiceSession();
+    setPageIdx(0);
+    setSentenceIdx(0);
+    setWordIdx(0);
+    setChunkIdx(0);
+    setCompletedSentences(new Set());
+    setIsBookFinished(false);
+    setShowMiniQuiz(false);
+    setRepeatSubmittedMsg(null);
+    setAiCoachingTip(null);
+    autoSubmittedRef.current = false;
+    sessionTranscriptRef.current = [];
+  };
+
+  const activeSentenceKr = useMemo(() => {
+    if (!activeSent) return "";
+    return getSentenceKoreanMeaning(book, activeSent, sentenceIdx);
+  }, [book, activeSent, sentenceIdx]);
+
+  const activeTurnDisplay = useMemo(() => {
+    if (hoveredWordInfo) {
+      return {
+        en: hoveredWordInfo.word,
+        kr: hoveredWordInfo.kr,
+        subKr: weekNum === 1 ? activeSentenceKr : ""
+      };
+    }
+    if (weekNum === 1) {
+      return {
+        en: activeWordInfo.word || cleanActiveWord,
+        kr: activeWordInfo.hasMeaning ? activeWordInfo.kr : "",
+        subKr: activeSentenceKr
+      };
+    }
+    if (weekNum === 2 && activeChunk) {
+      return {
+        en: activeChunk.text,
+        kr: activeChunk.meaning_kr,
+        subKr: activeSentenceKr
+      };
+    }
+    return {
+      en: activeSent,
+      kr: activeSentenceKr,
+      subKr: ""
+    };
+  }, [hoveredWordInfo, weekNum, activeWordInfo, cleanActiveWord, activeChunk, activeSent, activeSentenceKr]);
+
+  if (showMiniQuiz) {
+    return (
+      <div className="py-4 md:py-6 px-2 min-h-[calc(100vh-40px)] flex flex-col justify-center">
+        <StorybookMiniQuiz
+          book={book}
+          weekNum={weekNum}
+          student={student}
+          userId={userId}
+          onFinishToMap={() => {
+            if (onBackHome) onBackHome();
+            else handleRestartBook();
+          }}
+          onOpenPhonicsTest={
+            onOpenPhonicsTest && isPhonicsDecodableBookId(book.id)
+              ? onOpenPhonicsTest
+              : undefined
+          }
+        />
+      </div>
+    );
+  }
 
   if (!isCoverOpen) {
     return (
@@ -1202,7 +1298,7 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
                 ) : (
                   <>
                     <Volume2 className="w-3.5 h-3.5 text-sky-700" />
-                    전체 듣기
+                    이야기 먼저 듣기
                   </>
                 )}
               </button>
@@ -1340,8 +1436,6 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
             })}
           </div>
 
-          {/* Active Word/Chunk Quick Meaning & Sound Bar */}
-          <WordMeaningPopup focusDisplay={focusDisplay} weekNum={weekNum} />
         </div>
 
         {/* Right Stacked Paper Thickness */}
@@ -1359,14 +1453,146 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
         )}
       </div>
 
-      {/* Bottom Controls: Page Turn + Voice Recognition Status & Buttons */}
-      <div className="pt-1 flex flex-wrap items-center justify-between gap-3 shrink-0">
-        {/* Book Page Flipping Controls */}
+      {/* Central Traffic-Light Speaking Turn & Meaning Bar (right beneath the book) */}
+      <div
+        className={`rounded-2xl border-2 px-4 py-3 md:px-5 md:py-3.5 transition-colors shrink-0 ${
+          voiceStatus === "listening"
+            ? "bg-amber-50 border-amber-400"
+            : voiceStatus === "playing"
+              ? "bg-sky-50 border-sky-300"
+              : voiceStatus === "matched"
+                ? "bg-[#f0f7f6] border-[#9ec5bf]"
+                : voiceStatus === "retry" || voiceStatus === "unsupported"
+                  ? "bg-amber-50 border-amber-300"
+                  : "bg-[#fdfaf2] border-[#e5dcc9]"
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Status badge */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold shrink-0 ${
+                voiceStatus === "listening"
+                  ? "bg-amber-500 text-white animate-pulse"
+                  : voiceStatus === "playing"
+                    ? "bg-[#0284c7] text-white"
+                    : voiceStatus === "matched"
+                      ? "bg-[#2b6960] text-white"
+                      : voiceStatus === "retry" || voiceStatus === "unsupported"
+                        ? "bg-amber-600 text-white"
+                        : "bg-[#f2ece1] text-slate-700"
+              }`}
+            >
+              {voiceStatus === "playing" && (
+                <>
+                  <Volume2 className="w-3.5 h-3.5" />
+                  기다려요 · 듣는 중
+                </>
+              )}
+              {voiceStatus === "listening" && (
+                <>
+                  <Mic className="w-3.5 h-3.5" />
+                  지금 말해요!
+                </>
+              )}
+              {voiceStatus === "matched" && (
+                <>
+                  <Check className="w-3.5 h-3.5" />
+                  잘했어요!
+                </>
+              )}
+              {voiceStatus === "retry" && (
+                <>
+                  <Mic className="w-3.5 h-3.5" />
+                  다시 말해요!
+                </>
+              )}
+              {voiceStatus === "unsupported" && (
+                <>
+                  <MicOff className="w-3.5 h-3.5" />
+                  버튼으로 넘겨요
+                </>
+              )}
+              {voiceStatus === "idle" && (
+                <>
+                  <BookOpen className="w-3.5 h-3.5 text-sky-700" />
+                  뜻 보기
+                </>
+              )}
+            </span>
+
+            {voiceStatus === "listening" && (
+              <span
+                className="w-20 h-2.5 rounded-full bg-amber-200 overflow-hidden inline-block shrink-0"
+                aria-label="마이크 입력 세기"
+              >
+                <span
+                  className="block h-full bg-amber-600 transition-all duration-75"
+                  style={{ width: `${Math.max(12, micLevel)}%` }}
+                />
+              </span>
+            )}
+          </div>
+
+          {/* Retry / Unsupported fallback skip button ONLY shown when stuck */}
+          {(voiceStatus === "retry" || voiceStatus === "unsupported") && (
+            <button
+              type="button"
+              onClick={handleManualNext}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white border border-amber-400 hover:bg-amber-100 text-amber-950 text-xs font-extrabold cursor-pointer transition"
+            >
+              다음으로 넘어가기
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        {/* Large English + Korean Meaning Pair */}
+        <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <div className="flex flex-wrap items-baseline gap-2.5 min-w-0">
+            <span className="book-serif text-base md:text-lg font-extrabold text-slate-900">
+              {activeTurnDisplay.en}
+            </span>
+            {activeTurnDisplay.kr && (
+              <span className="text-sm md:text-base font-extrabold text-amber-900 bg-amber-100/80 px-2.5 py-0.5 rounded-lg">
+                {activeTurnDisplay.kr}
+              </span>
+            )}
+          </div>
+          {voiceStatus === "listening" && recognizedText && (
+            <span className="text-xs font-bold text-slate-600">
+              들린 말: "{recognizedText}"
+            </span>
+          )}
+        </div>
+
+        {activeTurnDisplay.subKr && activeTurnDisplay.subKr !== activeTurnDisplay.kr && (
+          <p className="mt-1 text-xs md:text-sm font-semibold text-slate-600 truncate">
+            전체 문장 뜻: {activeTurnDisplay.subKr}
+          </p>
+        )}
+
+        {voiceStatus === "idle" && completedRepeats === 0 && !hasListenedFullOnce && (
+          <div className="mt-1">
+            <button
+              type="button"
+              onClick={handleToggleFullPlay}
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-800 text-[11px] font-bold cursor-pointer hover:bg-sky-100"
+            >
+              <Volume2 className="w-3 h-3" />
+              먼저 듣기 추천
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Simplified Bottom Controls: Page Turn + Single Primary Follow-Along Button */}
+      <div className="pt-0.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => handleTurnPage(-1)}
-            className="inline-flex items-center gap-1 px-3.5 py-2.5 rounded-xl bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700 text-xs font-bold transition"
+            className="inline-flex items-center gap-1 px-3.5 py-2.5 rounded-xl bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700 text-xs font-bold transition cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
             {pageIdx === 0 ? "표지로" : "이전 장"}
@@ -1378,148 +1604,96 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
             type="button"
             onClick={() => handleTurnPage(1)}
             disabled={pageIdx >= spreads.length - 1}
-            className="inline-flex items-center gap-1 px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 text-xs font-bold transition"
+            className="inline-flex items-center gap-1 px-3.5 py-2.5 rounded-xl bg-[#f2ece1] hover:bg-[#e8dfd1] disabled:opacity-40 text-slate-700 text-xs font-bold transition cursor-pointer"
           >
             다음 장
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Live Speech Recognition Status Pill */}
-        {voiceStatus !== "idle" && (
-          <div
-            className={`text-xs font-semibold px-3 py-1.5 rounded-full border flex items-center gap-1.5 ${voiceStatus === "listening"
-              ? "bg-danger-50 text-danger-700 border-danger-200 animate-pulse"
-              : voiceStatus === "matched"
-                ? "bg-success-50 text-success-700 border-success-200"
-                : voiceStatus === "retry" || voiceStatus === "unsupported"
-                  ? "bg-amber-50 text-amber-800 border-amber-200"
-                  : "bg-sky-50 text-sky-700 border-sky-200"
-              }`}
-          >
-            {voiceStatus === "unsupported" ? (
-              <MicOff className="w-3.5 h-3.5" />
-            ) : (
-              <Mic className="w-3.5 h-3.5" />
-            )}
-            <span>
-              {voiceStatus === "playing" && "원어민 발음 듣는 중..."}
-              {voiceStatus === "listening" &&
-                (recognizedText ? `듣고 있어요: "${recognizedText}"` : "지금 따라 말해보세요 (작은 목소리도 감지 중)")}
-              {voiceStatus === "matched" && "잘 읽었어요! 다음으로 넘어갑니다"}
-              {voiceStatus === "retry" && "소리가 잘 안 들렸어요. 다시 말하거나 직접 다음으로 누르세요"}
-              {voiceStatus === "unsupported" && "마이크 권한/음성 인식을 사용할 수 없어 수동 버튼으로 진행하세요"}
-            </span>
-            {voiceStatus === "listening" && (
-              <span
-                className="w-14 h-2 rounded-full bg-danger-200/80 overflow-hidden inline-block"
-                aria-label="마이크 입력 세기"
-              >
-                <span
-                  className="block h-full bg-danger-500 transition-all duration-75"
-                  style={{ width: `${Math.max(12, micLevel)}%` }}
-                />
-              </span>
-            )}
-          </div>
-        )}
-
-        {/* Sequential Reading Buttons */}
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleListenCurrent}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs md:text-sm font-bold transition"
-          >
-            <Volume2 className="w-4 h-4 text-sky-600" />
-            {weekNum === 1
-              ? `"${cleanActiveWord}" 듣기`
-              : weekNum === 2 && activeChunk
-                ? `"${activeChunk.text}" 듣기`
-                : "문장 듣기"}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleToggleVoicePractice}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs md:text-sm font-bold transition shadow-sm ${
-              isAutoLoop ? "bg-danger-600 hover:bg-danger-700 text-white" : "btn-water-glass"
-            }`}
-          >
-            {isAutoLoop ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-            {isAutoLoop
-              ? "따라 말하기 멈추기"
-              : allDone
-                ? "음성 인식으로 다시 읽기"
-                : "듣고 따라 말하기"}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleManualNext}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs md:text-sm font-bold transition"
-          >
-            {isAtFinalStep ? "읽기 완료 (진주 받기)" : "직접 다음으로"}
-            <ArrowRight className="w-4 h-4" />
-          </button>
-
-          {allDone && (
-            <>
-              <button
-                type="button"
-                onClick={handleSubmitRepeatToTeacher}
-                disabled={submittingRepeat}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 disabled:opacity-50 text-white text-xs md:text-sm font-bold transition shadow-sm"
-              >
-                {submittingRepeat
-                  ? "녹음 저장 및 AI 분석 중..."
-                  : completedRepeats >= 5
-                    ? "복습 녹음 한 번 더 보내기"
-                    : `오늘 ${completedRepeats + 1}회차 완료 & 진주 받기`}
-              </button>
-              <button
-                type="button"
-                onClick={onGoToFlashcards}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-success-600 hover:bg-success-700 text-white text-xs md:text-sm font-bold transition shadow-sm"
-              >
-                단어 플래시카드
-                <ArrowRight className="w-4 h-4" />
-              </button>
-              {onOpenPhonicsTest && isPhonicsDecodableBookId(book.id) && (
-                <button
-                  type="button"
-                  onClick={onOpenPhonicsTest}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs md:text-sm font-bold transition shadow-sm"
-                >
-                  <Award className="w-4 h-4" />
-                  스텝 통과 테스트 도전!
-                </button>
-              )}
-            </>
-          )}
-        </div>
+        <button
+          type="button"
+          onClick={handleToggleVoicePractice}
+          className={`inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm font-extrabold transition shadow-sm cursor-pointer ${
+            isAutoLoop ? "bg-danger-600 hover:bg-danger-700 text-white" : "btn-water-glass"
+          }`}
+        >
+          {isAutoLoop ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+          {isAutoLoop ? "잠깐 멈추기" : "듣고 따라 말하기"}
+        </button>
       </div>
 
-      {(repeatSubmittedMsg || aiCoachingTip) && (
-        <div className="rounded-xl bg-cyan-50/90 border border-cyan-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
-          <div className="space-y-0.5">
-            {repeatSubmittedMsg && <div className="font-bold text-cyan-900">{repeatSubmittedMsg}</div>}
-            {aiCoachingTip && (
-              <div className="text-slate-700">
-                <span className="font-semibold text-sky-800">포포 발음 팁:</span> {aiCoachingTip.pronunciation}{" "}
-                <span className="text-slate-500">({aiCoachingTip.intonation})</span>
+      {/* Clean Book Completion Overlay Card */}
+      {isBookFinished && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#fdfaf2] border border-[#e5dcc9] rounded-3xl max-w-md w-full p-6 md:p-7 text-center space-y-5 shadow-2xl">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#f0f7f6] border border-[#b8d8d3] text-[#2b6960] text-xs font-extrabold">
+              <Check className="w-3.5 h-3.5" />
+              {weekNum}주차 원서 읽기 완료
+            </div>
+
+            <div className="space-y-1.5">
+              <h3 className="text-xl font-black text-slate-900">
+                《{book.title}》 다 읽었어요!
+              </h3>
+              <p className="text-xs font-semibold text-slate-600">
+                {submittingRepeat
+                  ? "녹음과 진주를 저장하고 있어요..."
+                  : repeatSubmittedMsg || `진주 ${completedRepeats}/5개를 모았어요.`}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-center gap-2 py-1">
+              {Array.from({ length: 5 }).map((_, idx) => (
+                <img
+                  key={idx}
+                  src="/assets/pearl-badge-3d.jpg"
+                  alt={`${idx + 1}회차`}
+                  className={`w-8 h-8 rounded-full object-cover border ${
+                    idx < completedRepeats
+                      ? "opacity-100 border-[#0284c7]"
+                      : "opacity-25 grayscale border-slate-300"
+                  }`}
+                />
+              ))}
+            </div>
+
+            {aiCoachingTip?.pronunciation && (
+              <div className="rounded-xl bg-white border border-[#e5dcc9] px-3.5 py-2.5 text-xs text-slate-700 leading-relaxed">
+                <strong className="text-sky-800">발음 팁:</strong> {aiCoachingTip.pronunciation}
               </div>
             )}
+
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowMiniQuiz(true)}
+                className="w-full py-3.5 px-6 rounded-full btn-water-glass text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                내용 확인 미니 퀴즈 풀기
+                <ArrowRight className="w-4 h-4" />
+              </button>
+
+              <div className="flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleRestartBook}
+                  className="px-4 py-2 rounded-full bg-white border border-[#d8ceb8] hover:bg-[#f2ece1] text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  한 번 더 읽기
+                </button>
+                {onBackHome && (
+                  <button
+                    type="button"
+                    onClick={onBackHome}
+                    className="px-4 py-2 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700 text-xs font-bold cursor-pointer"
+                  >
+                    탐험 맵으로
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
-          {aiCoachingTip && aiCoachingTip.weakWords.length > 0 && (
-            <button
-              type="button"
-              onClick={onGoToFlashcards}
-              className="shrink-0 px-3 py-1.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold transition"
-            >
-              집중 단어({aiCoachingTip.weakWords.slice(0, 3).join(", ")}) 카드 복습 →
-            </button>
-          )}
         </div>
       )}
     </div>
