@@ -5,9 +5,9 @@ import {
   Award,
   BookOpen,
   CheckCircle2,
+  Heart,
   Mic,
   RotateCcw,
-  Star,
   Volume2,
   XCircle
 } from "lucide-react";
@@ -38,6 +38,10 @@ import {
 import { PhonicsStepTestPlayer } from "./PhonicsStepTestPlayer";
 import { PhonemeMouthPracticeCard } from "./PhonemeMouthPracticeCard";
 import { SightWordDeckView } from "./SightWordDeckView";
+import { HeartWordText } from "./HeartWordText";
+import { SightWordMasteryStudio } from "./SightWordMasteryStudio";
+import { MemoryFlipGame, type MemoryFlipPair } from "./MemoryFlipGame";
+import { MissingLetterGame, type MissingLetterItem } from "./MissingLetterGame";
 
 interface PhonicsKindergartenStudioProps {
   user: StudentUser;
@@ -53,8 +57,10 @@ type DailyBeat =
   | "intro"
   | "phoneme_quiz"
   | "blend_game"
+  | "missing_letter"
   | "sight_cards"
   | "sight_listen"
+  | "sight_memory"
   | "sight_meaning"
   | "celebrate";
 
@@ -79,6 +85,7 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<StudioViewMode>(initialMode);
   const [practiceAnyway, setPracticeAnyway] = useState(false);
+  const [reviewPhonicsMode, setReviewPhonicsMode] = useState(false);
 
   // Daily interactive beats
   const [beat, setBeat] = useState<DailyBeat>("intro");
@@ -249,6 +256,53 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
     return { listenQs, meaningQs };
   }, [phonicsState?.dailySightWordQueue, currentStep, roundSeed]);
 
+  const missingLetterItems: MissingLetterItem[] = useMemo(() => {
+    const stepSymbols = stepSpec.phonemes.map((p) => p.symbol.toLowerCase());
+    return blendRounds.slice(0, 3).map((r) => ({
+      word: r.wordSpec.word,
+      meaningKr: r.wordSpec.meaningKr,
+      tiles: r.wordSpec.tiles,
+      speakMode: "phonics" as const,
+      distractorPool: stepSymbols
+    }));
+  }, [blendRounds, stepSpec]);
+
+  const sightMemoryPairs: MemoryFlipPair[] = useMemo(() => {
+    const q = phonicsState?.dailySightWordQueue || [];
+    const fallback = getSightWordsUpToStep(currentStep);
+    const merged: MemoryFlipPair[] = [];
+    const seen = new Set<string>();
+    for (const w of q) {
+      const k = w.word.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      merged.push({
+        id: w.word,
+        word: w.word,
+        meaningKr: w.shortMeaningKr || w.meaningKr,
+        imageUrl: w.imageUrl,
+        isHeartWord: w.isHeartWord,
+        heartPart: w.heartPart
+      });
+      if (merged.length >= 4) break;
+    }
+    if (merged.length < 4) {
+      for (const w of fallback) {
+        const k = w.word.toLowerCase();
+        if (seen.has(k)) continue;
+        seen.add(k);
+        merged.push({
+          id: w.word,
+          word: w.word,
+          meaningKr: w.shortMeaningKr || w.meaningKr,
+          imageUrl: w.imageUrl
+        });
+        if (merged.length >= 4) break;
+      }
+    }
+    return merged;
+  }, [phonicsState?.dailySightWordQueue, currentStep, roundSeed]);
+
   const resetAndStartDaily = () => {
     phonemeResultsRef.current = [];
     sightResultsRef.current = [];
@@ -347,6 +401,32 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
         />
         <p className="text-sm font-bold text-slate-700">포포와 함께할 파닉스 놀이를 준비하고 있어요...</p>
       </div>
+    );
+  }
+
+  // ===========================================================================
+  // POST-PHONICS: 315 DOLCH SIGHT WORD MASTERY STUDIO
+  // ===========================================================================
+  if (
+    phonicsState.progress.track_mode === "sight_words" &&
+    viewMode !== "sight_deck" &&
+    viewMode !== "test" &&
+    !reviewPhonicsMode
+  ) {
+    return (
+      <SightWordMasteryStudio
+        user={user}
+        phonicsState={phonicsState}
+        onStateUpdated={setPhonicsState}
+        onUserUpdated={onUserUpdated}
+        onOpenDeck={() => setViewMode("sight_deck")}
+        onOpenPhonicsReview={() => {
+          setReviewPhonicsMode(true);
+          setPracticeAnyway(true);
+        }}
+        onOpenGrammarAfterGraduate={onOpenGrammarTrack}
+        onBack={onBackHome}
+      />
     );
   }
 
@@ -586,11 +666,9 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
     return (
       <div className="space-y-5">
         <div className="card-clear-glass rounded-3xl p-6 sm:p-8 max-w-3xl mx-auto text-center space-y-6">
-          <div className="flex items-center justify-between">
-            <span className="px-3 py-1 rounded-full bg-cyan-100 text-cyan-900 text-xs font-black">
-              1교시 · 음가 버블 톡톡
-            </span>
-            <span className="px-3 py-1 rounded-full bg-white/80 text-sky-900 text-xs font-black">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-600">
+            <span>음가 듣기</span>
+            <span className="tabular-nums">
               {phonemeQuizIdx + 1} / {phonemeRounds.length}
             </span>
           </div>
@@ -686,9 +764,13 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
             setBlendPickedIndices([]);
             setBlendLocked("idle");
           } else {
-            setCardIdx(0);
-            setCardSpeakingStatus("");
-            setBeat("sight_cards");
+            if (missingLetterItems.length > 0) {
+              setBeat("missing_letter");
+            } else {
+              setCardIdx(0);
+              setCardSpeakingStatus("");
+              setBeat("sight_cards");
+            }
           }
         };
 
@@ -711,11 +793,9 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
     return (
       <div className="space-y-5">
         <div className="card-clear-glass rounded-3xl p-6 sm:p-8 max-w-3xl mx-auto text-center space-y-6">
-          <div className="flex items-center justify-between">
-            <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-black">
-              2교시 · 《{curBook.title}》 음가 자석 합치기
-            </span>
-            <span className="px-3 py-1 rounded-full bg-white/80 text-sky-900 text-xs font-black">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-600">
+            <span>《{curBook.title}》 소리 합치기</span>
+            <span className="tabular-nums">
               {blendRoundIdx + 1} / {blendRounds.length}
             </span>
           </div>
@@ -823,6 +903,34 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
   }
 
   // ===========================================================================
+  // BEAT 2B: MISSING LETTER FILL-IN GAME
+  // ===========================================================================
+  if (beat === "missing_letter" && missingLetterItems.length > 0) {
+    return (
+      <div className="max-w-3xl mx-auto space-y-5">
+        <MissingLetterGame
+          items={missingLetterItems}
+          title="빈칸 알파벳 채우기"
+          onComplete={(results) => {
+            for (const r of results) {
+              const matched = blendRounds.find(
+                (br) => br.wordSpec.word.toLowerCase() === r.word.toLowerCase()
+              );
+              const syms = matched ? matched.wordSpec.tiles : [];
+              for (const sym of syms) {
+                phonemeResultsRef.current.push({ symbol: sym.toLowerCase(), ok: r.ok });
+              }
+            }
+            setCardIdx(0);
+            setCardSpeakingStatus("");
+            setBeat("sight_cards");
+          }}
+        />
+      </div>
+    );
+  }
+
+  // ===========================================================================
   // BEAT 3A: SIGHT WORD LEARN & SPEAK CARDS
   // ===========================================================================
   if (beat === "sight_cards" && sightCards[cardIdx]) {
@@ -892,11 +1000,9 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
     return (
       <div className="space-y-5">
         <div className="card-clear-glass rounded-3xl p-6 sm:p-8 max-w-2xl mx-auto text-center space-y-6">
-          <div className="flex items-center justify-between">
-            <span className="px-3 py-1 rounded-full bg-success-100 text-success-900 text-xs font-black">
-              3교시 · 오늘의 사이트워드 보고·말하기 ({sw.queueRole === "weak" ? "복습 단어" : "핵심 단어"})
-            </span>
-            <span className="px-3 py-1 rounded-full bg-white/80 text-sky-900 text-xs font-black">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-600">
+            <span>오늘의 사이트워드</span>
+            <span className="tabular-nums">
               {cardIdx + 1} / {sightCards.length}
             </span>
           </div>
@@ -918,10 +1024,21 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
 
             <div className="space-y-1">
               <div className="storybook-font text-6xl font-black text-slate-900 leading-none">
-                {sw.word}
+                <HeartWordText
+                  word={sw.word}
+                  heartPart={sw.heartPart}
+                  isHeartWord={sw.isHeartWord}
+                />
               </div>
               <div className="text-2xl font-black text-sky-900 pt-1">{sw.meaningKr}</div>
             </div>
+
+            {sw.isHeartWord && sw.heartTipKr && (
+              <div className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#8f384c] bg-[#fdf5f7] border border-[#f0d5dc] rounded-2xl px-4 py-2">
+                <Heart className="w-4 h-4 text-[#e87a90] fill-[#e87a90] shrink-0" />
+                <span>{sw.heartTipKr}</span>
+              </div>
+            )}
 
             <div className="rounded-2xl bg-sky-50/90 border border-sky-100 px-4 py-3 text-sm">
               <div className="font-bold text-slate-900">{sw.exampleEn}</div>
@@ -1001,9 +1118,13 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
           setSightListenIdx((i) => i + 1);
           setSightListenPicked(null);
         } else {
-          setSightMeaningIdx(0);
-          setSightMeaningPicked(null);
-          setBeat("sight_meaning");
+          if (sightMemoryPairs.length >= 2) {
+            setBeat("sight_memory");
+          } else {
+            setSightMeaningIdx(0);
+            setSightMeaningPicked(null);
+            setBeat("sight_meaning");
+          }
         }
       }, 950);
     };
@@ -1011,11 +1132,9 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
     return (
       <div className="space-y-5">
         <div className="card-clear-glass rounded-3xl p-6 sm:p-8 max-w-2xl mx-auto text-center space-y-6">
-          <div className="flex items-center justify-between">
-            <span className="px-3 py-1 rounded-full bg-sky-100 text-sky-900 text-xs font-black">
-              3교시 · 소리 듣고 사이트워드 진주 찾기
-            </span>
-            <span className="px-3 py-1 rounded-full bg-white/80 text-sky-900 text-xs font-black">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-600">
+            <span>소리 듣고 찾기</span>
+            <span className="tabular-nums">
               {sightListenIdx + 1} / {sightQuizPool.listenQs.length}
             </span>
           </div>
@@ -1067,6 +1186,28 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
   }
 
   // ===========================================================================
+  // BEAT 3C: MEMORY FLIP MATCHING GAME (SIGHT WORDS)
+  // ===========================================================================
+  if (beat === "sight_memory" && sightMemoryPairs.length >= 2) {
+    return (
+      <div className="max-w-3xl mx-auto space-y-5">
+        <MemoryFlipGame
+          pairs={sightMemoryPairs}
+          title="카드 뒤집어 짝 맞추기"
+          subtitle="영어 단어와 알맞은 뜻을 뒤집어 짝을 찾아 보세요"
+          nextLabel="오늘 놀이 마치고 확인하기"
+          onComplete={(results) => {
+            for (const r of results) {
+              sightResultsRef.current.push({ word: r.word, ok: r.ok });
+            }
+            void finishDailySession();
+          }}
+        />
+      </div>
+    );
+  }
+
+  // ===========================================================================
   // BEAT 3C: SEE WORD & MATCH MEANING (SIGHT WORDS)
   // ===========================================================================
   if (beat === "sight_meaning" && sightQuizPool.meaningQs[sightMeaningIdx]) {
@@ -1092,11 +1233,9 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
     return (
       <div className="space-y-5">
         <div className="card-clear-glass rounded-3xl p-6 sm:p-8 max-w-2xl mx-auto text-center space-y-6">
-          <div className="flex items-center justify-between">
-            <span className="px-3 py-1 rounded-full bg-success-100 text-success-900 text-xs font-black">
-              3교시 · 사이트워드 뜻 찾기 퀴즈
-            </span>
-            <span className="px-3 py-1 rounded-full bg-white/80 text-sky-900 text-xs font-black">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-600">
+            <span>뜻 찾기</span>
+            <span className="tabular-nums">
               {sightMeaningIdx + 1} / {sightQuizPool.meaningQs.length}
             </span>
           </div>
@@ -1160,17 +1299,13 @@ export const PhonicsKindergartenStudio: React.FC<PhonicsKindergartenStudioProps>
         </div>
 
         <div className="space-y-2">
-          <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-amber-100 border border-amber-300 text-amber-950 text-xs font-black">
-            <Star className="w-4 h-4 text-amber-600" />
-            별 12개 획득!
-          </span>
           <h3 className="text-2xl font-black text-slate-900">
-            참 잘했어요, {user.name} 대원!
+            참 잘했어요, {user.name} 대원
           </h3>
           <p className="text-sm text-slate-600">
             {savingSession
               ? "오늘 학습한 음가와 사이트워드 기록을 저장하고 있어요..."
-              : sessionSavedMsg || "오늘의 파닉스·사이트워드 놀이를 완료했어요!"}
+              : sessionSavedMsg || "오늘의 파닉스·사이트워드 놀이를 완료했어요."}
           </p>
         </div>
 

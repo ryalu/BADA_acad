@@ -1,10 +1,13 @@
 /**
- * Developer Storybook Package Importer (`npm run books:import -- <dir> [--skip-ai-images] [--worksheets]`)
+ * Developer Storybook Package Importer (`npm run books:import -- <dir> [--skip-ai-images] [--worksheets] [--dry-run]`)
  *
- * Imports one folder (`book.json` + optional `cover.{jpg,png,webp}` & `page_01.{jpg,png,webp}`...)
- * or `--all` non-underscore folders under `data/books/`.
- * Prepared illustrations are stored as `source: "prepared"` and never overwritten by AI startup jobs.
- * Missing illustrations are optionally filled by the AI Art Director (or skipped with `--skip-ai-images`).
+ * Supports EITHER:
+ * - `book.json` (structured developer package)
+ * - `raw.md` / `raw.txt` / `book.txt` (human-friendly Korean template from `data/books/_원서_입력_양식.md`)
+ *
+ * Prepared illustrations (`cover.{jpg,png,webp}`, `page_01.{jpg,png,webp}`...) are stored as
+ * `source: "prepared"` and never overwritten by AI startup jobs.
+ * Missing illustrations follow the level-tiered illustration policy (`resolveLevelIllustrationPlan`).
  */
 
 const fs = require("node:fs");
@@ -17,6 +20,8 @@ const {
   savePreparedBookIllustrations,
   getOrCreateBookWorksheets
 } = require("../db");
+const { resolveLevelIllustrationPlan } = require("../ai-engine");
+const { parseRawBookFile, loadBookMetaFromDir, sortBookDirsTopologically } = require("./raw-book-parser");
 
 const IMAGE_EXTS = [".jpg", ".jpeg", ".png", ".webp"];
 
@@ -51,12 +56,7 @@ function resolvePreparedImageUrl(bookDir, explicitRef, fallbackStems = []) {
 
 async function importSingleBookDir(bookDir, flags) {
   const absDir = path.resolve(bookDir);
-  const jsonPath = path.join(absDir, "book.json");
-  if (!fs.existsSync(jsonPath)) {
-    throw new Error(`book.json을 찾을 수 없습니다: ${jsonPath}`);
-  }
-
-  const meta = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
+  const { sourceFile, meta } = loadBookMetaFromDir(absDir);
   const pagesInput = Array.isArray(meta.pages) ? meta.pages : [];
   const fullText =
     String(meta.full_text || "").trim() ||
@@ -68,7 +68,7 @@ async function importSingleBookDir(bookDir, flags) {
       .join("\n---\n");
 
   if (!meta.title || !fullText) {
-    throw new Error(`book.json에 title과 full_text(또는 pages)가 필요합니다: ${jsonPath}`);
+    throw new Error(`title과 full_text(또는 pages)가 필요합니다: ${sourceFile}`);
   }
 
   const preparedEntries = [];
@@ -101,53 +101,67 @@ async function importSingleBookDir(bookDir, flags) {
     }
   }
 
-  if (flags.dryRun) {
-    console.log(
-      `[DRY-RUN] ${meta.title} (${meta.level || "Level 2"}) | goal=${meta.learning_goal || "story_comprehension"} | pages=${pagesInput.length} | preparedArt=${preparedEntries.length}`
-    );
-    return;
-  }
-
   const artDir = {
     ...(meta.art_direction && typeof meta.art_direction === "object" ? meta.art_direction : {}),
     ...(preparedEntries.length > 0 ? { has_prepared_art: true } : {})
   };
+  if (artDir.inherit_from_book_id && flags.titleToIdMap) {
+    const mapped = flags.titleToIdMap.get(String(artDir.inherit_from_book_id).trim().toLowerCase());
+    if (mapped) artDir.inherit_from_book_id = mapped;
+  }
+  const illusPlan = resolveLevelIllustrationPlan(meta.level || "Level 2", pagesInput.length || 1, artDir);
 
-  const created = await createBook({
-    id: meta.id,
-    title: meta.title,
-    subtitle_kr: meta.subtitle_kr,
-    level: meta.level || "Level 2",
-    grade_recommended: meta.grade_recommended || "초등 1~3학년",
-    cover_theme: meta.cover_theme || "aqua",
-    learning_goal: meta.learning_goal || "story_comprehension",
-    pages: pagesInput,
-    art_direction: artDir,
-    full_text: fullText,
-    korean_text: meta.korean_text || ""
-  });
+  if (flags.dryRun) {
+    console.log(
+      `[DRY-RUN] ${meta.title} (${meta.level || "Level 2"}) | goal=${meta.learning_goal || "story_comprehension"} | pages=${pagesInput.length} | illusTier=${illusPlan.tier} (targets: ${illusPlan.targetPageIndices.join(",") || "cover_only"}, style: ${artDir.style_preset === "auto" || !artDir.style_preset ? illusPlan.defaultInteriorPreset : artDir.style_preset}) | preparedArt=${preparedEntries.length}`
+    );
+    return;
+  }
+
+  const created = await createBook(
+    {
+      id: meta.id,
+      title: meta.title,
+      subtitle_kr: meta.subtitle_kr,
+      level: meta.level || "Level 2",
+      grade_recommended: meta.grade_recommended || "초등 1~3학년",
+      cover_theme: meta.cover_theme || "aqua",
+      learning_goal: meta.learning_goal || "story_comprehension",
+      pages: pagesInput,
+      art_direction: artDir,
+      full_text: fullText,
+      korean_text: meta.korean_text || ""
+    },
+    { allowExternalLlm: !flags.noLlm }
+  );
 
   const bookId = created.book.id;
-  console.log(`📚 등록 완료: [${bookId}] ${created.book.title} (${created.book.learning_goal})`);
+  if (flags.titleToIdMap && created.book.title) {
+    flags.titleToIdMap.set(String(created.book.title).trim().toLowerCase(), bookId);
+  }
+  const inheritedLabel = created.book.art_direction?.inherit_from_book_id
+    ? ` | parent=${created.book.art_direction.inherit_from_book_id}`
+    : "";
+  console.log(`등록 완료: [${bookId}] ${created.book.title} (${created.book.level}, ${created.book.learning_goal}${inheritedLabel})`);
 
   if (preparedEntries.length > 0) {
     await savePreparedBookIllustrations(bookId, preparedEntries, artDir);
-    console.log(`   🖼️ 준비된 삽화/표지 ${preparedEntries.length}장 저장 완료`);
+    console.log(`   준비된 삽화/표지 ${preparedEntries.length}장 저장 완료`);
   }
 
-  const expectedSlots = 1 + (pagesInput.length || 1);
+  const expectedSlots = 1 + illusPlan.targetPageIndices.length;
   if (!flags.skipAiImages && (flags.forceAiImages || preparedEntries.length < expectedSlots)) {
     const aiRes = await ensureBookIllustrations(bookId, {
       force: Boolean(flags.forceAiImages || preparedEntries.length > 0),
       onlyIllustrations: true,
       overwritePrepared: false
     });
-    console.log(`   🎨 AI 삽화 보충 결과:`, aiRes);
+    console.log(`   AI 삽화 보충 결과:`, aiRes);
   }
 
   if (flags.worksheets) {
     await getOrCreateBookWorksheets(bookId, true);
-    console.log(`   📝 목적(${created.book.learning_goal}) 맞춤 학습지 생성 완료`);
+    console.log(`   목적(${created.book.learning_goal}) 맞춤 학습지 생성 완료`);
   }
 }
 
@@ -157,19 +171,23 @@ async function main() {
     all: rawArgs.includes("--all"),
     skipAiImages: rawArgs.includes("--skip-ai-images"),
     forceAiImages: rawArgs.includes("--force-ai-images"),
+    noLlm: rawArgs.includes("--no-llm"),
     worksheets: rawArgs.includes("--worksheets"),
-    dryRun: rawArgs.includes("--dry-run")
+    dryRun: rawArgs.includes("--dry-run"),
+    titleToIdMap: new Map()
   };
   const targets = rawArgs.filter((a) => !a.startsWith("--"));
 
   if (flags.all) {
     const baseDir = path.resolve(__dirname, "..", "data", "books");
     if (fs.existsSync(baseDir)) {
+      const discovered = [];
       for (const entry of fs.readdirSync(baseDir, { withFileTypes: true })) {
         if (entry.isDirectory() && !entry.name.startsWith("_")) {
-          targets.push(path.join(baseDir, entry.name));
+          discovered.push(path.join(baseDir, entry.name));
         }
       }
+      targets.push(...sortBookDirsTopologically(discovered));
     }
   }
 
@@ -182,7 +200,7 @@ async function main() {
   if (!flags.dryRun) {
     await initPostgresPoolIfConfigured();
     const info = getDbEngineInfo();
-    console.log(`🌊 [BADA Book Importer] DB Engine: ${info.engine.toUpperCase()}`);
+    console.log(`[BADA Book Importer] DB Engine: ${info.engine.toUpperCase()}`);
   }
 
   for (const dir of targets) {
@@ -192,7 +210,11 @@ async function main() {
   process.exit(0);
 }
 
-main().catch((err) => {
-  console.error("❌ [BADA Book Importer] 오류:", err.message || err);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((err) => {
+    console.error("[BADA Book Importer] 오류:", err.message || err);
+    process.exit(1);
+  });
+}
+
+module.exports = { parseRawBookFile };

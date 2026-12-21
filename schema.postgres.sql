@@ -561,3 +561,53 @@ CREATE INDEX IF NOT EXISTS idx_learning_reports_academy_period
   ON student_learning_reports (academy_id, period_type, period_key);
 
 ALTER TABLE student_recordings ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+
+-- ============================================================================
+-- PHASE 5: FULL 315 DOLCH SIGHT WORDS MASTER BANK & PROGRESS
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS dolch_sight_words (
+  id VARCHAR(80) PRIMARY KEY,
+  word VARCHAR(60) NOT NULL,
+  word_lower VARCHAR(60) NOT NULL UNIQUE,
+  category VARCHAR(24) NOT NULL,
+  category_label_kr VARCHAR(60) NOT NULL,
+  tier_order INTEGER NOT NULL,
+  sort_order INTEGER NOT NULL,
+  meaning_kr VARCHAR(120) NOT NULL,
+  short_meaning_kr VARCHAR(60) NOT NULL,
+  is_heart_word BOOLEAN NOT NULL DEFAULT FALSE,
+  heart_part VARCHAR(24) NOT NULL DEFAULT '',
+  heart_tip_kr VARCHAR(160) NOT NULL DEFAULT '',
+  example_en TEXT NOT NULL DEFAULT '',
+  example_kr TEXT NOT NULL DEFAULT '',
+  phonics_step INTEGER,
+  image_url TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_dolch_sight_words_cat
+  ON dolch_sight_words (category, sort_order);
+CREATE INDEX IF NOT EXISTS idx_dolch_sight_words_tier
+  ON dolch_sight_words (tier_order, sort_order);
+
+CREATE TABLE IF NOT EXISTS student_sight_word_progress (
+  user_id VARCHAR(80) PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  current_category VARCHAR(24) NOT NULL DEFAULT 'pre_k',
+  mastery_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  weak_words_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  daily_done_date VARCHAR(10),
+  daily_session_count INTEGER NOT NULL DEFAULT 0,
+  total_stars INTEGER NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================================
+-- PHASE 6: STANDALONE LIFE BASICS SESSION (5 THEMES)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS student_life_basics_progress (
+  user_id VARCHAR(80) PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  theme_stats_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  daily_done_date VARCHAR(10),
+  total_sessions INTEGER NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

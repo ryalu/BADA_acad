@@ -275,7 +275,17 @@ export type BookArtStylePreset =
   | "storybook_watercolor"
   | "claymation"
   | "adventure_comic"
-  | "cinematic_digital";
+  | "cinematic_digital"
+  | "sepia_ink_spot"
+  | "classic_pen_ink"
+  | "chapter_ornament";
+
+export type BookIllustrationDensity =
+  | "auto"
+  | "every_page"
+  | "chapter_spot"
+  | "minimal_ink"
+  | "cover_only";
 
 export interface BookPageBlueprint {
   page_index: number;
@@ -286,6 +296,7 @@ export interface BookPageBlueprint {
 
 export interface BookArtDirection {
   style_preset?: BookArtStylePreset;
+  illustration_density?: BookIllustrationDensity;
   character_note?: string;
   inherit_from_book_id?: string;
   art_style_bible?: string;
@@ -896,7 +907,62 @@ export interface StudentGrammarState {
   bookGrammar: BookGrammarData;
 }
 
-export type PhonicsTrackMode = "phonics" | "grammar";
+export type PhonicsTrackMode = "phonics" | "sight_words" | "grammar";
+
+export type DolchCategoryKey =
+  | "pre_k"
+  | "kindergarten"
+  | "grade_1"
+  | "grade_2"
+  | "grade_3"
+  | "nouns";
+
+export interface DolchCategoryProgress {
+  key: DolchCategoryKey;
+  labelKr: string;
+  shortLabelKr: string;
+  tierOrder: number;
+  total: number;
+  masteredCount: number;
+  practicingCount: number;
+  seenCount: number;
+  unseenCount: number;
+  passed: boolean;
+  bestScore: number;
+  passedAt?: string | null;
+}
+
+export interface DolchSummary {
+  total: number;
+  masteredCount: number;
+  practicingCount: number;
+  unseenCount: number;
+  masteredPct: number;
+  passedCategoryCount: number;
+  totalCategories: number;
+  currentCategory: DolchCategoryKey;
+  allMastered: boolean;
+  categories: DolchCategoryProgress[];
+}
+
+export interface SightWordCatalogItem {
+  id: string;
+  word: string;
+  word_lower: string;
+  category: DolchCategoryKey;
+  category_label_kr: string;
+  tier_order: number;
+  sort_order: number;
+  meaning_kr: string;
+  short_meaning_kr: string;
+  is_heart_word: boolean;
+  heart_part: string;
+  heart_tip_kr: string;
+  example_en: string;
+  example_kr: string;
+  phonics_step: number | null;
+  image_url: string | null;
+}
 
 export interface SightWordMasteryEntry {
   box: number;
@@ -904,6 +970,7 @@ export interface SightWordMasteryEntry {
   correct: number;
   wrong: number;
   streak: number;
+  fast_hits?: number;
   last_date?: string | null;
 }
 
@@ -928,7 +995,12 @@ export interface PhonicsStepTestRecord {
   book_id: string;
   score_pct: number;
   passed: boolean;
-  outcome: "next_step" | "graduated_grammar" | "same_step_next_book" | "retry_review";
+  outcome:
+    | "next_step"
+    | "enter_sight_words"
+    | "graduated_grammar"
+    | "same_step_next_book"
+    | "retry_review";
   missed_phonemes: string[];
   missed_sight_words: string[];
   tested_at: string;
@@ -954,12 +1026,18 @@ export interface StudentPhonicsProgress {
 }
 
 export interface DailySightWordItem {
+  id?: string;
   word: string;
   step: number;
   isBookCore: boolean;
   dolchGroup: string;
+  category?: DolchCategoryKey | string;
+  categoryLabelKr?: string;
   meaningKr: string;
   shortMeaningKr: string;
+  isHeartWord?: boolean;
+  heartPart?: string;
+  heartTipKr?: string;
   exampleEn: string;
   exampleKr: string;
   imageUrl: string | null;
@@ -969,6 +1047,7 @@ export interface DailySightWordItem {
   correct: number;
   wrong: number;
   streak: number;
+  fast_hits?: number;
   last_date?: string | null;
   queueRole: "weak" | "review" | "new" | "practice";
 }
@@ -988,10 +1067,16 @@ export interface StudentPhonicsState {
     totalSightWords: number;
     masteredPct: number;
   };
+  dolchSummary?: DolchSummary;
 }
 
 export interface PhonicsStepTestResult {
-  outcome: "next_step" | "graduated_grammar" | "same_step_next_book" | "retry_review";
+  outcome:
+    | "next_step"
+    | "enter_sight_words"
+    | "graduated_grammar"
+    | "same_step_next_book"
+    | "retry_review";
   passed: boolean;
   scorePct: number;
   testedStep: number;
@@ -1001,6 +1086,17 @@ export interface PhonicsStepTestResult {
   nextBookId: string | null;
   missedPhonemes: string[];
   missedSightWords: string[];
+  state: StudentPhonicsState;
+  user: StudentUser;
+}
+
+export interface SightWordCategoryTestResult {
+  outcome: "next_category" | "graduated_grammar" | "retry_category";
+  passed: boolean;
+  scorePct: number;
+  category: DolchCategoryKey;
+  nextCategory: DolchCategoryKey;
+  graduatedToGrammar: boolean;
   state: StudentPhonicsState;
   user: StudentUser;
 }
@@ -1285,6 +1381,37 @@ export interface PublicReportPayload {
   } | null;
   shared_at: string | null;
   updated_at: string | null;
+}
+
+export type LifeBasicsThemeId =
+  | "everyday"
+  | "feelings"
+  | "opposites"
+  | "numbers"
+  | "positions"
+  | "calendar"
+  | "clock"
+  | "classroom"
+  | "punctuation"
+  | "math_money";
+
+export interface LifeBasicsThemeStat {
+  sessions: number;
+  best_score: number;
+  mastered?: boolean;
+  last_date?: string | null;
+}
+
+export interface StudentLifeBasicsProgress {
+  user_id: string;
+  theme_stats: Record<string, LifeBasicsThemeStat>;
+  daily_done_date?: string | null;
+  total_sessions: number;
+  completed_theme_count: number;
+  mastered_theme_count?: number;
+  total_themes?: number;
+  current_theme_id?: LifeBasicsThemeId;
+  updated_at?: string;
 }
 
 

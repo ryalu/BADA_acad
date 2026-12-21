@@ -113,7 +113,16 @@ function renderThumbImg(
 }
 
 function renderPhonicsStyledWord(item: PrintableVocabItem): string {
-  const w = item.displayWord || item.word;
+  const baseWord = item.word || item.displayWord;
+  const display = item.displayWord || item.word;
+  const w =
+    typeof item.phonicsStart === "number" &&
+    typeof item.phonicsEnd === "number" &&
+    item.phonicsEnd > item.phonicsStart &&
+    item.phonicsEnd <= baseWord.length &&
+    display.toLowerCase() === baseWord.toLowerCase()
+      ? display
+      : baseWord;
   if (
     typeof item.phonicsStart === "number" &&
     typeof item.phonicsEnd === "number" &&
@@ -125,7 +134,7 @@ function renderPhonicsStyledWord(item: PrintableVocabItem): string {
     const post = w.slice(item.phonicsEnd);
     return `${escHtml(pre)}<span class="phonics-hl">${escHtml(mid)}</span>${escHtml(post)}`;
   }
-  return escHtml(w);
+  return escHtml(display);
 }
 
 interface SheetHeaderMetaOptions {
@@ -189,6 +198,7 @@ function wrapSheetPage(
   }
   const popoUrl = resolveAssetUrl("/assets/popo-3d.jpg", origin);
   const headerTitle = [opts.unitTitleKr, opts.setLabelKr].filter(Boolean).join(" · ");
+  const isAnswerKey = draft.badgeText.includes("정답지");
 
   return `
     <section class="sheet-page">
@@ -202,7 +212,7 @@ function wrapSheetPage(
         </div>
         <div class="header-right">
           <span class="mission-pill">${escHtml(draft.badgeText)}</span>
-          ${renderNameAndScoreMeta(opts, Boolean(draft.isTest), draft.testTotal || opts.itemCount)}
+          ${isAnswerKey ? "" : renderNameAndScoreMeta(opts, Boolean(draft.isTest), draft.testTotal || opts.itemCount)}
         </div>
       </header>
 
@@ -216,10 +226,9 @@ function wrapSheetPage(
       </main>
 
       <footer class="sheet-footer">
-        <div class="footer-left">BADA 영어 학원 · 바다 단어 탐험</div>
+        <div class="footer-left">${isAnswerKey ? "BADA 영어 학원 · 교사용 정답지" : "BADA 영어 학원 · 바다 단어 탐험"}</div>
         <div class="footer-center">
-          <span class="check-label">복습 체크</span>
-          ${SEASHELL_SVG}${SEASHELL_SVG}${SEASHELL_SVG}
+          ${isAnswerKey ? "" : `<span class="check-label">복습 체크</span>${SEASHELL_SVG}${SEASHELL_SVG}${SEASHELL_SVG}`}
         </div>
         <div class="footer-page">${pageIdx + 1} / ${totalPages}</div>
       </footer>
@@ -242,8 +251,11 @@ function renderAtlasTracePages(
       .map((item, i) => {
         const num = pIdx * 5 + i + 1;
         const thumb = showPictures ? renderThumbImg(item.imageUrl, item.word, origin, 56) : "";
+        const isSuffix = item.affixInfo?.affixType === "suffix";
         const meaningDisplay = item.affixInfo
-          ? `${item.affixInfo.affix} (${item.affixInfo.affixMeaningKr}) + ${item.affixInfo.rootWord} (${item.affixInfo.rootMeaningKr}) → ${item.meaningKr}`
+          ? isSuffix
+            ? `${item.affixInfo.rootWord} (${item.affixInfo.rootMeaningKr}) + ${item.affixInfo.affix} (${item.affixInfo.affixMeaningKr}) → ${item.meaningKr}`
+            : `${item.affixInfo.affix} (${item.affixInfo.affixMeaningKr}) + ${item.affixInfo.rootWord} (${item.affixInfo.rootMeaningKr}) → ${item.meaningKr}`
           : item.meaningKr;
 
         return `
@@ -267,10 +279,10 @@ function renderAtlasTracePages(
                 ${renderRuledSvgBlock({
                   text: item.word,
                   showShadow: true,
-                  fontSize: 22,
-                  maxChars: 20,
+                  fontSize: 27,
+                  maxChars: 18,
                   minLines: 1,
-                  svgWidth: 270,
+                  svgWidth: 225,
                   theme: BADA_THEME
                 })}
               </div>
@@ -278,10 +290,10 @@ function renderAtlasTracePages(
                 ${renderRuledSvgBlock({
                   text: "",
                   showShadow: false,
-                  fontSize: 22,
-                  maxChars: 20,
+                  fontSize: 27,
+                  maxChars: 18,
                   minLines: 1,
-                  svgWidth: 270,
+                  svgWidth: 225,
                   theme: BADA_THEME
                 })}
               </div>
@@ -441,10 +453,11 @@ function renderMissingPearlsPages(
       .map((item, i) => {
         const num = pIdx * 8 + i + 1;
         const { masked, missingChars } = buildMissingLetterMask(item, 503 + num * 7);
+        const formattedMissing = missingChars.split("").join(", ");
         answerRows.push({
           num,
           prompt: `${masked} (${item.meaningKr})`,
-          answer: `${item.word} (${missingChars})`
+          answer: `${item.word} (${formattedMissing})`
         });
         const thumb = showPictures ? renderThumbImg(item.imageUrl, item.word, origin, 42) : "";
         const charCells = masked
@@ -472,10 +485,10 @@ function renderMissingPearlsPages(
               ${renderRuledSvgBlock({
                 text: "",
                 showShadow: false,
-                fontSize: 21,
-                maxChars: 18,
+                fontSize: 26,
+                maxChars: 16,
                 minLines: 1,
-                svgWidth: 250,
+                svgWidth: 215,
                 theme: BADA_THEME
               })}
             </div>
@@ -535,10 +548,10 @@ function renderShellScramblePages(
               ${renderRuledSvgBlock({
                 text: "",
                 showShadow: false,
-                fontSize: 22,
-                maxChars: 18,
+                fontSize: 26,
+                maxChars: 16,
                 minLines: 1,
-                svgWidth: 250,
+                svgWidth: 215,
                 theme: BADA_THEME
               })}
             </div>
@@ -573,23 +586,35 @@ function renderWordHuntPages(
         .map((item, i) => {
           const num = pIdx * 6 + i + 1;
           const af = item.affixInfo;
+          const isSuffix = af?.affixType === "suffix";
           const eqPrompt = af
-            ? `${af.affix} (${af.affixMeaningKr}) + ${af.rootWord} (${af.rootMeaningKr})`
+            ? isSuffix
+              ? `${af.rootWord} (${af.rootMeaningKr}) + ${af.affix} (${af.affixMeaningKr})`
+              : `${af.affix} (${af.affixMeaningKr}) + ${af.rootWord} (${af.rootMeaningKr})`
             : item.meaningKr;
           answerRows.push({
             num,
             prompt: eqPrompt,
             answer: `${item.word} (${item.meaningKr})`
           });
-          return `
-            <div class="affix-card">
-              <div class="affix-eq">
-                <span class="num-badge-sm">${num}</span>
+          const eqHtml = isSuffix
+            ? `
+                <span class="root-pill">${escHtml(af?.rootWord || item.word)}</span>
+                <span class="affix-sub">(${escHtml(af?.rootMeaningKr || "")})</span>
+                <span class="affix-op">+</span>
+                <span class="affix-pill">${escHtml(af?.affix || "")}</span>
+                <span class="affix-sub">(${escHtml(af?.affixMeaningKr || "")})</span>`
+            : `
                 <span class="affix-pill">${escHtml(af?.affix || "")}</span>
                 <span class="affix-sub">(${escHtml(af?.affixMeaningKr || "")})</span>
                 <span class="affix-op">+</span>
                 <span class="root-pill">${escHtml(af?.rootWord || item.word)}</span>
-                <span class="affix-sub">(${escHtml(af?.rootMeaningKr || "")})</span>
+                <span class="affix-sub">(${escHtml(af?.rootMeaningKr || "")})</span>`;
+          return `
+            <div class="affix-card">
+              <div class="affix-eq">
+                <span class="num-badge-sm">${num}</span>
+                ${eqHtml}
                 <span class="affix-op">=</span>
                 <span class="affix-meaning">${escHtml(item.meaningKr)}</span>
               </div>
@@ -597,8 +622,8 @@ function renderWordHuntPages(
                 ${renderRuledSvgBlock({
                   text: "",
                   showShadow: false,
-                  fontSize: 21,
-                  maxChars: 24,
+                  fontSize: 26,
+                  maxChars: 22,
                   minLines: 1,
                   svgWidth: 340,
                   theme: BADA_THEME
@@ -624,12 +649,38 @@ function renderWordHuntPages(
 
   // Stage 1 / Stage 2: Treasure Chest Length Sorting + ABC Quest (up to 12/page)
   const pages = chunkArray(items, 12);
-  return pages.map((slice) => {
+  const answerRows: Array<{ num: number; prompt: string; answer: string }> = [];
+  const drafts = pages.map((slice, pIdx) => {
+    const cleanLen = (w: string) => String(w || "").replace(/[^a-zA-Z]/g, "").length;
+    const small = slice.filter((it) => cleanLen(it.word) <= 4);
+    const medium = slice.filter((it) => cleanLen(it.word) >= 5 && cleanLen(it.word) <= 6);
+    const large = slice.filter((it) => cleanLen(it.word) >= 7);
+    const sortedByLen = [...slice].sort((a, b) => cleanLen(a.word) - cleanLen(b.word));
+    const minLen = sortedByLen[0] ? cleanLen(sortedByLen[0].word) : 0;
+    const maxLen = sortedByLen[sortedByLen.length - 1]
+      ? cleanLen(sortedByLen[sortedByLen.length - 1].word)
+      : 0;
+    const shortest = slice.filter((it) => cleanLen(it.word) === minLen).map((it) => it.displayWord);
+    const longest = slice.filter((it) => cleanLen(it.word) === maxLen).map((it) => it.displayWord);
+    const firstAlpha = [...slice]
+      .sort((a, b) => a.word.localeCompare(b.word))[0]?.displayWord || "";
+    const prefix = pages.length > 1 ? `[${pIdx + 1}쪽] ` : "";
+    answerRows.push({
+      num: pIdx * 4 + 1,
+      prompt: `${prefix}1~4글자 / 5~6글자 / 7글자+`,
+      answer: `${small.map((x) => x.displayWord).join(", ") || "-"} | ${medium.map((x) => x.displayWord).join(", ") || "-"} | ${large.map((x) => x.displayWord).join(", ") || "-"}`
+    });
+    answerRows.push({
+      num: pIdx * 4 + 2,
+      prompt: `${prefix}가장 짧은 / 긴 / ABC 첫 번째`,
+      answer: `${shortest.join(", ")} / ${longest.join(", ")} / ${firstAlpha}`
+    });
+
     const bankChips = slice
       .map((it) => `<span class="bank-chip">${escHtml(it.displayWord)}</span>`)
       .join("");
 
-    const makeChest = (title: string, desc: string) => `
+    const makeChest = (title: string, desc: string, lineCount: number) => `
       <div class="chest-card">
         <div class="chest-head">
           ${CHEST_SVG}
@@ -639,10 +690,7 @@ function renderWordHuntPages(
           </div>
         </div>
         <div class="chest-lines">
-          <div class="chest-line"></div>
-          <div class="chest-line"></div>
-          <div class="chest-line"></div>
-          <div class="chest-line"></div>
+          ${Array.from({ length: Math.max(4, lineCount) }).map(() => `<div class="chest-line"></div>`).join("")}
         </div>
       </div>
     `;
@@ -654,9 +702,9 @@ function renderWordHuntPages(
         <div class="hunt-wrap">
           <div class="hunt-bank">${bankChips}</div>
           <div class="chest-grid">
-            ${makeChest("작은 상자 (1~4글자)", "짧은 단어들을 모아요")}
-            ${makeChest("중간 상자 (5~6글자)", "중간 길이 단어들을 모아요")}
-            ${makeChest("큰 상자 (7글자 이상)", "긴 단어들을 모아요")}
+            ${makeChest("작은 상자 (1~4글자)", "짧은 단어들을 모아요", small.length + 1)}
+            ${makeChest("중간 상자 (5~6글자)", "중간 길이 단어들을 모아요", medium.length + 1)}
+            ${makeChest("큰 상자 (7글자 이상)", "긴 단어들을 모아요", large.length + 1)}
           </div>
           <div class="bonus-quest">
             <div class="bonus-row"><span>1. 가장 글자가 짧은 단어:</span><span class="bonus-blank"></span></div>
@@ -667,6 +715,11 @@ function renderWordHuntPages(
       `
     };
   });
+
+  if (answerRows.length > 0) {
+    answers.push({ sectionTitle: "활동 6 · 보물 상자 분류 정답", kind: "pairs", rows: answerRows });
+  }
+  return drafts;
 }
 
 function renderPopoQuizPages(
@@ -743,10 +796,10 @@ function renderFoldCheckPages(items: PrintableVocabItem[]): PageDraft[] {
               ${renderRuledSvgBlock({
                 text: "",
                 showShadow: false,
-                fontSize: 18,
-                maxChars: 18,
+                fontSize: 24,
+                maxChars: 14,
                 minLines: 1,
-                svgWidth: 210,
+                svgWidth: 165,
                 theme: BADA_THEME
               })}
             </td>
@@ -815,7 +868,9 @@ function renderTestPages(
   const ansSubtitle = `${roundPrefix}${typeLabel} (${orderTag}) 채점 정답지${
     extra?.answerSubtitleSuffix ? ` · ${extra.answerSubtitleSuffix}` : ""
   }`;
-  const perPage = cols === 2 ? 40 : 20;
+  const lineStyle: VocabTestLineStyle = opts.lineStyle || "single";
+  const isRuled4 = lineStyle === "ruled4";
+  const perPage = isRuled4 ? (cols === 2 ? 24 : 14) : (cols === 2 ? 32 : 18);
   const pages = chunkArray(orderedItems, perPage);
   const answerDrafts: PageDraft[] = [];
 
@@ -863,7 +918,17 @@ function renderTestPages(
             <td class="tt-ans">${
               showAnswers
                 ? `<span class="${askSpelling ? "tt-ans-en" : "tt-ans-kr"}">${escHtml(answerText)}</span>`
-                : ""
+                : isRuled4 && askSpelling
+                  ? renderRuledSvgBlock({
+                      text: "",
+                      showShadow: false,
+                      fontSize: compact ? 22 : 26,
+                      maxChars: 18,
+                      minLines: 1,
+                      svgWidth: compact ? 155 : 230,
+                      theme: BADA_THEME
+                    })
+                  : ""
             }</td>
           </tr>
         `;
@@ -1023,7 +1088,8 @@ export function buildVocabWorksheetHtml(options: PrintVocabWorksheetOptions): st
 
   const duplexMode: VocabTestDuplexMode = options.duplexMode || "none";
   const cols = options.testColumns || 2;
-  const perPage = cols === 2 ? 40 : 20;
+  const lineStyle: VocabTestLineStyle = options.lineStyle || "single";
+  const perPage = lineStyle === "ruled4" ? (cols === 2 ? 24 : 14) : (cols === 2 ? 32 : 18);
   const isSinglePageTest = items.length > 0 && items.length <= perPage;
   const hasDuplexBack = options.documentMode === "test" && duplexMode !== "none" && isSinglePageTest;
 
@@ -1118,6 +1184,7 @@ export function buildVocabWorksheetHtml(options: PrintVocabWorksheetOptions): st
   if (
     options.documentMode === "test" &&
     duplexMode !== "none" &&
+    isSinglePageTest &&
     options.includeAnswerKey &&
     drafts.length % 2 === 1
   ) {
@@ -1331,6 +1398,23 @@ export function buildSpecialFormsTestHtml(options: PrintSpecialFormsOptions): st
     });
   }
 
+  if (
+    options.duplexMode &&
+    options.duplexMode !== "none" &&
+    options.includeAnswerKey
+  ) {
+    const answerPagesCount = pages.length;
+    const frontPageCount = Math.max(0, drafts.length - answerPagesCount);
+    if (frontPageCount % 2 === 1) {
+      drafts.splice(frontPageCount, 0, {
+        badgeText: "",
+        subtitleKr: "",
+        bodyHtml: "",
+        isBlankBack: true
+      });
+    }
+  }
+
   const totalPages = Math.max(1, drafts.length);
   const metaOpts: SheetHeaderMetaOptions = {
     unitTitleKr: `${categoryTitleKr} · ${deck.short_label_kr}`,
@@ -1374,7 +1458,7 @@ function wrapFullPrintDocument(
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Andika:wght@400;700&family=Fredoka:wght@600;700&family=Gowun+Dodum&family=Jua&display=swap" rel="stylesheet">
 <style>
-  @page { size: A4 portrait; margin: 9mm; }
+  @page { size: A4 portrait; margin: 7mm; }
   * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body {
     margin: 0;
@@ -1408,16 +1492,16 @@ function wrapFullPrintDocument(
     cursor: pointer;
   }
   .sheet-page {
-    width: 184mm;
-    height: 268mm;
+    width: 194mm;
+    height: 280mm;
     margin: 12px auto;
-    padding: 7.5mm 8.5mm;
+    padding: 6mm 7mm;
     background: #ffffff;
     border-radius: 8px;
     box-shadow: 0 4px 18px rgba(15, 23, 42, 0.12);
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
+    justify-content: flex-start;
     overflow: hidden;
     page-break-after: always;
   }
@@ -1536,7 +1620,7 @@ function wrapFullPrintDocument(
 
   svg.ruled-svg { display: block; width: 100%; height: auto; overflow: visible; }
   svg.ruled-svg text.trace-svg-text {
-    font-family: "Andika", sans-serif; font-weight: 400; fill: rgba(100, 116, 139, 0.28); letter-spacing: 0.015em;
+    font-family: "Andika", sans-serif; font-weight: 400; fill: rgba(71, 85, 105, 0.36); letter-spacing: 0.015em;
   }
 
   /* 1. Atlas Trace */
@@ -1555,7 +1639,7 @@ function wrapFullPrintDocument(
   .atlas-lines { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 
   /* 2. Wave Match */
-  .match-grid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; column-gap: 48px; align-content: flex-start; align-items: start; }
+  .match-grid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; column-gap: 82px; align-content: flex-start; align-items: start; }
   .match-col { display: flex; flex-direction: column; justify-content: flex-start; gap: 14px; }
   .match-card {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -1599,7 +1683,7 @@ function wrapFullPrintDocument(
   .pearl-left { display: flex; align-items: center; gap: 10px; }
   .pearl-cells { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
   .pearl-char { font-family: "Andika", sans-serif; font-size: 21px; font-weight: 700; color: #0f172a; line-height: 1; }
-  .pearl-blank { display: inline-block; width: 20px; height: 22px; border-radius: 999px; border: 2px solid #0284c7; background: #f0f9ff; }
+  .pearl-blank { display: inline-block; width: 29px; height: 31px; border-radius: 8px; border: 2px solid #0284c7; background: #f0f9ff; }
   .pearl-space { display: inline-block; width: 9px; }
   .pearl-kr { font-size: 13.5px; font-weight: 700; color: #475569; margin-top: 3px; }
 
@@ -1638,7 +1722,7 @@ function wrapFullPrintDocument(
   .chest-title { font-size: 13.5px; font-weight: 800; color: #92400e; }
   .chest-desc { font-size: 11px; font-weight: 700; color: #b45309; }
   .chest-lines { flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; }
-  .chest-line { height: 22px; border-bottom: 1.5px dashed #cbd5e1; }
+  .chest-line { height: 30px; border-bottom: 1.5px dashed #cbd5e1; }
   .bonus-quest {
     border: 1.6px solid #cbd5e1; border-radius: 14px; padding: 10px 14px; background: #ffffff;
     display: flex; flex-direction: column; gap: 8px;
@@ -1697,10 +1781,10 @@ function wrapFullPrintDocument(
     font-size: 12px; font-weight: 800; padding: 5px 6px; text-align: center;
   }
   .test-table td {
-    border: 1px solid #94a3b8; padding: 3px 7px; vertical-align: middle; height: 36px; background: #ffffff;
+    border: 1px solid #94a3b8; padding: 4px 8px; vertical-align: middle; height: 46px; background: #ffffff;
   }
   .test-table tbody tr:nth-child(even) td { background: #fafcff; }
-  .test-table-compact td { height: 35px; padding: 2px 6px; }
+  .test-table-compact td { height: 42px; padding: 3px 7px; }
   .test-table .tt-no {
     width: 38px; text-align: center; font-family: "Fredoka", sans-serif;
     font-size: 12.5px; font-weight: 700; color: #475569;
@@ -1725,10 +1809,10 @@ function wrapFullPrintDocument(
     font-size: 12px; font-weight: 800; padding: 6px 5px; text-align: center;
   }
   .forms-table td {
-    border: 1px solid #94a3b8; padding: 4px 7px; vertical-align: middle; height: 42px; background: #ffffff;
+    border: 1px solid #94a3b8; padding: 5px 7px; vertical-align: middle; height: 48px; background: #ffffff;
   }
   .forms-table tbody tr:nth-child(even) td { background: #fafcff; }
-  .forms-table-dense td { height: 36px; padding: 2px 6px; }
+  .forms-table-dense td { height: 42px; padding: 4px 6px; }
   .forms-table-5col th { font-size: 11px; padding: 6px 4px; }
   .forms-table-5col td { height: 58px; padding: 5px 6px; }
   .forms-table .forms-no {
@@ -1783,7 +1867,7 @@ function wrapFullPrintDocument(
   @media print {
     body { background: #ffffff; }
     .no-print { display: none !important; }
-    .sheet-page { margin: 0; box-shadow: none; border-radius: 0; width: 100%; height: 268mm; }
+    .sheet-page { margin: 0; box-shadow: none; border-radius: 0; width: 100%; height: 280mm; }
     .sheet-page:last-child { page-break-after: auto; }
   }
 </style>

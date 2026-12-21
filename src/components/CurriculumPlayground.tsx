@@ -77,14 +77,15 @@ export const CurriculumPlayground: React.FC<CurriculumPlaygroundProps> = ({
     setSubview(initialSubview);
   }, [initialSubview]);
 
-  // Defensive Phonics -> Grammar curriculum gate: redirect phonics-track students back from grammar hub
+  // Defensive Phonics/SightWords -> Grammar curriculum gate: redirect pre-grammar students back from grammar hub
   useEffect(() => {
     if (subview !== "hub" || !user?.id) return;
     let cancelled = false;
     fetch(`/api/phonics/state?userId=${encodeURIComponent(user.id)}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!cancelled && data?.ok && data?.progress?.track_mode === "phonics") {
+        const mode = data?.progress?.track_mode;
+        if (!cancelled && data?.ok && (mode === "phonics" || mode === "sight_words")) {
           setSubview("kindergarten_phonics");
         }
       })

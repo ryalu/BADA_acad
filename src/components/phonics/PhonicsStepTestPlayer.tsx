@@ -431,12 +431,13 @@ export const PhonicsStepTestPlayer: React.FC<PhonicsStepTestPlayerProps> = ({
     const nextBook =
       result.nextBookId ? getPhonicsBookByStepIdx(result.nextStep, result.nextBookIdx) : null;
     const isGrad = result.outcome === "graduated_grammar";
+    const isEnterSight = result.outcome === "enter_sight_words";
     const isNextStep = result.outcome === "next_step";
     const isSameStepNext = result.outcome === "same_step_next_book";
 
     return (
       <div className="card-clear-glass rounded-3xl p-6 sm:p-10 max-w-2xl mx-auto text-center space-y-6">
-        <div className="relative mx-auto w-32 h-32 rounded-full border-4 border-white shadow-xl bg-gradient-to-br from-sky-100 to-cyan-50 flex items-center justify-center overflow-hidden">
+        <div className="relative mx-auto w-32 h-32 rounded-full border-4 border-white shadow-xl bg-sky-50 flex items-center justify-center overflow-hidden">
           <img
             src="/assets/popo-3d.jpg"
             alt="포포"
@@ -466,28 +467,31 @@ export const PhonicsStepTestPlayer: React.FC<PhonicsStepTestPlayerProps> = ({
           </span>
 
           <h2 className="text-2xl sm:text-3xl font-black text-slate-900 leading-tight">
-            {isGrad && "파닉스 Step 1~4 완전 정복! 이제 문장·문법 탐험이 열렸어요!"}
+            {isGrad && "파닉스 Step 1~4 완전 정복! 이제 문장·문법 탐험이 열렸어요."}
+            {isEnterSight && "파닉스 Step 1~4를 모두 마쳤어요. 이제 사이트워드 마스터로 넘어가요."}
             {isNextStep &&
-              `축하해요! Step ${result.nextStep}의 첫 번째 책 《${nextBook?.title}》이 열렸어요!`}
+              `축하해요! Step ${result.nextStep}의 첫 번째 책 《${nextBook?.title}》이 열렸어요.`}
             {isSameStepNext &&
-              `이번엔 같은 Step ${result.nextStep}의 새 책 《${nextBook?.title}》으로 함께 복습해요!`}
+              `이번엔 같은 Step ${result.nextStep}의 새 책 《${nextBook?.title}》으로 함께 복습해요.`}
             {result.outcome === "retry_review" &&
-              `Step ${result.testedStep} 마지막 책까지 완주했어요! 헷갈린 소리만 한 번 더 익혀볼까요?`}
+              `Step ${result.testedStep} 마지막 책까지 완주했어요. 헷갈린 소리만 한 번 더 익혀볼까요?`}
           </h2>
 
           <p className="text-sm text-slate-600 max-w-lg mx-auto leading-relaxed">
             {isGrad &&
-              "알파벳 모든 음가와 필수 사이트워드를 훌륭하게 익혔어요. 이제 BADA 문법 Stage 1 첫 수업을 시작할 준비가 끝났어요!"}
+              "알파벳 모든 음가와 필수 사이트워드를 훌륭하게 익혔어요. 이제 BADA 문법 Stage 1 첫 수업을 시작할 준비가 끝났어요."}
+            {isEnterSight &&
+              "필수 사이트워드 6단계를 모두 통과하면 문장·문법 탐험이 자동으로 열립니다."}
             {isNextStep &&
               `새로운 짝꿍 원서 《${nextBook?.title}(${nextBook?.subtitle_kr})》가 '오늘의 원서'에 자동으로 배정되었어요.`}
             {isSameStepNext &&
-              `아직 헷갈린 음가·사이트워드를 내일 놀이에서 다시 챙겨주며 새 이야기 《${nextBook?.title}》로 즐겁게 다져요!`}
+              `아직 헷갈린 음가·사이트워드를 내일 놀이에서 다시 챙겨주며 새 이야기 《${nextBook?.title}》로 즐겁게 다져요.`}
             {result.outcome === "retry_review" &&
               "아래에서 헷갈렸던 음가와 사이트워드를 한 번씩 눌러 들어보고 다시 테스트에 도전해 보세요."}
           </p>
         </div>
 
-        {nextBook && !isGrad && (
+        {nextBook && !isGrad && !isEnterSight && (
           <div className="rounded-2xl bg-white/80 border border-sky-200 p-4 flex items-center gap-4 text-left max-w-md mx-auto shadow-xs">
             <img
               src={`/assets/phonics-books/${nextBook.id}_cover.webp`}
@@ -548,17 +552,26 @@ export const PhonicsStepTestPlayer: React.FC<PhonicsStepTestPlayerProps> = ({
             <button
               type="button"
               onClick={onOpenGrammarAfterGraduate}
-              className="px-6 py-3.5 rounded-2xl btn-water-glass text-sm font-extrabold inline-flex items-center gap-2"
+              className="px-6 py-3.5 rounded-2xl btn-water-glass text-sm font-extrabold inline-flex items-center gap-2 cursor-pointer"
             >
               <Award className="w-4 h-4" />
               문장·문법 Stage 1 시작하기
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          ) : isEnterSight ? (
+            <button
+              type="button"
+              onClick={onBack}
+              className="px-7 py-3.5 rounded-2xl btn-water-glass text-sm font-extrabold inline-flex items-center gap-2 cursor-pointer"
+            >
+              사이트워드 학습 시작하기
               <ArrowRight className="w-4 h-4" />
             </button>
           ) : (
             <button
               type="button"
               onClick={onOpenBookReader}
-              className="px-6 py-3.5 rounded-2xl btn-water-glass text-sm font-extrabold inline-flex items-center gap-2"
+              className="px-6 py-3.5 rounded-2xl btn-water-glass text-sm font-extrabold inline-flex items-center gap-2 cursor-pointer"
             >
               <BookOpen className="w-4 h-4" />
               새 짝꿍 원서 펼치기

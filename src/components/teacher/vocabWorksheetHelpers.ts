@@ -173,8 +173,10 @@ export function buildMissingLetterMask(
         maskSet.add(idx);
       }
     }
-    if (maskSet.size === 0 && letterIndices.length > 0) {
+    if (maskSet.size === 0 && letterIndices.length >= 2) {
       maskSet.add(letterIndices[Math.min(1, letterIndices.length - 1)]);
+    } else if (maskSet.size === 0 && letterIndices.length === 1) {
+      maskSet.add(letterIndices[0]);
     }
   }
 
@@ -220,11 +222,18 @@ export function buildQuizOptions(
 ): string[] {
   const target = item.displayWord || item.word;
   const targetLower = target.toLowerCase();
+  const targetMeaningNorm = String(item.meaningKr || "").trim().toLowerCase();
   const initial = targetLower[0] || "";
 
   const candidates = (pool || [])
-    .map((p) => p.displayWord || p.word)
-    .filter((w) => w && w.toLowerCase() !== targetLower);
+    .filter((p) => {
+      const w = String(p.displayWord || p.word || "").trim();
+      if (!w || w.toLowerCase() === targetLower) return false;
+      const mNorm = String(p.meaningKr || "").trim().toLowerCase();
+      if (targetMeaningNorm && mNorm && mNorm === targetMeaningNorm) return false;
+      return true;
+    })
+    .map((p) => p.displayWord || p.word);
 
   const prioritized = [...candidates].sort((a, b) => {
     const aSame = a.toLowerCase().startsWith(initial) ? 0 : 1;

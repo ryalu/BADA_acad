@@ -13,6 +13,7 @@ const {
   getKstTodayDateString
 } = require("./connection");
 const usersMod = require("./users");
+const sightWordsMod = require("./sightWords");
 
 const DATA_PATH = path.join(__dirname, "..", "data", "phonics_decodable_books.json");
 
@@ -24,12 +25,39 @@ function getCurriculumData() {
   return cachedCurriculum;
 }
 
+let cachedCanonicalMap = null;
+function getCanonicalSightMap() {
+  if (!cachedCanonicalMap) {
+    cachedCanonicalMap = new Map();
+    for (const w of getCurriculumData().sight_words || []) {
+      const clean = String(w.word || "").trim();
+      if (clean) cachedCanonicalMap.set(clean.toLowerCase(), clean);
+    }
+    try {
+      const master = sightWordsMod.loadDolchMaster();
+      for (const w of master.words || []) {
+        const clean = String(w.word || "").trim();
+        if (clean) cachedCanonicalMap.set(clean.toLowerCase(), clean);
+      }
+    } catch (_) {
+      // ignore
+    }
+  }
+  return cachedCanonicalMap;
+}
+
 function canonicalSightKey(rawWord) {
   const clean = String(rawWord || "").trim();
   if (!clean) return "";
   const lower = clean.toLowerCase();
-  const meta = getCurriculumData().sight_words.find((w) => w.word.toLowerCase() === lower);
-  return meta ? meta.word : lower;
+  return getCanonicalSightMap().get(lower) || lower;
+}
+
+function normalizeTrackMode(rawMode) {
+  if (rawMode === "phonics" || rawMode === "sight_words" || rawMode === "grammar") {
+    return rawMode;
+  }
+  return "grammar";
 }
 
 function getPairedBookId(step, bookIdx) {
@@ -65,7 +93,7 @@ function formatPhonicsProgressRow(row) {
   if (!row) return null;
   return {
     user_id: row.user_id,
-    track_mode: row.track_mode === "phonics" ? "phonics" : "grammar",
+    track_mode: normalizeTrackMode(row.track_mode),
     current_step: Math.min(4, Math.max(1, Number(row.current_step) || 1)),
     current_book_idx: Math.min(3, Math.max(1, Number(row.current_book_idx) || 1)),
     completed_books: parseJsonField(row.completed_books_json, []),
@@ -96,13 +124,213 @@ function daysBetweenKst(dateA, dateB) {
   return Math.max(0, Math.floor((msB - msA) / 86400000));
 }
 
-function buildDailySightWordQueue(progress, todayKst) {
+function computeDolchSummary(allDolchWords, mastery, stepPassed) {
+  const m = mastery || {};
+  const sp = stepPassed || {};
+  const catOrder = sightWordsMod.DOLCH_CATEGORY_ORDER;
+  const byCat = new Map();
+  for (const w of allDolchWords || []) {
+    const key = w.category;
+    if (!byCat.has(key)) byCat.set(key, []);
+    byCat.get(key).push(w);
+  }
+
+  let total = 0;
+  let masteredCount = 0;
+  let practicingCount = 0;
+  let passedCategoryCount = 0;
+
+  const categories = catOrder.map((cat) => {
+    const list = byCat.get(cat.key) || [];
+    let cMastered = 0;
+    let cPracticing = 0;
+    let cSeen = 0;
+    for (const w of list) {
+      const rec = m[w.word] || m[w.word_lower];
+      const box = Number(rec?.box) || 0;
+      const seen = Number(rec?.seen) || 0;
+      if (seen > 0) cSeen += 1;
+      if (box >= 2) cMastered += 1;
+      else if (seen > 0) cPracticing += 1;
+    }
+    const recPass = sp[`dolch_${cat.key}`];
+    const passed = Boolean(recPass?.passed) || (list.length > 0 && cMastered >= list.length);
+    if (passed) passedCategoryCount += 1;
+    total += list.length;
+    masteredCount += cMastered;
+    practicingCount += cPracticing;
+
+    return {
+      key: cat.key,
+      labelKr: cat.labelKr,
+      shortLabelKr: cat.shortLabelKr,
+      tierOrder: cat.tierOrder,
+      total: list.length,
+      masteredCount: cMastered,
+      practicingCount: cPracticing,
+      seenCount: cSeen,
+      unseenCount: Math.max(0, list.length - cMastered - cPracticing),
+      passed,
+      bestScore: Number(recPass?.best_score) || 0,
+      passedAt: recPass?.passed_at || null
+    };
+  });
+
+  const firstUnpassed = categories.find((c) => !c.passed);
+  const overrideCat = typeof sp._sight_current_category === "string" ? sp._sight_current_category : "";
+  const validOverride = categories.find((c) => c.key === overrideCat && !c.passed);
+  const currentCategory = validOverride
+    ? validOverride.key
+    : firstUnpassed
+      ? firstUnpassed.key
+      : "nouns";
+  const allMastered = categories.length > 0 && categories.every((c) => c.passed);
+
+  return {
+    total,
+    masteredCount,
+    practicingCount,
+    unseenCount: Math.max(0, total - masteredCount - practicingCount),
+    masteredPct: Math.round((masteredCount / Math.max(1, total)) * 100),
+    passedCategoryCount,
+    totalCategories: categories.length,
+    currentCategory,
+    allMastered,
+    categories
+  };
+}
+
+function buildDolchCategoryQueue(progress, todayKst, allDolchWords, dolchSummary, categoryOverride = "") {
+  const catOrder = sightWordsMod.DOLCH_CATEGORY_ORDER;
+  const activeCatKey = categoryOverride || dolchSummary.currentCategory || "pre_k";
+  const activeIdx = Math.max(
+    0,
+    catOrder.findIndex((c) => c.key === activeCatKey)
+  );
+  const activeWords = allDolchWords.filter((w) => w.category === activeCatKey);
+  const unlockedKeys = new Set(catOrder.slice(0, activeIdx + 1).map((c) => c.key));
+  const unlockedWords = allDolchWords.filter((w) => unlockedKeys.has(w.category));
+
+  const mastery = progress?.sight_word_mastery || {};
+  const weakSet = new Set(
+    (progress?.weak_sight_words || []).map((w) => String(w).toLowerCase())
+  );
+
+  const picked = [];
+  const seenLower = new Set();
+
+  const pushDolchWord = (w, queueRole) => {
+    const lower = String(w.word || "").toLowerCase();
+    if (!lower || seenLower.has(lower)) return;
+    seenLower.add(lower);
+    const rec = mastery[w.word] || mastery[lower] || {
+      box: 0,
+      seen: 0,
+      correct: 0,
+      wrong: 0,
+      streak: 0,
+      fast_hits: 0,
+      last_date: null
+    };
+    picked.push({
+      id: w.id,
+      word: w.word,
+      step: w.phonics_step || 0,
+      isBookCore: Boolean(w.phonics_step),
+      dolchGroup: w.category_label_kr,
+      category: w.category,
+      categoryLabelKr: w.category_label_kr,
+      meaningKr: w.meaning_kr,
+      shortMeaningKr: w.short_meaning_kr,
+      isHeartWord: Boolean(w.is_heart_word),
+      heartPart: w.heart_part || "",
+      heartTipKr: w.heart_tip_kr || "",
+      exampleEn: w.example_en || "",
+      exampleKr: w.example_kr || "",
+      imageUrl: w.image_url || null,
+      box: Number(rec.box) || 0,
+      seen: Number(rec.seen) || 0,
+      correct: Number(rec.correct) || 0,
+      wrong: Number(rec.wrong) || 0,
+      streak: Number(rec.streak) || 0,
+      fast_hits: Number(rec.fast_hits) || 0,
+      last_date: rec.last_date || null,
+      queueRole
+    });
+  };
+
+  // Priority 1: Weak words in unlocked categories (up to 3)
+  for (const w of unlockedWords) {
+    if (picked.length >= 3) break;
+    const rec = mastery[w.word] || mastery[w.word_lower];
+    if (weakSet.has(w.word_lower) || (rec && Number(rec.seen) > 0 && Number(rec.box) === 0)) {
+      pushDolchWord(w, "weak");
+    }
+  }
+
+  // Priority 2: Leitner due review words in active category (up to 3)
+  for (const w of activeWords) {
+    if (picked.length >= 5) break;
+    const rec = mastery[w.word] || mastery[w.word_lower];
+    if (!rec || Number(rec.seen) <= 0) continue;
+    const box = Number(rec.box) || 0;
+    const ageDays = daysBetweenKst(rec.last_date, todayKst);
+    const due =
+      (box === 1 && ageDays >= 1) ||
+      (box === 2 && ageDays >= 3) ||
+      (box >= 3 && ageDays >= 7);
+    if (due) {
+      pushDolchWord(w, "review");
+    }
+  }
+
+  // Priority 3: Unseen words in active category (up to 4 new per session)
+  let newAdded = 0;
+  for (const w of activeWords) {
+    if (picked.length >= 8 || newAdded >= 4) break;
+    const rec = mastery[w.word] || mastery[w.word_lower];
+    if (!rec || Number(rec.seen) <= 0) {
+      pushDolchWord(w, "new");
+      newAdded += 1;
+    }
+  }
+
+  // Priority 4: Fill to 8 from active category (lowest box, oldest last_date)
+  if (picked.length < 8) {
+    const restSorted = [...activeWords].sort((a, b) => {
+      const recA = mastery[a.word] || mastery[a.word_lower] || {};
+      const recB = mastery[b.word] || mastery[b.word_lower] || {};
+      if ((Number(recA.box) || 0) !== (Number(recB.box) || 0)) {
+        return (Number(recA.box) || 0) - (Number(recB.box) || 0);
+      }
+      return String(recA.last_date || "").localeCompare(String(recB.last_date || ""));
+    });
+    for (const w of restSorted) {
+      if (picked.length >= 8) break;
+      pushDolchWord(w, "practice");
+    }
+  }
+
+  return picked;
+}
+
+function buildDailySightWordQueue(progress, todayKst, allDolchWords = [], dolchSummary = null, categoryOverride = "") {
+  if (progress?.track_mode === "sight_words" || categoryOverride) {
+    if (allDolchWords.length > 0 && dolchSummary) {
+      return buildDolchCategoryQueue(progress, todayKst, allDolchWords, dolchSummary, categoryOverride);
+    }
+  }
+
   const data = getCurriculumData();
   const currentStep = Math.min(4, Math.max(1, Number(progress?.current_step) || 1));
   const mastery = progress?.sight_word_mastery || {};
   const weakSet = new Set(
     (progress?.weak_sight_words || []).map((w) => String(w).toLowerCase())
   );
+  const dolchByLower = new Map();
+  for (const dw of allDolchWords || []) {
+    dolchByLower.set(String(dw.word || "").toLowerCase(), dw);
+  }
 
   const eligible = data.sight_words.filter((w) => w.step <= currentStep);
   const picked = [];
@@ -112,21 +340,31 @@ function buildDailySightWordQueue(progress, todayKst) {
     const lower = meta.word.toLowerCase();
     if (seenLower.has(lower)) return;
     seenLower.add(lower);
+    const dw = dolchByLower.get(lower);
     const rec = mastery[meta.word] || mastery[lower] || {
       box: 0,
       seen: 0,
       correct: 0,
       wrong: 0,
       streak: 0,
+      fast_hits: 0,
       last_date: null
     };
     picked.push({
       ...meta,
+      id: dw?.id,
+      category: dw?.category,
+      categoryLabelKr: dw?.category_label_kr,
+      isHeartWord: Boolean(dw?.is_heart_word),
+      heartPart: dw?.heart_part || "",
+      heartTipKr: dw?.heart_tip_kr || "",
+      imageUrl: meta.imageUrl || dw?.image_url || null,
       box: Number(rec.box) || 0,
       seen: Number(rec.seen) || 0,
       correct: Number(rec.correct) || 0,
       wrong: Number(rec.wrong) || 0,
       streak: Number(rec.streak) || 0,
+      fast_hits: Number(rec.fast_hits) || 0,
       last_date: rec.last_date || null,
       queueRole
     });
@@ -287,7 +525,9 @@ async function getStudentPhonicsState(userId) {
 
   const pairedBookId = getPairedBookId(progress.current_step, progress.current_book_idx);
   const totalSightWords = data.sight_words.length;
-  const dailySightWordQueue = buildDailySightWordQueue(progress, todayKst);
+  const allDolchWords = await sightWordsMod.getAllDolchWordsCached();
+  const dolchSummary = computeDolchSummary(allDolchWords, mastery, progress.step_passed);
+  const dailySightWordQueue = buildDailySightWordQueue(progress, todayKst, allDolchWords, dolchSummary);
 
   let pairedBookProgressPct = 0;
   let pairedBookCompleted = progress.completed_books.includes(pairedBookId);
@@ -320,7 +560,8 @@ async function getStudentPhonicsState(userId) {
       unseenCount: Math.max(0, totalSightWords - masteredCount - practicingCount),
       totalSightWords,
       masteredPct: Math.round((masteredCount / Math.max(1, totalSightWords)) * 100)
-    }
+    },
+    dolchSummary
   };
 }
 
@@ -358,6 +599,9 @@ function applyMasteryBatch(prev, { phonemeResults = [], sightWordResults = [], t
     const key = canonicalSightKey(item?.word || item);
     if (!key) continue;
     const ok = item?.ok !== undefined ? Boolean(item.ok) : true;
+    const responseMs = item?.responseMs !== undefined ? Number(item.responseMs) : 0;
+    const hasTiming = Number.isFinite(responseMs) && responseMs > 0;
+    const isFast = ok && hasTiming && responseMs <= 3500;
     const cur = nextSightMastery[key] ||
       nextSightMastery[key.toLowerCase()] || {
         box: 0,
@@ -365,13 +609,23 @@ function applyMasteryBatch(prev, { phonemeResults = [], sightWordResults = [], t
         correct: 0,
         wrong: 0,
         streak: 0,
+        fast_hits: 0,
         last_date: null
       };
     const seen = Number(cur.seen || 0) + 1;
     const correct = Number(cur.correct || 0) + (ok ? 1 : 0);
     const wrong = Number(cur.wrong || 0) + (ok ? 0 : 1);
     const streak = ok ? Number(cur.streak || 0) + 1 : 0;
-    const box = ok ? Math.min(3, (Number(cur.box) || 0) + 1) : 0;
+    const fastHits = Number(cur.fast_hits || 0) + (isFast ? 1 : 0);
+    const curBox = Number(cur.box) || 0;
+    let box = 0;
+    if (ok) {
+      if (hasTiming && responseMs > 3500 && streak < 2) {
+        box = Math.min(2, curBox + 1);
+      } else {
+        box = Math.min(3, curBox + 1);
+      }
+    }
 
     delete nextSightMastery[key.toLowerCase()];
     nextSightMastery[key] = {
@@ -380,6 +634,7 @@ function applyMasteryBatch(prev, { phonemeResults = [], sightWordResults = [], t
       correct,
       wrong,
       streak,
+      fast_hits: fastHits,
       last_date: todayKst
     };
 
@@ -727,10 +982,23 @@ async function submitPhonicsStepTest({
     } else {
       nextStep = 4;
       nextBookIdx = testedBookIdx;
-      nextGraduated = true;
-      nextTrackMode = "grammar";
-      outcome = "graduated_grammar";
-      await ensureStudentGrammarInitializedStage1(cleanUid);
+      const allDolchWords = await sightWordsMod.getAllDolchWordsCached();
+      const postDolchSummary = computeDolchSummary(
+        allDolchWords,
+        batch.sightWordMastery,
+        nextStepPassed
+      );
+      if (postDolchSummary.allMastered) {
+        nextGraduated = true;
+        nextTrackMode = "grammar";
+        outcome = "graduated_grammar";
+        await ensureStudentGrammarInitializedStage1(cleanUid);
+      } else {
+        nextGraduated = false;
+        nextTrackMode = "sight_words";
+        nextStepPassed._sight_current_category = postDolchSummary.currentCategory;
+        outcome = "enter_sight_words";
+      }
     }
   } else {
     nextTrackMode = "phonics";
@@ -746,7 +1014,9 @@ async function submitPhonicsStepTest({
   }
 
   const nextBookId =
-    outcome === "graduated_grammar" ? null : getPairedBookId(nextStep, nextBookIdx);
+    outcome === "graduated_grammar" || outcome === "enter_sight_words"
+      ? null
+      : getPairedBookId(nextStep, nextBookIdx);
 
   const historyEntry = {
     step: testedStep,
@@ -802,6 +1072,7 @@ async function updateStudentPhonicsSettings({
   trackMode,
   currentStep,
   currentBookIdx,
+  currentSightCategory,
   syncBook = true,
   resetTodayDone = false,
   resetWeakItems = false
@@ -811,7 +1082,9 @@ async function updateStudentPhonicsSettings({
   const prev = await getOrInitStudentPhonicsProgress(cleanUid);
 
   const nextTrackMode =
-    trackMode === "phonics" || trackMode === "grammar" ? trackMode : prev.track_mode;
+    trackMode === "phonics" || trackMode === "sight_words" || trackMode === "grammar"
+      ? trackMode
+      : prev.track_mode;
   const nextStep =
     currentStep !== undefined
       ? Math.min(4, Math.max(1, Number(currentStep) || 1))
@@ -820,6 +1093,12 @@ async function updateStudentPhonicsSettings({
     currentBookIdx !== undefined
       ? Math.min(3, Math.max(1, Number(currentBookIdx) || 1))
       : prev.current_book_idx;
+
+  const nextStepPassed = { ...(prev.step_passed || {}) };
+  const validCatKeys = new Set(sightWordsMod.DOLCH_CATEGORY_ORDER.map((c) => c.key));
+  if (typeof currentSightCategory === "string" && validCatKeys.has(currentSightCategory)) {
+    nextStepPassed._sight_current_category = currentSightCategory;
+  }
 
   const nextWeakPhonemes = resetWeakItems ? [] : prev.weak_phonemes;
   const nextWeakSightWords = resetWeakItems ? [] : prev.weak_sight_words;
@@ -841,7 +1120,7 @@ async function updateStudentPhonicsSettings({
     weakPhonemes: nextWeakPhonemes,
     weakSightWords: nextWeakSightWords,
     stepTestHistory: prev.step_test_history,
-    stepPassed: prev.step_passed,
+    stepPassed: nextStepPassed,
     graduatedToGrammar: nextTrackMode === "grammar" ? prev.graduated_to_grammar : false,
     totalStars: prev.total_stars
   });
@@ -897,6 +1176,227 @@ async function updateStudentPhonicsSettings({
   return { state, user: updatedUser, users: allUsers };
 }
 
+async function getSightWordSessionQueue(userId, category = "") {
+  const cleanUid = String(userId || "").trim();
+  if (!cleanUid) throw new Error("userId is required.");
+  const progress = await getOrInitStudentPhonicsProgress(cleanUid);
+  const todayKst = getKstTodayDateString();
+  const allDolchWords = await sightWordsMod.getAllDolchWordsCached();
+  const dolchSummary = computeDolchSummary(allDolchWords, progress.sight_word_mastery, progress.step_passed);
+  const validCatKeys = new Set(sightWordsMod.DOLCH_CATEGORY_ORDER.map((c) => c.key));
+  const cleanCat = validCatKeys.has(category) ? category : dolchSummary.currentCategory;
+  const queue = buildDolchCategoryQueue(progress, todayKst, allDolchWords, dolchSummary, cleanCat);
+  const categoryWords = allDolchWords
+    .filter((w) => w.category === cleanCat)
+    .map((w) => {
+      const rec = progress.sight_word_mastery[w.word] || progress.sight_word_mastery[w.word_lower] || {};
+      return {
+        id: w.id,
+        word: w.word,
+        step: w.phonics_step || 0,
+        isBookCore: Boolean(w.phonics_step),
+        dolchGroup: w.category_label_kr,
+        category: w.category,
+        categoryLabelKr: w.category_label_kr,
+        meaningKr: w.meaning_kr,
+        shortMeaningKr: w.short_meaning_kr,
+        isHeartWord: Boolean(w.is_heart_word),
+        heartPart: w.heart_part || "",
+        heartTipKr: w.heart_tip_kr || "",
+        exampleEn: w.example_en || "",
+        exampleKr: w.example_kr || "",
+        imageUrl: w.image_url || null,
+        box: Number(rec.box) || 0,
+        seen: Number(rec.seen) || 0,
+        correct: Number(rec.correct) || 0,
+        wrong: Number(rec.wrong) || 0,
+        streak: Number(rec.streak) || 0,
+        fast_hits: Number(rec.fast_hits) || 0,
+        last_date: rec.last_date || null,
+        queueRole: "practice"
+      };
+    });
+  return { category: cleanCat, queue, categoryWords, dolchSummary };
+}
+
+async function completeSightWordDailySession({ userId, results = [], category = "" }) {
+  const cleanUid = String(userId || "").trim();
+  if (!cleanUid) throw new Error("userId is required.");
+  const prev = await getOrInitStudentPhonicsProgress(cleanUid);
+  const todayKst = getKstTodayDateString();
+  const alreadyDoneToday = prev.daily_done_date === todayKst;
+
+  const batch = applyMasteryBatch(prev, { sightWordResults: results, todayKst });
+  const nextStepPassed = { ...(prev.step_passed || {}) };
+  const validCatKeys = new Set(sightWordsMod.DOLCH_CATEGORY_ORDER.map((c) => c.key));
+  if (typeof category === "string" && validCatKeys.has(category)) {
+    nextStepPassed._sight_current_category = category;
+  }
+
+  const allDolchWords = await sightWordsMod.getAllDolchWordsCached();
+  const dolchSummary = computeDolchSummary(allDolchWords, batch.sightWordMastery, nextStepPassed);
+
+  let nextTrackMode = prev.track_mode;
+  let nextGraduated = prev.graduated_to_grammar;
+  let graduatedNow = false;
+  if (prev.track_mode === "sight_words" && dolchSummary.allMastered) {
+    nextTrackMode = "grammar";
+    nextGraduated = true;
+    graduatedNow = true;
+    await ensureStudentGrammarInitializedStage1(cleanUid);
+  }
+
+  const nextDailySessionCount = prev.daily_session_count + (alreadyDoneToday ? 0 : 1);
+  const nextTotalStars = prev.total_stars + 10;
+
+  await savePhonicsFields(cleanUid, {
+    trackMode: nextTrackMode,
+    currentStep: prev.current_step,
+    currentBookIdx: prev.current_book_idx,
+    completedBooks: prev.completed_books,
+    phonemeMastery: prev.phoneme_mastery,
+    sightWordMastery: batch.sightWordMastery,
+    dailySessionCount: nextDailySessionCount,
+    dailyDoneDate: todayKst,
+    weakPhonemes: prev.weak_phonemes,
+    weakSightWords: batch.weakSightWords,
+    stepTestHistory: prev.step_test_history,
+    stepPassed: nextStepPassed,
+    graduatedToGrammar: nextGraduated,
+    totalStars: nextTotalStars
+  });
+
+  await sightWordsMod.upsertStudentSightWordProgress(cleanUid, {
+    currentCategory: dolchSummary.currentCategory,
+    mastery: batch.sightWordMastery,
+    weakWords: batch.weakSightWords,
+    dailyDoneDate: todayKst,
+    dailySessionCount: nextDailySessionCount,
+    totalStars: nextTotalStars
+  });
+
+  const ageRes = await usersMod.markAgeTrackCompleteToday(cleanUid);
+  const state = await getStudentPhonicsState(cleanUid);
+  return {
+    state,
+    user: ageRes.user,
+    alreadyDoneToday,
+    graduatedToGrammar: graduatedNow
+  };
+}
+
+async function submitSightWordCategoryTest({
+  userId,
+  category,
+  correctCount = 0,
+  totalCount = 10,
+  results = []
+}) {
+  const cleanUid = String(userId || "").trim();
+  if (!cleanUid) throw new Error("userId is required.");
+  const catOrder = sightWordsMod.DOLCH_CATEGORY_ORDER;
+  const validCat = catOrder.find((c) => c.key === category);
+  if (!validCat) throw new Error("유효하지 않은 사이트워드 단계입니다.");
+
+  const prev = await getOrInitStudentPhonicsProgress(cleanUid);
+  const todayKst = getKstTodayDateString();
+  const total = Math.max(1, Number(totalCount) || 10);
+  const correct = Math.min(total, Math.max(0, Number(correctCount) || 0));
+  const scorePct = Math.round((correct / total) * 100);
+  const passed = scorePct >= 80;
+
+  const batch = applyMasteryBatch(prev, { sightWordResults: results, todayKst });
+  const nextSightMastery = { ...batch.sightWordMastery };
+  const nextStepPassed = { ...(prev.step_passed || {}) };
+
+  if (passed) {
+    for (const item of Array.isArray(results) ? results : []) {
+      if (item?.ok === false) continue;
+      const key = canonicalSightKey(item?.word || item);
+      if (key && nextSightMastery[key] && (Number(nextSightMastery[key].box) || 0) < 2) {
+        nextSightMastery[key] = { ...nextSightMastery[key], box: 2 };
+      }
+    }
+    const passKey = `dolch_${validCat.key}`;
+    const prevBest = Number(nextStepPassed[passKey]?.best_score) || 0;
+    nextStepPassed[passKey] = {
+      passed: true,
+      best_score: Math.max(prevBest, scorePct),
+      passed_at: new Date().toISOString()
+    };
+    delete nextStepPassed._sight_current_category;
+  } else {
+    nextStepPassed._sight_current_category = validCat.key;
+  }
+
+  const allDolchWords = await sightWordsMod.getAllDolchWordsCached();
+  const dolchSummary = computeDolchSummary(allDolchWords, nextSightMastery, nextStepPassed);
+
+  let nextTrackMode = prev.track_mode;
+  let nextGraduated = prev.graduated_to_grammar;
+  let outcome = "retry_category";
+  let graduatedToGrammar = false;
+
+  if (passed) {
+    if (dolchSummary.allMastered) {
+      nextTrackMode = "grammar";
+      nextGraduated = true;
+      graduatedToGrammar = true;
+      outcome = "graduated_grammar";
+      await ensureStudentGrammarInitializedStage1(cleanUid);
+    } else {
+      if (prev.track_mode === "sight_words") {
+        nextTrackMode = "sight_words";
+      }
+      nextStepPassed._sight_current_category = dolchSummary.currentCategory;
+      outcome = "next_category";
+    }
+  }
+
+  const nextTotalStars = prev.total_stars + (passed ? 20 : 6);
+  const nextDailySessionCount = prev.daily_session_count + (prev.daily_done_date === todayKst ? 0 : 1);
+
+  await savePhonicsFields(cleanUid, {
+    trackMode: nextTrackMode,
+    currentStep: prev.current_step,
+    currentBookIdx: prev.current_book_idx,
+    completedBooks: prev.completed_books,
+    phonemeMastery: prev.phoneme_mastery,
+    sightWordMastery: nextSightMastery,
+    dailySessionCount: nextDailySessionCount,
+    dailyDoneDate: todayKst,
+    weakPhonemes: prev.weak_phonemes,
+    weakSightWords: batch.weakSightWords,
+    stepTestHistory: prev.step_test_history,
+    stepPassed: nextStepPassed,
+    graduatedToGrammar: nextGraduated,
+    totalStars: nextTotalStars
+  });
+
+  await sightWordsMod.upsertStudentSightWordProgress(cleanUid, {
+    currentCategory: dolchSummary.currentCategory,
+    mastery: nextSightMastery,
+    weakWords: batch.weakSightWords,
+    dailyDoneDate: todayKst,
+    dailySessionCount: nextDailySessionCount,
+    totalStars: nextTotalStars
+  });
+
+  const ageRes = await usersMod.markAgeTrackCompleteToday(cleanUid);
+  const state = await getStudentPhonicsState(cleanUid);
+
+  return {
+    outcome,
+    passed,
+    scorePct,
+    category: validCat.key,
+    nextCategory: dolchSummary.currentCategory,
+    graduatedToGrammar,
+    state,
+    user: ageRes.user
+  };
+}
+
 module.exports = {
   inferDefaultPhonicsTrack,
   getOrInitStudentPhonicsProgress,
@@ -904,5 +1404,8 @@ module.exports = {
   completePhonicsDailySession,
   recordSightWordReview,
   submitPhonicsStepTest,
-  updateStudentPhonicsSettings
+  updateStudentPhonicsSettings,
+  getSightWordSessionQueue,
+  completeSightWordDailySession,
+  submitSightWordCategoryTest
 };

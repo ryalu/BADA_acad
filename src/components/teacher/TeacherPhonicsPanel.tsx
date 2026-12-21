@@ -126,16 +126,18 @@ export const TeacherPhonicsPanel: React.FC<TeacherPhonicsPanelProps> = ({
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span
             className={`px-2.5 py-1 rounded-full font-bold border ${
-              progress.track_mode === "phonics"
+              progress.track_mode === "phonics" || progress.track_mode === "sight_words"
                 ? "bg-sky-50 border-sky-200 text-sky-900"
                 : "bg-slate-50 border-slate-200 text-slate-600"
             }`}
           >
             {progress.track_mode === "phonics"
               ? `파닉스 진행 중 · Step ${progress.current_step} Book ${progress.current_book_idx}`
-              : progress.graduated_to_grammar
-                ? "파닉스 Step 1~4 졸업 (문법 트랙)"
-                : "현재 문법 트랙 사용 중"}
+              : progress.track_mode === "sight_words"
+                ? `사이트워드 마스터 중 · ${phonicsState.dolchSummary?.passedCategoryCount ?? 0}/6 단계`
+                : progress.graduated_to_grammar
+                  ? "파닉스·사이트워드 졸업 (문법 트랙)"
+                  : "현재 문법 트랙 사용 중"}
           </span>
           <span
             className={`px-2.5 py-1 rounded-full font-bold border ${
@@ -144,10 +146,10 @@ export const TeacherPhonicsPanel: React.FC<TeacherPhonicsPanelProps> = ({
                 : "bg-slate-50 border-slate-200 text-slate-500"
             }`}
           >
-            {dailyDoneToday ? "오늘 파닉스 완료" : "오늘 파닉스 미완료"}
+            {dailyDoneToday ? "오늘 완료" : "오늘 미완료"}
           </span>
           <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 font-bold text-amber-800">
-            사이트워드 {summary.masteredCount}/{summary.totalSightWords} 마스터 · 복습 {summary.practicingCount}개
+            Dolch {phonicsState.dolchSummary?.masteredCount ?? summary.masteredCount}/{phonicsState.dolchSummary?.total ?? 315} 마스터
           </span>
         </div>
       </div>
@@ -185,7 +187,8 @@ export const TeacherPhonicsPanel: React.FC<TeacherPhonicsPanelProps> = ({
                 onChange={(e) => setTrackMode(e.target.value as PhonicsTrackMode)}
                 className="w-full px-3 py-2 rounded-xl border border-[#e5dcc9] bg-white text-xs font-bold"
               >
-                <option value="phonics">파닉스 &amp; 사이트워드</option>
+                <option value="phonics">파닉스 &amp; 사이트워드 (Step 1~4)</option>
+                <option value="sight_words">사이트워드 315 마스터 (문법 전 단계)</option>
                 <option value="grammar">문장 · 문법 10단계</option>
               </select>
             </div>
@@ -247,7 +250,9 @@ export const TeacherPhonicsPanel: React.FC<TeacherPhonicsPanelProps> = ({
                   {},
                   trackMode === "phonics"
                     ? `Step ${stepSelect} Book ${bookIdxSelect} (${pairedBook.title})로 배정했습니다.`
-                    : "문장·문법 트랙으로 전환했습니다."
+                    : trackMode === "sight_words"
+                      ? "사이트워드 315 마스터 트랙으로 전환했습니다."
+                      : "문장·문법 트랙으로 전환했습니다."
                 )
               }
               className="px-4 py-1.5 rounded-full btn-slate-glass text-xs font-bold inline-flex items-center gap-1"

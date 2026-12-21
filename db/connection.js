@@ -412,6 +412,47 @@ function initSqliteDatabase() {
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS dolch_sight_words (
+      id TEXT PRIMARY KEY,
+      word TEXT NOT NULL,
+      word_lower TEXT NOT NULL UNIQUE,
+      category TEXT NOT NULL,
+      category_label_kr TEXT NOT NULL,
+      tier_order INTEGER NOT NULL,
+      sort_order INTEGER NOT NULL,
+      meaning_kr TEXT NOT NULL,
+      short_meaning_kr TEXT NOT NULL,
+      is_heart_word INTEGER NOT NULL DEFAULT 0,
+      heart_part TEXT NOT NULL DEFAULT '',
+      heart_tip_kr TEXT NOT NULL DEFAULT '',
+      example_en TEXT NOT NULL DEFAULT '',
+      example_kr TEXT NOT NULL DEFAULT '',
+      phonics_step INTEGER,
+      image_url TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS student_sight_word_progress (
+      user_id TEXT PRIMARY KEY,
+      current_category TEXT NOT NULL DEFAULT 'pre_k',
+      mastery_json TEXT NOT NULL DEFAULT '{}',
+      weak_words_json TEXT NOT NULL DEFAULT '[]',
+      daily_done_date TEXT,
+      daily_session_count INTEGER NOT NULL DEFAULT 0,
+      total_stars INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS student_life_basics_progress (
+      user_id TEXT PRIMARY KEY,
+      theme_stats_json TEXT NOT NULL DEFAULT '{}',
+      daily_done_date TEXT,
+      total_sessions INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS academies (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -660,7 +701,9 @@ function initSqliteDatabase() {
     "CREATE INDEX IF NOT EXISTS idx_print_orders_academy ON print_orders (academy_id, created_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_print_orders_status ON print_orders (status, created_at DESC)",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_learning_reports_user_period ON student_learning_reports (user_id, period_type, period_key)",
-    "CREATE INDEX IF NOT EXISTS idx_learning_reports_academy_period ON student_learning_reports (academy_id, period_type, period_key)"
+    "CREATE INDEX IF NOT EXISTS idx_learning_reports_academy_period ON student_learning_reports (academy_id, period_type, period_key)",
+    "CREATE INDEX IF NOT EXISTS idx_dolch_sight_words_cat ON dolch_sight_words (category, sort_order)",
+    "CREATE INDEX IF NOT EXISTS idx_dolch_sight_words_tier ON dolch_sight_words (tier_order, sort_order)"
   ];
   for (const sql of indexStmts) {
     try {

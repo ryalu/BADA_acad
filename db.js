@@ -18,9 +18,11 @@ const grammarMod = require("./db/grammar");
 const phonicsBooksMod = require("./db/phonicsBooks");
 const phonicsMod = require("./db/phonics");
 const alphabetMod = require("./db/alphabet");
+const lifeBasicsMod = require("./db/lifeBasics");
 const studyLogsMod = require("./db/studyLogs");
 const printOrdersMod = require("./db/printOrders");
 const reportsMod = require("./db/reports");
+const sightWordsMod = require("./db/sightWords");
 
 const {
   DEFAULT_ACADEMY_ID,
@@ -416,6 +418,7 @@ module.exports = {
   getBookMetaById: booksMod.getBookMetaById,
   createBook: booksMod.createBook,
   updateBook: booksMod.updateBook,
+  seedRawBooksFromDiskIfNeeded: booksMod.seedRawBooksFromDiskIfNeeded,
   getBookIllustrations: booksMod.getBookIllustrations,
   getBookCoverBuffer: booksMod.getBookCoverBuffer,
   ensureBookIllustrations: booksMod.ensureBookIllustrations,
@@ -471,8 +474,13 @@ module.exports = {
   recordSightWordReview: phonicsMod.recordSightWordReview,
   submitPhonicsStepTest: phonicsMod.submitPhonicsStepTest,
   updateStudentPhonicsSettings: phonicsMod.updateStudentPhonicsSettings,
+  getSightWordSessionQueue: phonicsMod.getSightWordSessionQueue,
+  completeSightWordDailySession: phonicsMod.completeSightWordDailySession,
+  submitSightWordCategoryTest: phonicsMod.submitSightWordCategoryTest,
   getStudentAlphabetProgress: alphabetMod.getStudentAlphabetProgress,
   saveStudentAlphabetProgress: alphabetMod.saveStudentAlphabetProgress,
+  getStudentLifeBasicsProgress: lifeBasicsMod.getStudentLifeBasicsProgress,
+  recordLifeBasicsCompletion: lifeBasicsMod.recordLifeBasicsCompletion,
   // Daily study logs
   recordStudyLog: studyLogsMod.recordStudyLog,
   recordAlphabetTraceLog: studyLogsMod.recordAlphabetTraceLog,
@@ -489,5 +497,9 @@ module.exports = {
   listStudentReportHistory: reportsMod.listStudentReportHistory,
   upsertStudentReport: reportsMod.upsertStudentReport,
   listAcademyReportStatuses: reportsMod.listAcademyReportStatuses,
-  getPublicReportByToken: reportsMod.getPublicReportByToken
+  getPublicReportByToken: reportsMod.getPublicReportByToken,
+  // Full 315 Dolch Sight Words master bank
+  seedDolchSightWordsIfEmpty: sightWordsMod.seedDolchSightWordsIfEmpty,
+  getDolchSightWordSummary: sightWordsMod.getDolchSightWordSummary,
+  listDolchSightWords: sightWordsMod.listDolchSightWords
 };

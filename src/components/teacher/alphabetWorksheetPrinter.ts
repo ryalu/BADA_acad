@@ -140,6 +140,8 @@ function buildSheetHeader(
     nameMode === "student" && studentName.trim()
       ? escHtml(studentName.trim())
       : "_______________";
+  const nameHtml =
+    nameMode === "none" ? "" : `<span>이름: <strong>${nameVal}</strong></span>`;
   return `
     <header class="sheet-header">
       <div>
@@ -147,7 +149,7 @@ function buildSheetHeader(
         <div class="sheet-sub">${escHtml(subtitleRight)}</div>
       </div>
       <div class="sheet-meta">
-        <span>이름: <strong>${nameVal}</strong></span>
+        ${nameHtml}
         <span>날짜: _____ . ___ . ___</span>
       </div>
     </header>
@@ -278,15 +280,20 @@ function buildMatchingPageHtml(
 }
 
 function renderSequencingSlotHtml(ch: string | null): string {
+  const fontSize = ch && ch === ch.toLowerCase() ? 50 : 52;
   return `
     <div class="seq-slot ${ch ? "seq-slot-filled" : "seq-slot-blank"}">
       <svg viewBox="0 0 100 100" class="seq-guide-svg">
-        <line x1="6" y1="22" x2="94" y2="22" stroke="#cbd5e1" stroke-width="1" />
-        <line x1="6" y1="48" x2="94" y2="48" stroke="#f87171" stroke-width="1" stroke-dasharray="3 2.5" />
-        <line x1="6" y1="74" x2="94" y2="74" stroke="#64748b" stroke-width="1.2" />
-        <line x1="6" y1="90" x2="94" y2="90" stroke="#cbd5e1" stroke-width="0.9" stroke-dasharray="2 2" />
+        <line x1="6" y1="${GUIDE_Y.top}" x2="94" y2="${GUIDE_Y.top}" stroke="#cbd5e1" stroke-width="1" />
+        <line x1="6" y1="${GUIDE_Y.mid}" x2="94" y2="${GUIDE_Y.mid}" stroke="#f87171" stroke-width="1" stroke-dasharray="3 2.5" />
+        <line x1="6" y1="${GUIDE_Y.base}" x2="94" y2="${GUIDE_Y.base}" stroke="#64748b" stroke-width="1.2" />
+        <line x1="6" y1="${GUIDE_Y.desc}" x2="94" y2="${GUIDE_Y.desc}" stroke="#cbd5e1" stroke-width="0.9" stroke-dasharray="2 2" />
+        ${
+          ch
+            ? `<text x="50" y="${GUIDE_Y.base}" text-anchor="middle" dominant-baseline="alphabetic" font-family="Andika, sans-serif" font-size="${fontSize}" font-weight="700" fill="#0f172a">${escHtml(ch)}</text>`
+            : ""
+        }
       </svg>
-      ${ch ? `<span class="seq-letter">${escHtml(ch)}</span>` : ""}
     </div>
   `;
 }
@@ -304,30 +311,37 @@ function buildRangeSequencingPageHtml(
   studentName: string,
   nameMode: WorksheetNameMode
 ): string {
-  const selectedSet = new Set(letters);
+  const effectiveLetters = (() => {
+    if (letters.length >= 3) return letters;
+    const anchor = letters[0]?.charCodeAt(0) ?? 65;
+    const start = Math.max(65, Math.min(86, anchor - 1));
+    return Array.from({ length: 5 }, (_, i) => String.fromCharCode(start + i));
+  })();
+  const selectedSet = new Set(effectiveLetters);
   const refStrip = ALL_ALPHABET_LETTERS.map(
     (ch) =>
       `<span class="ref-chip ${selectedSet.has(ch) ? "ref-chip-on" : ""}">${escHtml(ch)}</span>`
   ).join("");
+  const slotWrapClass = effectiveLetters.length > 7 ? "seq-row-slots seq-row-slots-grid" : "seq-row-slots";
 
   const upperRows = [1, 2, 3].map((blankTarget, rowIdx) => {
-    const blanks = pickDeterministicBlankIndices(letters.length, blankTarget, 31 + rowIdx * 13);
+    const blanks = pickDeterministicBlankIndices(effectiveLetters.length, blankTarget, 31 + rowIdx * 13);
     return `
       <div class="seq-row-block">
         <div class="seq-row-label">${rowIdx + 1}단계 · 빈칸 채우기</div>
-        <div class="seq-row-slots">
-          ${letters.map((ch, idx) => renderSequencingSlotHtml(blanks.has(idx) ? null : ch)).join("")}
+        <div class="${slotWrapClass}">
+          ${effectiveLetters.map((ch, idx) => renderSequencingSlotHtml(blanks.has(idx) ? null : ch)).join("")}
         </div>
       </div>
     `;
   });
 
-  const lowerBlanks = pickDeterministicBlankIndices(letters.length, 2, 97);
+  const lowerBlanks = pickDeterministicBlankIndices(effectiveLetters.length, 2, 97);
   const lowerRow = `
     <div class="seq-row-block">
       <div class="seq-row-label">4단계 · 소문자 순서 채우기</div>
-      <div class="seq-row-slots">
-        ${letters
+      <div class="${slotWrapClass}">
+        ${effectiveLetters
           .map((ch, idx) => renderSequencingSlotHtml(lowerBlanks.has(idx) ? null : ch.toLowerCase()))
           .join("")}
       </div>
@@ -427,7 +441,7 @@ function wrapAlphabetPrintDocument(
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Andika:wght@400;700&family=Noto+Sans+KR:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
-  @page { size: A4 portrait; margin: 9mm; }
+  @page { size: A4 portrait; margin: 7mm; }
   * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body {
     margin: 0;
@@ -461,16 +475,16 @@ function wrapAlphabetPrintDocument(
     cursor: pointer;
   }
   .sheet-page {
-    width: 184mm;
-    height: 268mm;
+    width: 194mm;
+    height: 280mm;
     margin: 12px auto;
-    padding: 7.5mm 8.5mm;
+    padding: 6mm 7mm;
     background: #ffffff;
     border-radius: 8px;
     box-shadow: 0 4px 18px rgba(15, 23, 42, 0.12);
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
+    justify-content: flex-start;
     overflow: hidden;
     page-break-after: always;
   }
@@ -609,6 +623,7 @@ function wrapAlphabetPrintDocument(
   .seq-row-block { display: flex; flex-direction: column; gap: 5px; }
   .seq-row-label { font-size: 11.5px; font-weight: 800; color: #334155; }
   .seq-row-slots { display: flex; flex-wrap: nowrap; gap: 6px; }
+  .seq-row-slots-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
   .seq-slot {
     position: relative;
     flex: 1;
@@ -640,9 +655,9 @@ function wrapAlphabetPrintDocument(
     flex: 1;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
+    justify-content: flex-start;
     padding: 3mm 0;
-    gap: 4mm;
+    gap: 14px;
   }
   .az-grid {
     display: grid;
@@ -651,7 +666,7 @@ function wrapAlphabetPrintDocument(
   }
   .az-cell { display: flex; flex-direction: column; gap: 2px; }
   .az-num { font-size: 9px; font-weight: 800; color: #64748b; text-align: center; }
-  .az-cell .seq-slot { height: 27mm; }
+  .az-cell .seq-slot { height: 32mm; }
   .az-cell .seq-letter { font-size: 28px; }
   .bank-box {
     border: 1.5px solid #e5dcc9;
@@ -680,7 +695,7 @@ function wrapAlphabetPrintDocument(
   @media print {
     body { background: #ffffff; }
     .no-print { display: none !important; }
-    .sheet-page { margin: 0; box-shadow: none; border-radius: 0; width: 100%; height: 268mm; }
+    .sheet-page { margin: 0; box-shadow: none; border-radius: 0; width: 100%; height: 280mm; }
     .sheet-page:last-child { page-break-after: auto; }
   }
 </style>
@@ -733,9 +748,9 @@ export const ALPHABET_DAILY_BLOCK_CSS = `
     border-radius: 999px;
     padding: 1.5px 9px;
   }
-  .ab-daily-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .ab-daily-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
   .ab-daily-cell {
-    height: 24mm;
+    aspect-ratio: 1 / 1;
     border: 1.2px solid #e5dcc9;
     border-radius: 8px;
     background: #ffffff;
@@ -801,7 +816,8 @@ export function renderAlphabetDailyBlockHtml(
         renderGlyphBoxSvg(uSpec, "trace"),
         renderGlyphBoxSvg(uSpec, "blank"),
         renderGlyphBoxSvg(lSpec, "model"),
-        renderGlyphBoxSvg(lSpec, "trace")
+        renderGlyphBoxSvg(lSpec, "trace"),
+        renderGlyphBoxSvg(lSpec, "blank")
       ]
         .map((svg) => `<div class="ab-daily-cell">${svg}</div>`)
         .join("");
@@ -845,7 +861,7 @@ export function renderAlphabetDailyBlockHtml(
               (u, i) => `
               <div class="ab-pair-row">
                 <span>${escHtml(u)}</span>
-                <span style="color:#94a3b8;font-size:12px;">○ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ○</span>
+                <span style="flex:1;margin:0 12px;display:flex;align-items:center;justify-content:space-between;color:#64748b;font-size:13px;"><span>○</span><span>○</span></span>
                 <span>${escHtml(lowerShuffled[i] || u.toLowerCase())}</span>
               </div>`
             )
@@ -862,7 +878,10 @@ export function renderAlphabetDailyBlockHtml(
               )
               .join("")}
           </div>
-          <div style="font-size:11.5px;font-weight:700;color:#475569;">대문자 · 소문자 함께 써 보기: ______ / ______</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;">
+            <div style="height:36px;border:1.4px dashed #94a3b8;border-radius:8px;background:#fdfaf2;padding:2px 6px;font-size:10px;color:#64748b;">대문자</div>
+            <div style="height:36px;border:1.4px dashed #94a3b8;border-radius:8px;background:#fdfaf2;padding:2px 6px;font-size:10px;color:#64748b;">소문자</div>
+          </div>
         </div>
       </div>
     </div>

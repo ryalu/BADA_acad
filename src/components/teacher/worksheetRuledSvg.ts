@@ -35,6 +35,7 @@ export function wrapEnglishLines(text: string, maxChars = 34): string[] {
 
 export interface RuledSvgOptions {
   text?: string;
+  repeatItems?: string[];
   showShadow?: boolean;
   fontSize?: number;
   maxChars?: number;
@@ -50,11 +51,12 @@ export interface RuledSvgOptions {
  * - Alphabetic baseline (`r-base`): exact `<text y={baselineY}>` coordinate
  * - Descender bottom line (`r-bot`): baseline + fontSize * 0.25
  *
- * When rendered in the print window, `CALIBRATION_SCRIPT_SNIPPET` also measures the loaded
- * `Andika` webfont via Canvas TextMetrics after `document.fonts.ready` and snaps every line.
+ * Supports `repeatItems` to evenly distribute repeated phonics/alphabet tracing models
+ * across the entire line width without collapsing spaces.
  */
 export function renderRuledSvgBlock({
   text = "",
+  repeatItems,
   showShadow = false,
   fontSize = 26,
   maxChars = 32,
@@ -62,13 +64,8 @@ export function renderRuledSvgBlock({
   svgWidth = 560,
   theme
 }: RuledSvgOptions): string {
-  const lines = text ? wrapEnglishLines(text, maxChars) : [];
-  while (lines.length < minLines) {
-    lines.push("");
-  }
-
   const padTop = Math.round(fontSize * 0.96);
-  const padBot = Math.round(fontSize * 0.38);
+  const padBot = Math.round(fontSize * 0.44);
   const svgHeight = padTop + padBot;
   const baselineY = padTop;
 
@@ -77,11 +74,64 @@ export function renderRuledSvgBlock({
   const yBase = baselineY.toFixed(2);
   const yBot = (baselineY + fontSize * 0.25).toFixed(2);
 
+  if (Array.isArray(repeatItems) && repeatItems.length > 0 && showShadow) {
+    const count = repeatItems.length;
+    const usableW = Math.max(40, svgWidth - 20);
+    const stepW = usableW / count;
+    const itemsSvg = repeatItems
+      .map((item, idx) => {
+        const cleanItem = String(item || "").trim();
+        if (!cleanItem) return "";
+        const cx = (10 + stepW * (idx + 0.5)).toFixed(1);
+        const estW = cleanItem.length * fontSize * 0.56;
+        const maxItemW = Math.max(20, stepW - 10);
+        const clampAttr =
+          estW > maxItemW ? ` textLength="${maxItemW.toFixed(1)}" lengthAdjust="spacingAndGlyphs"` : "";
+        return `<text class="trace-svg-text" x="${cx}" y="${yBase}" text-anchor="middle" font-size="${fontSize}" dominant-baseline="alphabetic"${clampAttr}>${escHtml(
+          cleanItem
+        )}</text>`;
+      })
+      .join("");
+
+    const firstRow = `
+      <svg class="ruled-svg" viewBox="0 0 ${svgWidth} ${svgHeight}" preserveAspectRatio="xMinYMid meet" data-fs="${fontSize}" data-base="${yBase}">
+        <line class="r-top" x1="0" y1="${yTop}" x2="${svgWidth}" y2="${yTop}" stroke="${theme.outerlineColor}" stroke-width="1" />
+        <line class="r-mid" x1="0" y1="${yMid}" x2="${svgWidth}" y2="${yMid}" stroke="${theme.midlineColor}" stroke-width="1.15" stroke-dasharray="5,4" />
+        <line class="r-base" x1="0" y1="${yBase}" x2="${svgWidth}" y2="${yBase}" stroke="${theme.baselineColor}" stroke-width="1.35" stroke-opacity="0.76" />
+        <line class="r-bot" x1="0" y1="${yBot}" x2="${svgWidth}" y2="${yBot}" stroke="${theme.outerlineColor}" stroke-width="1" />
+        ${itemsSvg}
+      </svg>`;
+
+    const extraBlankCount = Math.max(0, minLines - 1);
+    const blankRows = Array.from({ length: extraBlankCount })
+      .map(
+        () => `
+        <svg class="ruled-svg" viewBox="0 0 ${svgWidth} ${svgHeight}" preserveAspectRatio="xMinYMid meet" data-fs="${fontSize}" data-base="${yBase}">
+          <line class="r-top" x1="0" y1="${yTop}" x2="${svgWidth}" y2="${yTop}" stroke="${theme.outerlineColor}" stroke-width="1" />
+          <line class="r-mid" x1="0" y1="${yMid}" x2="${svgWidth}" y2="${yMid}" stroke="${theme.midlineColor}" stroke-width="1.15" stroke-dasharray="5,4" />
+          <line class="r-base" x1="0" y1="${yBase}" x2="${svgWidth}" y2="${yBase}" stroke="${theme.baselineColor}" stroke-width="1.35" stroke-opacity="0.76" />
+          <line class="r-bot" x1="0" y1="${yBot}" x2="${svgWidth}" y2="${yBot}" stroke="${theme.outerlineColor}" stroke-width="1" />
+        </svg>`
+      )
+      .join("");
+
+    return firstRow + blankRows;
+  }
+
+  const lines = text ? wrapEnglishLines(text, maxChars) : [];
+  while (lines.length < minLines) {
+    lines.push("");
+  }
+
   return lines
     .map((lineText) => {
+      const estW = lineText.length * fontSize * 0.54;
+      const maxLineW = Math.max(30, svgWidth - 18);
+      const clampAttr =
+        estW > maxLineW ? ` textLength="${maxLineW.toFixed(1)}" lengthAdjust="spacingAndGlyphs"` : "";
       const shadowHtml =
         showShadow && lineText
-          ? `<text class="trace-svg-text" x="8" y="${yBase}" font-size="${fontSize}" dominant-baseline="alphabetic">${escHtml(
+          ? `<text class="trace-svg-text" x="9" y="${yBase}" font-size="${fontSize}" dominant-baseline="alphabetic"${clampAttr}>${escHtml(
               lineText
             )}</text>`
           : "";
@@ -90,7 +140,7 @@ export function renderRuledSvgBlock({
         <svg class="ruled-svg" viewBox="0 0 ${svgWidth} ${svgHeight}" preserveAspectRatio="xMinYMid meet" data-fs="${fontSize}" data-base="${yBase}">
           <line class="r-top" x1="0" y1="${yTop}" x2="${svgWidth}" y2="${yTop}" stroke="${theme.outerlineColor}" stroke-width="1" />
           <line class="r-mid" x1="0" y1="${yMid}" x2="${svgWidth}" y2="${yMid}" stroke="${theme.midlineColor}" stroke-width="1.15" stroke-dasharray="5,4" />
-          <line class="r-base" x1="0" y1="${yBase}" x2="${svgWidth}" y2="${yBase}" stroke="${theme.baselineColor}" stroke-width="1.35" stroke-opacity="0.72" />
+          <line class="r-base" x1="0" y1="${yBase}" x2="${svgWidth}" y2="${yBase}" stroke="${theme.baselineColor}" stroke-width="1.35" stroke-opacity="0.76" />
           <line class="r-bot" x1="0" y1="${yBot}" x2="${svgWidth}" y2="${yBot}" stroke="${theme.outerlineColor}" stroke-width="1" />
           ${shadowHtml}
         </svg>`;

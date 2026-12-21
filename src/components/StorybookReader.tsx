@@ -1186,6 +1186,157 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
     );
   }
 
+  const bookLevelNum = useMemo(() => {
+    const clean = String(book.level || "").trim();
+    if (/pre/i.test(clean)) return 0;
+    const m = /(\d+)/.exec(clean);
+    return m ? Number(m[1]) : 2;
+  }, [book.level]);
+  const isChapterBook = bookLevelNum >= 3;
+  const isNovelOrnament = bookLevelNum >= 7;
+  const hasArtOnPage = Boolean(illustrationImageUrl);
+  const usePaperbackTwoPage = isChapterBook && (!hasArtOnPage || isNovelOrnament);
+  const leftSplitCount =
+    currentSpread.sentences.length >= 2 ? Math.ceil(currentSpread.sentences.length / 2) : currentSpread.sentences.length;
+  const leftSentences = usePaperbackTwoPage
+    ? currentSpread.sentences.slice(0, leftSplitCount)
+    : [];
+  const rightSentences = usePaperbackTwoPage
+    ? currentSpread.sentences.slice(leftSplitCount)
+    : currentSpread.sentences;
+
+  const renderSentenceList = (sents: typeof currentSpread.sentences) => (
+    <div className="my-auto py-3 space-y-5 divide-y divide-[#ece4d3]/80">
+      {sents.map((s) => {
+        const isActSent = s.sentenceIndex === sentenceIdx;
+        const isDoneSent = completedSentences.has(s.sentenceIndex);
+        const words = s.en.split(/\s+/).filter(Boolean);
+        const sChunks = weekNum === 2 ? getSentenceChunksForWeek2(s.en, book) : [];
+        const chunkEnds = new Set(sChunks.slice(0, -1).map((c) => c.endWordIdx));
+
+        return (
+          <div
+            key={s.sentenceIndex}
+            onClick={() => {
+              stopVoiceSession();
+              if (s.sentenceIndex > 0) {
+                setCompletedSentences((prev) => {
+                  const next = new Set(prev);
+                  for (let i = 0; i < s.sentenceIndex; i += 1) next.add(i);
+                  return next;
+                });
+              }
+              setSentenceIdx(s.sentenceIndex);
+              setWordIdx(0);
+              setChunkIdx(0);
+            }}
+            className={`pt-4 first:pt-0 pl-3.5 py-1.5 border-l-2 transition cursor-pointer ${isActSent
+              ? "border-sky-600 bg-amber-50/45 rounded-r-lg"
+              : isDoneSent
+                ? "border-success-400/70 text-slate-600"
+                : "border-transparent hover:border-stone-300"
+              }`}
+          >
+            <p className={`book-serif font-semibold text-slate-800 ${isChapterBook ? "text-lg md:text-[21px] leading-[1.95]" : "text-xl md:text-[23px] leading-[2.05]"}`}>
+              {words.map((tok, wIdx) => {
+                const info = lookupWordMeaning(tok, book);
+                const wKey = `${s.sentenceIndex}-${wIdx}`;
+                const isAutoActiveWord = weekNum === 1 && isActSent && wIdx === safeWordIdx;
+                const isDoneWord = weekNum === 1 && isActSent && wIdx < safeWordIdx;
+                const isChunkActive =
+                  weekNum === 2 &&
+                  isActSent &&
+                  activeChunk &&
+                  wIdx >= activeChunk.startWordIdx &&
+                  wIdx <= activeChunk.endWordIdx;
+                const isPinned = pinnedWordKey === wKey || isAutoActiveWord;
+
+                return (
+                  <React.Fragment key={wKey}>
+                    <span
+                      tabIndex={0}
+                      onMouseEnter={() =>
+                        setHoveredWordInfo({
+                          word: info.word,
+                          kr: info.hasMeaning ? info.kr : "",
+                          phonetic: info.hasMeaning ? info.phonetic : "",
+                          nextWord: words[wIdx + 1] || ""
+                        })
+                      }
+                      onMouseLeave={() => setHoveredWordInfo(null)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        stopVoiceSession();
+                        if (s.sentenceIndex > 0) {
+                          setCompletedSentences((prev) => {
+                            const next = new Set(prev);
+                            for (let i = 0; i < s.sentenceIndex; i += 1) next.add(i);
+                            return next;
+                          });
+                        }
+                        setSentenceIdx(s.sentenceIndex);
+                        if (weekNum === 1) {
+                          setWordIdx(wIdx);
+                          speakEnglish(info.word, 0.72, 1.04, null, words[wIdx + 1] || "");
+                        } else {
+                          setPinnedWordKey(pinnedWordKey === wKey ? null : wKey);
+                          speakEnglish(info.word, 0.86, 1.04, null, words[wIdx + 1] || "");
+                        }
+                      }}
+                      className={`group relative inline-block px-1 py-0.5 mx-0.5 rounded-lg border-b-2 transition cursor-pointer ${isAutoActiveWord
+                        ? "bg-amber-100 border-amber-500 text-slate-900 scale-105 z-20"
+                        : isChunkActive
+                          ? "bg-sky-100 border-sky-600 text-sky-950"
+                          : isDoneWord
+                            ? "text-teal-700 border-success-400"
+                            : info.isCore
+                              ? "bg-sky-50/80 border-sky-400 text-slate-900 hover:bg-amber-100"
+                              : "border-dotted border-stone-300 hover:bg-amber-100"
+                        }`}
+                    >
+                      {tok}
+                      {info.hasMeaning && (
+                        <span
+                          className={`pointer-events-none font-sans absolute left-1/2 -translate-x-1/2 bottom-[calc(100%+8px)] whitespace-nowrap bg-slate-900 text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-lg z-30 transition-opacity ${isPinned
+                            ? "opacity-100"
+                            : "opacity-0 group-hover:opacity-100 group-focus:opacity-100"
+                            }`}
+                        >
+                          <span className="text-amber-300 font-bold">{info.kr}</span>
+                          {info.phonetic && (
+                            <span className="text-slate-300 ml-1.5 font-normal">{info.phonetic}</span>
+                          )}
+                        </span>
+                      )}
+                    </span>{" "}
+                    {weekNum === 2 && wIdx < words.length - 1 && chunkEnds.has(wIdx) && (
+                      <span className="font-sans inline-block mx-1 px-1.5 py-0.5 text-xs font-bold rounded bg-stone-100 text-sky-700 border border-stone-200 align-middle">
+                        /
+                      </span>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </p>
+
+            <p
+              className={`mt-2 text-sm md:text-base leading-relaxed ${isActSent ? "font-bold text-slate-700" : "font-medium text-slate-500"
+                }`}
+            >
+              {s.kr}
+            </p>
+
+            {weekNum === 2 && isActSent && activeChunk && (
+              <div className="mt-1 text-xs font-semibold text-sky-700">
+                현재 구: "{activeChunk.text}" → {activeChunk.meaning_kr}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+
   return (
     <div className="flex flex-col justify-between gap-2 h-[calc(100vh-16px)] min-h-[580px]">
       {showCoverModal && (
@@ -1219,55 +1370,122 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
         </div>
       )}
 
-      {/* Open Picture-Book Spread: Left (Full-Height Illustration) | Spine | Right (English + Korean right below) */}
-      <div className="book-stage relative flex-1 min-h-0 rounded-2xl shadow-[0_18px_44px_-12px_rgba(92,74,48,0.22)] border border-[#e5dcc9] bg-[#fdfaf2] overflow-hidden grid grid-cols-1 md:grid-cols-[8px_1.08fr_6px_1fr_8px]">
+      {/* Open Book Spread: Picture Book (Lv.0-2) | Ink Vignette (Lv.3-6 art) | Paperback Two-Page Text (Lv.3-8) */}
+      <div
+        className={`book-stage relative flex-1 min-h-0 rounded-2xl shadow-[0_18px_44px_-12px_rgba(92,74,48,0.22)] border border-[#e5dcc9] bg-[#fdfaf2] overflow-hidden grid grid-cols-1 ${
+          usePaperbackTwoPage
+            ? "md:grid-cols-[8px_1fr_6px_1fr_8px]"
+            : "md:grid-cols-[8px_1.08fr_6px_1fr_8px]"
+        }`}
+      >
         {/* Left Stacked Paper Thickness */}
         <div className="hidden md:block book-edges-left border-r border-[#e5dcc9]" />
 
-        {/* LEFT PAGE: Full-Height Picture-Book Illustration */}
-        <div className="relative bg-[#f7f2e7] book-gutter-left flex items-center justify-center overflow-hidden min-h-[240px]">
-          {illustrationImageUrl ? (
-            <img
-              src={illustrationImageUrl}
-              alt={currentIllustration?.scene_caption_kr || book.title}
-              className="w-full h-full object-contain"
-            />
-          ) : (
-            <div className="text-xs text-stone-400">그림을 준비하고 있어요</div>
-          )}
-
-          {/* Minimal floating back button */}
-          {onBackHome && (
-            <button
-              type="button"
-              onClick={() => {
-                stopVoiceSession();
-                onBackHome();
-              }}
-              className="absolute top-3 left-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/85 hover:bg-white text-slate-700 text-[11px] font-bold shadow-xs backdrop-blur-xs transition"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-              탐험 맵
-            </button>
-          )}
-
-          {/* Subtle caption overlay (keyword tags removed per user request) */}
-          {currentIllustration?.scene_caption_kr && (
-            <div className="absolute inset-x-0 bottom-0 px-4 py-2.5 bg-gradient-to-t from-slate-950/55 via-slate-950/15 to-transparent">
-              <span className="text-xs font-semibold text-white drop-shadow">
-                {currentIllustration.scene_caption_kr}
+        {/* LEFT PAGE */}
+        {usePaperbackTwoPage ? (
+          <div className="relative bg-[#fdfaf2] book-gutter-left px-6 py-4 md:px-9 md:py-5 flex flex-col justify-between overflow-y-auto">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#ece4d3]">
+              {onBackHome ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopVoiceSession();
+                    onBackHome();
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700 text-[11px] font-bold transition cursor-pointer"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  탐험 맵
+                </button>
+              ) : (
+                <span />
+              )}
+              <span className="book-serif text-[11px] font-semibold italic text-stone-400 truncate max-w-[65%]">
+                {book.title}
               </span>
             </div>
-          )}
-        </div>
+
+            {isNovelOrnament && pageIdx === 0 && hasArtOnPage && (
+              <div className="pt-4 pb-1 flex flex-col items-center gap-1.5">
+                <img
+                  src={illustrationImageUrl}
+                  alt={currentIllustration?.scene_caption_kr || book.title}
+                  className="w-24 h-24 md:w-28 md:h-28 object-contain mix-blend-multiply"
+                />
+                <span className="book-serif text-xs font-bold tracking-widest uppercase text-stone-400">
+                  {book.title}
+                </span>
+              </div>
+            )}
+
+            {renderSentenceList(leftSentences)}
+
+            <div className="pt-2 text-left text-[11px] book-serif text-stone-400">
+              {pageIdx * 2 + 1}
+            </div>
+          </div>
+        ) : (
+          <div
+            className={`relative book-gutter-left flex flex-col items-center justify-center overflow-hidden min-h-[240px] ${
+              isChapterBook ? "bg-[#fdfaf2] p-6 md:p-10" : "bg-[#f7f2e7]"
+            }`}
+          >
+            {illustrationImageUrl ? (
+              <img
+                src={illustrationImageUrl}
+                alt={currentIllustration?.scene_caption_kr || book.title}
+                className={
+                  isChapterBook
+                    ? "max-w-full max-h-[84%] object-contain mix-blend-multiply"
+                    : "w-full h-full object-contain"
+                }
+              />
+            ) : (
+              <div className="text-xs text-stone-400">그림을 준비하고 있어요</div>
+            )}
+
+            {onBackHome && (
+              <button
+                type="button"
+                onClick={() => {
+                  stopVoiceSession();
+                  onBackHome();
+                }}
+                className="absolute top-3 left-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/85 hover:bg-white text-slate-700 text-[11px] font-bold shadow-xs backdrop-blur-xs transition cursor-pointer"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                탐험 맵
+              </button>
+            )}
+
+            {currentIllustration?.scene_caption_kr &&
+              (isChapterBook ? (
+                <p className="mt-3 text-center text-xs font-medium italic text-stone-500">
+                  {currentIllustration.scene_caption_kr}
+                </p>
+              ) : (
+                <div className="absolute inset-x-0 bottom-0 px-4 py-2.5 bg-gradient-to-t from-slate-950/55 via-slate-950/15 to-transparent">
+                  <span className="text-xs font-semibold text-white drop-shadow">
+                    {currentIllustration.scene_caption_kr}
+                  </span>
+                </div>
+              ))}
+          </div>
+        )}
 
         {/* REALISTIC CENTER BOOK SPINE CREASE */}
         <div className="hidden md:block bg-gradient-to-r from-[#d2c8b4] via-[#9e937e] to-[#d2c8b4]" />
 
-        {/* RIGHT PAGE: English Sentences with Korean Translation directly beneath each sentence */}
-        <div className="bg-[#fdfaf2] book-gutter-right px-5 py-4 md:px-7 md:py-5 flex flex-col justify-between overflow-y-auto">
+        {/* RIGHT PAGE */}
+        <div
+          className={`bg-[#fdfaf2] book-gutter-right flex flex-col justify-between overflow-y-auto ${
+            usePaperbackTwoPage ? "px-6 py-4 md:px-9 md:py-5" : "px-5 py-4 md:px-7 md:py-5"
+          }`}
+        >
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#ece4d3]">
-            <span className="text-[11px] text-stone-400">단어에 마우스를 올리면 뜻이 보입니다</span>
+            <span className="text-[11px] text-stone-400">
+              {usePaperbackTwoPage ? `${book.level}` : "단어에 마우스를 올리면 뜻이 보입니다"}
+            </span>
             <div className="flex items-center gap-1.5">
               <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#f4efe5]">
                 <span className="text-[11px] font-bold text-amber-900">{weekNum}주차 {completedRepeats}/5</span>
@@ -1305,137 +1523,19 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
             </div>
           </div>
 
-          <div className="my-auto py-3 space-y-5 divide-y divide-[#ece4d3]/80">
-            {currentSpread.sentences.map((s) => {
-              const isActSent = s.sentenceIndex === sentenceIdx;
-              const isDoneSent = completedSentences.has(s.sentenceIndex);
-              const words = s.en.split(/\s+/).filter(Boolean);
-              const sChunks = weekNum === 2 ? getSentenceChunksForWeek2(s.en, book) : [];
-              const chunkEnds = new Set(sChunks.slice(0, -1).map((c) => c.endWordIdx));
+          {rightSentences.length > 0 ? (
+            renderSentenceList(rightSentences)
+          ) : (
+            <div className="my-auto text-center text-xs book-serif italic text-stone-400">
+              {pageIdx < spreads.length - 1 ? "다음 장에서 계속됩니다" : "이야기의 끝"}
+            </div>
+          )}
 
-              return (
-                <div
-                  key={s.sentenceIndex}
-                  onClick={() => {
-                    stopVoiceSession();
-                    if (s.sentenceIndex > 0) {
-                      setCompletedSentences((prev) => {
-                        const next = new Set(prev);
-                        for (let i = 0; i < s.sentenceIndex; i += 1) next.add(i);
-                        return next;
-                      });
-                    }
-                    setSentenceIdx(s.sentenceIndex);
-                    setWordIdx(0);
-                    setChunkIdx(0);
-                  }}
-                  className={`pt-4 first:pt-0 pl-3.5 py-1.5 border-l-2 transition cursor-pointer ${isActSent
-                    ? "border-sky-600 bg-amber-50/45 rounded-r-lg"
-                    : isDoneSent
-                      ? "border-success-400/70 text-slate-600"
-                      : "border-transparent hover:border-stone-300"
-                    }`}
-                >
-                  <p className="book-serif text-xl md:text-[23px] font-semibold text-slate-800 leading-[2.05]">
-                    {words.map((tok, wIdx) => {
-                      const info = lookupWordMeaning(tok, book);
-                      const wKey = `${s.sentenceIndex}-${wIdx}`;
-                      const isAutoActiveWord = weekNum === 1 && isActSent && wIdx === safeWordIdx;
-                      const isDoneWord = weekNum === 1 && isActSent && wIdx < safeWordIdx;
-                      const isChunkActive =
-                        weekNum === 2 &&
-                        isActSent &&
-                        activeChunk &&
-                        wIdx >= activeChunk.startWordIdx &&
-                        wIdx <= activeChunk.endWordIdx;
-                      const isPinned = pinnedWordKey === wKey || isAutoActiveWord;
-
-                      return (
-                        <React.Fragment key={wKey}>
-                          <span
-                            tabIndex={0}
-                            onMouseEnter={() =>
-                              setHoveredWordInfo({
-                                word: info.word,
-                                kr: info.hasMeaning ? info.kr : "",
-                                phonetic: info.hasMeaning ? info.phonetic : "",
-                                nextWord: words[wIdx + 1] || ""
-                              })
-                            }
-                            onMouseLeave={() => setHoveredWordInfo(null)}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              stopVoiceSession();
-                              if (s.sentenceIndex > 0) {
-                                setCompletedSentences((prev) => {
-                                  const next = new Set(prev);
-                                  for (let i = 0; i < s.sentenceIndex; i += 1) next.add(i);
-                                  return next;
-                                });
-                              }
-                              setSentenceIdx(s.sentenceIndex);
-                              if (weekNum === 1) {
-                                setWordIdx(wIdx);
-                                speakEnglish(info.word, 0.72, 1.04, null, words[wIdx + 1] || "");
-                              } else {
-                                setPinnedWordKey(pinnedWordKey === wKey ? null : wKey);
-                                speakEnglish(info.word, 0.86, 1.04, null, words[wIdx + 1] || "");
-                              }
-                            }}
-                            className={`group relative inline-block px-1 py-0.5 mx-0.5 rounded-lg border-b-2 transition cursor-pointer ${isAutoActiveWord
-                              ? "bg-amber-100 border-amber-500 text-slate-900 scale-105 z-20"
-                              : isChunkActive
-                                ? "bg-sky-100 border-sky-600 text-sky-950"
-                                : isDoneWord
-                                  ? "text-teal-700 border-success-400"
-                                  : info.isCore
-                                    ? "bg-sky-50/80 border-sky-400 text-slate-900 hover:bg-amber-100"
-                                    : "border-dotted border-stone-300 hover:bg-amber-100"
-                              }`}
-                          >
-                            {tok}
-                            {info.hasMeaning && (
-                              <span
-                                className={`pointer-events-none font-sans absolute left-1/2 -translate-x-1/2 bottom-[calc(100%+8px)] whitespace-nowrap bg-slate-900 text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-lg z-30 transition-opacity ${isPinned
-                                  ? "opacity-100"
-                                  : "opacity-0 group-hover:opacity-100 group-focus:opacity-100"
-                                  }`}
-                              >
-                                <span className="text-amber-300 font-bold">{info.kr}</span>
-                                {info.phonetic && (
-                                  <span className="text-slate-300 ml-1.5 font-normal">{info.phonetic}</span>
-                                )}
-                              </span>
-                            )}
-                          </span>{" "}
-                          {weekNum === 2 && wIdx < words.length - 1 && chunkEnds.has(wIdx) && (
-                            <span className="font-sans inline-block mx-1 px-1.5 py-0.5 text-xs font-bold rounded bg-stone-100 text-sky-700 border border-stone-200 align-middle">
-                              /
-                            </span>
-                          )}
-                        </React.Fragment>
-                      );
-                    })}
-                  </p>
-
-                  {/* Korean translation directly beneath each English sentence (no sentence index label) */}
-                  <p
-                    className={`mt-2 text-sm md:text-base leading-relaxed ${isActSent ? "font-bold text-slate-700" : "font-medium text-slate-500"
-                      }`}
-                  >
-                    {s.kr}
-                  </p>
-
-                  {weekNum === 2 && isActSent && activeChunk && (
-                    <div className="mt-1 text-xs font-semibold text-sky-700">
-                      현재 구: "{activeChunk.text}" → {activeChunk.meaning_kr}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
+          {usePaperbackTwoPage && (
+            <div className="pt-2 text-right text-[11px] book-serif text-stone-400">
+              {pageIdx * 2 + 2}
+            </div>
+          )}
         </div>
 
         {/* Right Stacked Paper Thickness */}

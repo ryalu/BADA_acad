@@ -118,39 +118,69 @@ function escapeRegex(s: string): string {
 function buildSightWordRegex(word: string): RegExp {
   const clean = String(word || "").trim();
   const escaped = escapeRegex(clean);
-  if (clean.length <= 2) {
-    return new RegExp(`\\b${escaped}\\b`, "gi");
-  }
-  return new RegExp(`\\b${escaped}(?:s|es)?\\b`, "gi");
+  return new RegExp(`\\b${escaped}\\b`, "gi");
 }
 
 function highlightPhonemeInWord(word: string, symbol: string): string {
   const cleanWord = String(word || "");
   const cleanSym = String(symbol || "").trim();
   if (!cleanWord || !cleanSym) return escHtml(cleanWord);
-  const lowerW = cleanWord.toLowerCase();
-  const lowerS = cleanSym.toLowerCase();
-  const idx = END_ONLY_SET.has(lowerS) ? lowerW.lastIndexOf(lowerS) : lowerW.indexOf(lowerS);
-  if (idx < 0) return escHtml(cleanWord);
-  const pre = cleanWord.slice(0, idx);
-  const mid = cleanWord.slice(idx, idx + cleanSym.length);
-  const post = cleanWord.slice(idx + cleanSym.length);
-  return `${escHtml(pre)}<span class="ph-hl">${escHtml(mid)}</span>${escHtml(post)}`;
+  if (END_ONLY_SET.has(cleanSym.toLowerCase())) {
+    const idx = cleanWord.toLowerCase().lastIndexOf(cleanSym.toLowerCase());
+    if (idx < 0) return escHtml(cleanWord);
+    return `${escHtml(cleanWord.slice(0, idx))}<span class="ph-hl">${escHtml(
+      cleanWord.slice(idx, idx + cleanSym.length)
+    )}</span>${escHtml(cleanWord.slice(idx + cleanSym.length))}`;
+  }
+  const rx = new RegExp(`(${escapeRegex(cleanSym)})`, "gi");
+  return cleanWord
+    .split(rx)
+    .map((part) =>
+      part.toLowerCase() === cleanSym.toLowerCase()
+        ? `<span class="ph-hl">${escHtml(part)}</span>`
+        : escHtml(part)
+    )
+    .join("");
+}
+
+const HOMOPHONE_PHONEME_GROUPS: string[][] = [
+  ["c", "k", "ck"],
+  ["l", "ll"],
+  ["f", "ff"],
+  ["s", "ss"],
+  ["z", "zz"]
+];
+
+function getForbiddenPhonemeSet(targetLower: string): Set<string> {
+  const out = new Set<string>([targetLower]);
+  for (const grp of HOMOPHONE_PHONEME_GROUPS) {
+    if (grp.includes(targetLower)) {
+      for (const member of grp) out.add(member);
+    }
+  }
+  return out;
 }
 
 function pickDistractorPhonemes(
   target: string,
   pool: PhonicsPhonemeSpec[],
   count: number,
-  seed: number
+  seed: number,
+  position: "start" | "medial" | "end" = "medial"
 ): string[] {
   const targetLower = String(target || "").trim().toLowerCase();
   const targetIsVowel = VOWEL_SET.has(targetLower);
+  const forbidden = getForbiddenPhonemeSet(targetLower);
   const uniqPool = Array.from(
     new Set(
       (pool || [])
         .map((p) => String(p.symbol || "").trim().toLowerCase())
-        .filter((sym) => sym && sym !== targetLower)
+        .filter(
+          (sym) =>
+            sym &&
+            !forbidden.has(sym) &&
+            !(position === "start" && END_ONLY_SET.has(sym))
+        )
     )
   );
   const sameGroup = seededShuffle(
@@ -166,10 +196,11 @@ function pickDistractorPhonemes(
     : ["s", "m", "t", "p", "n", "d", "g", "b", "r", "h"];
 
   const chosen: string[] = [];
-  const seen = new Set<string>([targetLower]);
+  const seen = new Set<string>(forbidden);
   for (const cand of [...sameGroup, ...diffGroup, ...fallbacks]) {
     if (chosen.length >= count) break;
     if (!cand || seen.has(cand)) continue;
+    if (position === "start" && END_ONLY_SET.has(cand)) continue;
     seen.add(cand);
     chosen.push(cand);
   }
@@ -247,35 +278,32 @@ function buildPhonemeTracePages(
         const symLower = String(p.symbol || "").trim().toLowerCase();
         const mouthMeta = getPhonemeMouthMeta(symLower);
         const mouthUrl = resolveAssetUrl(mouthMeta.imageUrl, origin);
-        const traceSymText =
-          symLower.length >= 2
-            ? `${symLower}   ${symLower}   ${symLower}`
-            : `${symLower}   ${symLower}   ${symLower}   ${symLower}`;
+        const repeatCount = symLower.length >= 2 ? 3 : 4;
         const traceSymSvg = renderRuledSvgBlock({
-          text: traceSymText,
+          repeatItems: Array.from({ length: repeatCount }, () => symLower),
           showShadow: true,
-          fontSize: 28,
-          maxChars: 34,
+          fontSize: 30,
+          maxChars: 24,
           minLines: 1,
-          svgWidth: 420,
+          svgWidth: 330,
           theme: PHONICS_THEME
         });
         const blankSymSvg = renderRuledSvgBlock({
           text: "",
           showShadow: false,
-          fontSize: 28,
-          maxChars: 34,
+          fontSize: 30,
+          maxChars: 24,
           minLines: 1,
-          svgWidth: 420,
+          svgWidth: 330,
           theme: PHONICS_THEME
         });
         const traceExampleSvg = renderRuledSvgBlock({
-          text: `${p.exampleWord}   ${p.exampleWord}`,
+          repeatItems: [p.exampleWord, p.exampleWord],
           showShadow: true,
-          fontSize: 24,
-          maxChars: 34,
+          fontSize: 28,
+          maxChars: 24,
           minLines: 1,
-          svgWidth: 420,
+          svgWidth: 330,
           theme: PHONICS_THEME
         });
         const mouthImgHtml =
@@ -339,19 +367,27 @@ function buildSoundFindPages(
         globalIdx += 1;
         const tiles = Array.isArray(bw.tiles) && bw.tiles.length > 0 ? bw.tiles : bw.word.split("");
         const lastTile = String(tiles[tiles.length - 1] || "").toLowerCase();
-        const isEndTarget =
-          END_ONLY_SET.has(lastTile) ||
-          (DIGRAPH_SET.has(lastTile) && stepPhonemeSet.has(lastTile)) ||
-          (idx % 2 === 1 && tiles.length >= 3);
-        const targetPos = isEndTarget && tiles.length >= 2 ? "end" : "start";
-        const targetIdx = targetPos === "end" ? tiles.length - 1 : 0;
+        const vowelTileIdx = tiles.findIndex((t) => VOWEL_SET.has(String(t || "").toLowerCase()));
+        let targetPos: "start" | "medial" | "end" = "start";
+        let targetIdx = 0;
+        if (END_ONLY_SET.has(lastTile) || (DIGRAPH_SET.has(lastTile) && stepPhonemeSet.has(lastTile))) {
+          targetPos = "end";
+          targetIdx = tiles.length - 1;
+        } else if (idx % 3 === 1 && vowelTileIdx > 0 && vowelTileIdx < tiles.length - 1) {
+          targetPos = "medial";
+          targetIdx = vowelTileIdx;
+        } else if (idx % 3 === 2 && tiles.length >= 3) {
+          targetPos = "end";
+          targetIdx = tiles.length - 1;
+        }
         const targetTile = String(tiles[targetIdx] || "").toLowerCase();
 
         const distractors = pickDistractorPhonemes(
           targetTile,
           distractorPool,
           2,
-          shuffleSeed + idx * 17
+          shuffleSeed + idx * 17,
+          targetPos
         );
         const choices = seededShuffle([targetTile, ...distractors], shuffleSeed + idx * 19 + 5);
 
@@ -381,7 +417,9 @@ function buildSoundFindPages(
           <div class="sf-card">
             <div class="sf-card-top">
               <span class="num-pill">${idx + 1}</span>
-              <span class="sf-pos-badge">${targetPos === "end" ? "끝소리" : "첫소리"}</span>
+              <span class="sf-pos-badge">${
+                targetPos === "end" ? "끝소리" : targetPos === "medial" ? "가운데 모음" : "첫소리"
+              }</span>
               <span class="sf-meaning">${escHtml(bw.meaningKr)}</span>
             </div>
             <div class="sf-tiles-row">${tileChipsHtml}</div>
@@ -426,19 +464,19 @@ function buildBlendWritePages(blendWords: PhonicsBlendWordSpec[]): PageDraft[] {
         const traceSvg = renderRuledSvgBlock({
           text: bw.word,
           showShadow: true,
-          fontSize: 23,
-          maxChars: 16,
+          fontSize: 29,
+          maxChars: 12,
           minLines: 1,
-          svgWidth: 190,
+          svgWidth: 155,
           theme: PHONICS_THEME
         });
         const blankSvg = renderRuledSvgBlock({
           text: "",
           showShadow: false,
-          fontSize: 23,
-          maxChars: 16,
+          fontSize: 29,
+          maxChars: 12,
           minLines: 1,
-          svgWidth: 190,
+          svgWidth: 155,
           theme: PHONICS_THEME
         });
 
@@ -528,86 +566,91 @@ function buildSightWordPages(
 
   const answers: AnswerItem[] = [];
 
-  if (scope === "book" && bookSpec && sightWords.length <= 4) {
-    const traceRowsHtml = sightWords
-      .map((sw, idx) => {
-        const traceSvg = renderRuledSvgBlock({
-          text: sw.word,
-          showShadow: true,
-          fontSize: 22,
-          maxChars: 14,
-          minLines: 1,
-          svgWidth: 185,
-          theme: PHONICS_THEME
-        });
-        const blankSvg = renderRuledSvgBlock({
-          text: "",
-          showShadow: false,
-          fontSize: 22,
-          maxChars: 14,
-          minLines: 1,
-          svgWidth: 185,
-          theme: PHONICS_THEME
-        });
-        return `
-          <div class="sw-trace-row">
-            <div class="sw-word-meta">
-              <span class="num-pill">${idx + 1}</span>
-              <span class="sw-word">${escHtml(sw.word)}</span>
-              <span class="sw-meaning">${escHtml(sw.shortMeaningKr || sw.meaningKr)}</span>
-            </div>
-            <div class="sw-write-boxes">
-              <div class="sw-ruled-box">${traceSvg}</div>
-              <div class="sw-ruled-box">${blankSvg}</div>
-            </div>
-            <div class="read-circles" title="3번 읽기">
-              <span class="read-dot"></span><span class="read-dot"></span><span class="read-dot"></span>
-            </div>
-          </div>
-        `;
-      })
-      .join("");
+  if (scope === "book" && bookSpec) {
+    const pages: PageDraft[] = [];
+    const traceChunks = balancedChunk(sightWords, 5);
+    let traceIdx = 0;
 
-    const targetBadges = sightWords
-      .map(
-        (sw) =>
-          `<span class="sw-target-chip">${escHtml(sw.word)} <small>(${escHtml(
-            sw.shortMeaningKr || sw.meaningKr
-          )})</small></span>`
-      )
-      .join("");
-
-    const samplePages = (bookSpec.pages || []).slice(0, 6);
-    const sentenceRowsHtml = samplePages
-      .map((pg, idx) => {
-        const hitCounts: string[] = [];
-        for (const sw of sightWords) {
-          const matches = pg.en.match(buildSightWordRegex(sw.word));
-          if (matches && matches.length > 0) {
-            hitCounts.push(`${sw.word} ${matches.length}번`);
-          }
-        }
-        answers.push({
-          num: `문장 ${idx + 1}`,
-          prompt: pg.en,
-          answer: hitCounts.length > 0 ? hitCounts.join(", ") : "0번"
-        });
-        return `
-          <div class="sw-sent-row">
-            <span class="num-pill">${idx + 1}</span>
-            <div class="sw-sent-text">
-              <div class="sw-sent-en">${escHtml(pg.en)}</div>
-              <div class="sw-sent-kr">${escHtml(pg.kr)}</div>
+    traceChunks.forEach((chunk, cIdx) => {
+      const traceRowsHtml = chunk
+        .map((sw) => {
+          traceIdx += 1;
+          const traceSvg = renderRuledSvgBlock({
+            text: sw.word,
+            showShadow: true,
+            fontSize: 28,
+            maxChars: 12,
+            minLines: 1,
+            svgWidth: 155,
+            theme: PHONICS_THEME
+          });
+          const blankSvg = renderRuledSvgBlock({
+            text: "",
+            showShadow: false,
+            fontSize: 28,
+            maxChars: 12,
+            minLines: 1,
+            svgWidth: 155,
+            theme: PHONICS_THEME
+          });
+          return `
+            <div class="sw-trace-row">
+              <div class="sw-word-meta">
+                <span class="num-pill">${traceIdx}</span>
+                <span class="sw-word">${escHtml(sw.word)}</span>
+                <span class="sw-meaning">${escHtml(sw.shortMeaningKr || sw.meaningKr)}</span>
+              </div>
+              <div class="sw-write-boxes">
+                <div class="sw-ruled-box">${traceSvg}</div>
+                <div class="sw-ruled-box">${blankSvg}</div>
+              </div>
+              <div class="read-circles" title="3번 읽기">
+                <span class="read-dot"></span><span class="read-dot"></span><span class="read-dot"></span>
+              </div>
             </div>
-            <span class="sw-count-box">( &nbsp;&nbsp; )번</span>
-          </div>
-        `;
-      })
-      .join("");
+          `;
+        })
+        .join("");
 
-    return {
-      pages: [
-        {
+      const targetBadges = sightWords
+        .map(
+          (sw) =>
+            `<span class="sw-target-chip">${escHtml(sw.word)} <small>(${escHtml(
+              sw.shortMeaningKr || sw.meaningKr
+            )})</small></span>`
+        )
+        .join("");
+
+      const isSingleCompact = sightWords.length <= 4 && traceChunks.length === 1;
+      if (isSingleCompact) {
+        const sentenceRowsHtml = (bookSpec.pages || [])
+          .map((pg, idx) => {
+            const hitCounts: string[] = [];
+            for (const sw of sightWords) {
+              const matches = pg.en.match(buildSightWordRegex(sw.word));
+              if (matches && matches.length > 0) {
+                hitCounts.push(`${sw.word} ${matches.length}번`);
+              }
+            }
+            answers.push({
+              num: `문장 ${idx + 1}`,
+              prompt: pg.en,
+              answer: hitCounts.length > 0 ? hitCounts.join(", ") : "0번"
+            });
+            return `
+              <div class="sw-sent-row">
+                <span class="num-pill">${idx + 1}</span>
+                <div class="sw-sent-text">
+                  <div class="sw-sent-en">${escHtml(pg.en)}</div>
+                  <div class="sw-sent-kr">${escHtml(pg.kr)}</div>
+                </div>
+                <span class="sw-count-box">( &nbsp;&nbsp; )번</span>
+              </div>
+            `;
+          })
+          .join("");
+
+        pages.push({
           badgeText: "사이트워드 쓰기 · 찾기",
           subtitleKr: "눈으로 바로 읽는 사이트워드를 따라 쓰고 문장에서 찾아 동그라미 치세요.",
           bodyHtml: `
@@ -624,10 +667,67 @@ function buildSightWordPages(
             </div>
           `,
           footerNote: "문장을 읽으면서 오늘의 사이트워드가 나올 때마다 동그라미 쳐 보세요."
-        }
-      ],
-      answers
-    };
+        });
+      } else {
+        pages.push({
+          badgeText: traceChunks.length > 1 ? `사이트워드 쓰기 ${cIdx + 1}` : "사이트워드 쓰기",
+          subtitleKr: "사이트워드를 보자마자 소리 내어 읽고 4선에 반듯하게 써 보세요.",
+          bodyHtml: `<div class="sw-trace-list">${traceRowsHtml}</div>`,
+          footerNote: "각 단어를 3번씩 소리 내어 읽으며 ○에 색칠해 보세요."
+        });
+      }
+    });
+
+    if (!(sightWords.length <= 4 && traceChunks.length === 1)) {
+      const targetBadges = sightWords
+        .map(
+          (sw) =>
+            `<span class="sw-target-chip">${escHtml(sw.word)} <small>(${escHtml(
+              sw.shortMeaningKr || sw.meaningKr
+            )})</small></span>`
+        )
+        .join("");
+      const sentenceRowsHtml = (bookSpec.pages || [])
+        .map((pg, idx) => {
+          const hitCounts: string[] = [];
+          for (const sw of sightWords) {
+            const matches = pg.en.match(buildSightWordRegex(sw.word));
+            if (matches && matches.length > 0) {
+              hitCounts.push(`${sw.word} ${matches.length}번`);
+            }
+          }
+          answers.push({
+            num: `문장 ${idx + 1}`,
+            prompt: pg.en,
+            answer: hitCounts.length > 0 ? hitCounts.join(", ") : "0번"
+          });
+          return `
+            <div class="sw-sent-row">
+              <span class="num-pill">${idx + 1}</span>
+              <div class="sw-sent-text">
+                <div class="sw-sent-en">${escHtml(pg.en)}</div>
+                <div class="sw-sent-kr">${escHtml(pg.kr)}</div>
+              </div>
+              <span class="sw-count-box">( &nbsp;&nbsp; )번</span>
+            </div>
+          `;
+        })
+        .join("");
+
+      pages.push({
+        badgeText: "원서 문장 속 사이트워드 찾기",
+        subtitleKr: `《${bookSpec.title}》 문장에서 목표 사이트워드를 찾아 동그라미 치세요.`,
+        bodyHtml: `
+          <div class="sw-section-block">
+            <div class="sw-target-strip">${targetBadges}</div>
+            <div class="sw-sent-list">${sentenceRowsHtml}</div>
+          </div>
+        `,
+        footerNote: "문장을 끝까지 읽으면서 오늘 배운 사이트워드를 모두 찾아 보세요."
+      });
+    }
+
+    return { pages, answers };
   }
 
   const pages: PageDraft[] = [];
@@ -641,19 +741,19 @@ function buildSightWordPages(
         const traceSvg = renderRuledSvgBlock({
           text: sw.word,
           showShadow: true,
-          fontSize: 22,
-          maxChars: 14,
+          fontSize: 28,
+          maxChars: 12,
           minLines: 1,
-          svgWidth: 185,
+          svgWidth: 155,
           theme: PHONICS_THEME
         });
         const blankSvg = renderRuledSvgBlock({
           text: "",
           showShadow: false,
-          fontSize: 22,
-          maxChars: 14,
+          fontSize: 28,
+          maxChars: 12,
           minLines: 1,
-          svgWidth: 185,
+          svgWidth: 155,
           theme: PHONICS_THEME
         });
         return `
@@ -731,9 +831,9 @@ function buildStoryReadPages(books: PhonicsDecodableBookSpec[]): PageDraft[] {
     const sightChips = (bk.sight_words || []).map(
       (w) => `<span class="sr-chip sr-chip-sw">${escHtml(w)}</span>`
     );
-    const blendChips = (bk.blend_words || [])
-      .slice(0, 8)
-      .map((bw) => `<span class="sr-chip">${escHtml(bw.word)}</span>`);
+    const blendChips = (bk.blend_words || []).map(
+      (bw) => `<span class="sr-chip">${escHtml(bw.word)}</span>`
+    );
 
     const sentencesHtml = (bk.pages || [])
       .map(
@@ -820,7 +920,8 @@ function buildStepCheckPage(
         sym,
         phonemeDistractorPool,
         2,
-        seed + idx * 23
+        seed + idx * 23,
+        END_ONLY_SET.has(sym) ? "end" : "medial"
       );
       const options = seededShuffle([sym, ...distractors], seed + idx * 31);
       const mouthMeta = getPhonemeMouthMeta(sym);
@@ -873,15 +974,15 @@ function buildStepCheckPage(
       qNum += 1;
       const tiles = Array.isArray(bw.tiles) && bw.tiles.length > 0 ? bw.tiles : bw.word.split("");
       const blankTilesHtml = tiles
-        .map(() => `<span class="sc-write-tile"></span>`)
+        .map((t) => `<span class="sc-write-tile${t.length >= 2 ? " sc-write-tile-wide" : ""}"></span>`)
         .join("");
       const blankSvg = renderRuledSvgBlock({
         text: "",
         showShadow: false,
-        fontSize: 20,
-        maxChars: 16,
+        fontSize: 26,
+        maxChars: 14,
         minLines: 1,
-        svgWidth: 200,
+        svgWidth: 180,
         theme: PHONICS_THEME
       });
       answers.push({
@@ -1175,6 +1276,7 @@ export function buildPhonicsWorksheetHtml(options: PrintPhonicsWorksheetOptions)
 
   const pagesHtml = pages
     .map((draft, idx) => {
+      const isAnswerKey = draft.badgeText.includes("정답") || draft.badgeText.includes("발음 안내");
       return `
         <article class="sheet-page">
           <header class="sheet-header">
@@ -1185,7 +1287,7 @@ export function buildPhonicsWorksheetHtml(options: PrintPhonicsWorksheetOptions)
                 <span class="sheet-sub">${escHtml(draft.subtitleKr)}</span>
               </div>
             </div>
-            ${renderHeaderMetaHtml(draft, studentName, nameMode)}
+            ${isAnswerKey ? "" : renderHeaderMetaHtml(draft, studentName, nameMode)}
           </header>
           <div class="sheet-body">${draft.bodyHtml}</div>
           <footer class="sheet-footer">
@@ -1206,7 +1308,7 @@ export function buildPhonicsWorksheetHtml(options: PrintPhonicsWorksheetOptions)
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Andika:wght@400;700&family=Noto+Sans+KR:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
-  @page { size: A4 portrait; margin: 9mm; }
+  @page { size: A4 portrait; margin: 7mm; }
   * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body {
     margin: 0;
@@ -1240,10 +1342,10 @@ export function buildPhonicsWorksheetHtml(options: PrintPhonicsWorksheetOptions)
     cursor: pointer;
   }
   .sheet-page {
-    width: 184mm;
-    height: 268mm;
+    width: 194mm;
+    height: 280mm;
     margin: 12px auto;
-    padding: 7.5mm 8.5mm;
+    padding: 6mm 7mm;
     background: #ffffff;
     border-radius: 8px;
     box-shadow: 0 4px 18px rgba(15, 23, 42, 0.12);
@@ -1316,7 +1418,7 @@ export function buildPhonicsWorksheetHtml(options: PrintPhonicsWorksheetOptions)
   .ruled-svg { width: 100%; height: auto; display: block; }
   .trace-svg-text {
     font-family: "Andika", sans-serif;
-    fill: #cbd5e1;
+    fill: rgba(71, 85, 105, 0.36);
     font-weight: 400;
   }
 
@@ -1506,9 +1608,9 @@ export function buildPhonicsWorksheetHtml(options: PrintPhonicsWorksheetOptions)
   /* 3. Blend write */
   .bw-list { display: flex; flex-direction: column; gap: 3mm; }
   .bw-row {
-    height: 33mm;
+    height: 35mm;
     display: grid;
-    grid-template-columns: 1fr 78mm;
+    grid-template-columns: 1fr 94mm;
     align-items: center;
     gap: 3.5mm;
     padding: 2.5mm 3.5mm;
@@ -1821,12 +1923,15 @@ export function buildPhonicsWorksheetHtml(options: PrintPhonicsWorksheetOptions)
   .sc-write-meaning { font-size: 12px; font-weight: 800; color: #1e293b; }
   .sc-write-tiles { display: flex; align-items: center; gap: 4px; }
   .sc-write-tile {
-    width: 22px;
-    height: 22px;
-    border-radius: 5px;
-    border: 1.4px dashed #64748b;
+    width: 34px;
+    height: 34px;
+    border-radius: 7px;
+    border: 1.6px dashed #64748b;
     background: #ffffff;
     display: inline-block;
+  }
+  .sc-write-tile-wide {
+    width: 44px;
   }
   .sc-write-ruled {
     background: #ffffff;
@@ -1875,7 +1980,7 @@ export function buildPhonicsWorksheetHtml(options: PrintPhonicsWorksheetOptions)
   @media print {
     body { background: #ffffff; }
     .no-print { display: none !important; }
-    .sheet-page { margin: 0; box-shadow: none; border-radius: 0; width: 100%; height: 268mm; }
+    .sheet-page { margin: 0; box-shadow: none; border-radius: 0; width: 100%; height: 280mm; }
     .sheet-page:last-child { page-break-after: auto; }
   }
 </style>

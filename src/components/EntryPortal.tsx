@@ -1,5 +1,7 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { ArrowLeft } from "lucide-react";
 import { setAuthToken } from "../utils/auth";
+import { BadaBrandLogo } from "./BadaBrandLogo";
 
 const STORAGE_LAST_ACADEMY_CODE = "bada_last_academy_code";
 
@@ -27,6 +29,9 @@ interface EntryPortalProps {
     isSuperAdmin?: boolean;
   }) => Promise<void> | void;
   onOpenVocabGrading: () => void;
+  initialView?: PortalView;
+  initialLoginTab?: LoginTab;
+  onBackToLanding?: () => void;
 }
 
 type PortalView = "login" | "register" | "academy_apply";
@@ -54,10 +59,21 @@ function writeStoredAcademyCode(code: string): void {
 
 export const EntryPortal: React.FC<EntryPortalProps> = ({
   onAuthSuccess,
-  onOpenVocabGrading
+  onOpenVocabGrading,
+  initialView = "login",
+  initialLoginTab = "email",
+  onBackToLanding
 }) => {
-  const [view, setView] = useState<PortalView>("login");
-  const [loginTab, setLoginTab] = useState<LoginTab>("email");
+  const [view, setView] = useState<PortalView>(initialView);
+  const [loginTab, setLoginTab] = useState<LoginTab>(initialLoginTab);
+
+  useEffect(() => {
+    setView(initialView);
+  }, [initialView]);
+
+  useEffect(() => {
+    setLoginTab(initialLoginTab);
+  }, [initialLoginTab]);
 
   // Email login state
   const [email, setEmail] = useState("");
@@ -244,13 +260,20 @@ export const EntryPortal: React.FC<EntryPortalProps> = ({
   return (
     <div className="min-h-screen bg-[#fdfaf2] flex flex-col items-center justify-center px-4 py-10">
       <div className="w-full max-w-[400px] space-y-5">
-        <header className="flex items-center justify-center gap-2.5">
-          <img
-            src="/assets/popo-3d.jpg"
-            alt="BADA English"
-            className="w-11 h-11 rounded-full object-cover border border-[#e5dcc9]"
-          />
-          <span className="text-xl font-bold tracking-tight text-slate-900">BADA English</span>
+        {onBackToLanding && (
+          <div className="flex justify-start">
+            <button
+              type="button"
+              onClick={onBackToLanding}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-[#0284c7] transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              시작 페이지로
+            </button>
+          </div>
+        )}
+        <header className="flex items-center justify-center">
+          <BadaBrandLogo size="md" showTagline onClick={onBackToLanding} />
         </header>
 
         <div className="bg-white border border-[#e5dcc9] rounded-xl p-6 sm:p-7 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">

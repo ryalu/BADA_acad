@@ -130,7 +130,8 @@ export function estimateBundlePageCount(opts: {
   let dailyPerDay = 0;
   if (opts.includeBook && opts.hasBookWorksheets) dailyPerDay += 1;
   if (opts.includeVocab && opts.vocabCount > 0) dailyPerDay += 1;
-  if (opts.includeAlphabet || opts.includePhonics) dailyPerDay += 1;
+  if (opts.includeAlphabet) dailyPerDay += 1;
+  if (opts.includePhonics) dailyPerDay += 1;
   if (opts.includeGrammar) dailyPerDay += 1;
   pages += days * dailyPerDay;
   if (opts.includeAnswerKey && (opts.includeVocab || opts.includeAlphabet || opts.includePhonics || opts.includeGrammar)) {
@@ -198,21 +199,22 @@ function buildDailyVocabSection(
   const isWeeklyReview = dayNum % 5 === 0;
 
   if (isWeeklyReview) {
-    // Review words covered in this 5-day week (days d-4 .. d)
+    // Review words strictly covered in Days (dayNum - 4 .. dayNum - 1), all words per day
     const weekWords: PrintableVocabItem[] = [];
     const seen = new Set<string>();
     const weekStartDay = Math.max(1, dayNum - 4);
-    for (let dd = weekStartDay; dd <= dayNum; dd += 1) {
+    const weekEndDay = Math.max(weekStartDay, dayNum - 1);
+    for (let dd = weekStartDay; dd <= weekEndDay; dd += 1) {
       const offset = ((dd - 1) * perDay) % vocabItems.length;
-      for (let k = 0; k < Math.min(4, vocabItems.length); k += 1) {
+      for (let k = 0; k < Math.min(perDay, vocabItems.length); k += 1) {
         const it = vocabItems[(offset + k) % vocabItems.length];
         if (it && !seen.has(it.word.toLowerCase())) {
           seen.add(it.word.toLowerCase());
           weekWords.push(it);
         }
-        if (weekWords.length >= 14) break;
+        if (weekWords.length >= 16) break;
       }
-      if (weekWords.length >= 14) break;
+      if (weekWords.length >= 16) break;
     }
     const reviewList = seededShuffle(weekWords, seed + dayNum * 19).slice(0, 14);
     const answerLines: string[] = [];
@@ -226,7 +228,7 @@ function buildDailyVocabSection(
         return `
           <tr>
             <td class="bd-vt-num">${idx + 1}</td>
-            <td class="bd-vt-word">${askSpelling ? "____________________" : escHtml(it.displayWord || it.word)}</td>
+            <td class="bd-vt-word">${askSpelling ? "" : escHtml(it.displayWord || it.word)}</td>
             <td class="bd-vt-kr">${askSpelling ? escHtml(it.meaningKr) : ""}</td>
           </tr>
         `;
@@ -261,7 +263,13 @@ function buildDailyVocabSection(
   for (let i = 0; i < Math.min(perDay, vocabItems.length); i += 1) {
     dayWords.push(vocabItems[(startIdx + i) % vocabItems.length]);
   }
-  const matchShuffled = seededShuffle(dayWords, seed + dayNum * 23);
+  const matchShuffled = (() => {
+    const out = seededShuffle(dayWords, seed + dayNum * 23);
+    if (out.length >= 2 && out.every((w, i) => w.word === dayWords[i].word)) {
+      return [...out.slice(1), out[0]];
+    }
+    return out;
+  })();
 
   const traceRows = dayWords
     .map(
@@ -278,10 +286,10 @@ function buildDailyVocabSection(
           ${renderRuledSvgBlock({
             text: it.word,
             showShadow: true,
-            fontSize: 21,
-            maxChars: 24,
+            fontSize: 28,
+            maxChars: 18,
             minLines: 1,
-            svgWidth: 320,
+            svgWidth: 230,
             theme: BUNDLE_THEME
           })}
         </div>
@@ -294,16 +302,20 @@ function buildDailyVocabSection(
     <div class="bd-voc-match">
       <div class="bd-subhead">뜻과 영단어 선으로 이어 보기</div>
       <div class="bd-voc-match-grid">
-        ${dayWords
-          .map(
-            (w, i) => `
-          <div class="bd-voc-m-row">
-            <span class="bd-m-en">${escHtml(w.word)}</span>
-            <span style="color:#94a3b8;font-size:12px;">○ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ○</span>
-            <span class="bd-m-kr">${escHtml(matchShuffled[i]?.meaningKr || w.meaningKr)}</span>
-          </div>`
-          )
-          .join("")}
+        <div class="bd-voc-match-col">
+          ${dayWords
+            .map(
+              (w) => `<div class="bd-voc-m-item"><span class="bd-m-en">${escHtml(w.word)}</span><span class="bd-m-dot"></span></div>`
+            )
+            .join("")}
+        </div>
+        <div class="bd-voc-match-col">
+          ${matchShuffled
+            .map(
+              (m) => `<div class="bd-voc-m-item bd-voc-m-right"><span class="bd-m-dot"></span><span class="bd-m-kr">${escHtml(m.meaningKr)}</span></div>`
+            )
+            .join("")}
+        </div>
       </div>
     </div>
   `;
@@ -365,16 +377,20 @@ function buildDailyPhonicsSection(
         <div class="bd-voc-match">
           <div class="bd-subhead">파닉스 단어와 우리말 뜻 연결하기</div>
           <div class="bd-voc-match-grid">
-            ${checkWords
-              .map(
-                (w, idx) => `
-              <div class="bd-voc-m-row">
-                <span class="bd-m-en">${escHtml(w.word)}</span>
-                <span style="color:#94a3b8;font-size:12px;">○ &nbsp;&nbsp;&nbsp;&nbsp; ○</span>
-                <span class="bd-m-kr">${escHtml(shuffledKr[idx]?.meaningKr || w.meaningKr)}</span>
-              </div>`
-              )
-              .join("")}
+            <div class="bd-voc-match-col">
+              ${checkWords
+                .map(
+                  (w) => `<div class="bd-voc-m-item"><span class="bd-m-en">${escHtml(w.word)}</span><span class="bd-m-dot"></span></div>`
+                )
+                .join("")}
+            </div>
+            <div class="bd-voc-match-col">
+              ${shuffledKr
+                .map(
+                  (m) => `<div class="bd-voc-m-item bd-voc-m-right"><span class="bd-m-dot"></span><span class="bd-m-kr">${escHtml(m.meaningKr)}</span></div>`
+                )
+                .join("")}
+            </div>
           </div>
         </div>
       </div>
@@ -386,19 +402,20 @@ function buildDailyPhonicsSection(
     };
   }
 
-  // Regular daily phonics: 2 phonemes + 3 blend words + 2 sight words
+  // Regular daily phonics: advance by learning-day index (skipping weekly review days)
+  const learningDayIdx = Math.max(0, dayNum - 1 - Math.floor((dayNum - 1) / 5));
   const pCount = Math.min(2, phonemes.length);
   const dayPhonemes = Array.from(
     { length: pCount },
-    (_, i) => phonemes[((dayNum - 1) * 2 + i) % phonemes.length]
+    (_, i) => phonemes[(learningDayIdx * 2 + i) % phonemes.length]
   );
   const dayBlends = Array.from(
-    { length: Math.min(3, blends.length) },
-    (_, i) => blends[((dayNum - 1) * 2 + i) % blends.length]
+    { length: Math.min(2, blends.length) },
+    (_, i) => blends[(learningDayIdx * 2 + i) % blends.length]
   );
   const daySights = Array.from(
     { length: Math.min(2, sightWords.length) },
-    (_, i) => sightWords[((dayNum - 1) * 2 + i) % sightWords.length]
+    (_, i) => sightWords[(learningDayIdx * 2 + i) % sightWords.length]
   );
 
   const phHtml = dayPhonemes
@@ -417,9 +434,9 @@ function buildDailyPhonicsSection(
           ${renderRuledSvgBlock({
             text: ph.exampleWord,
             showShadow: true,
-            fontSize: 20,
+            fontSize: 28,
             minLines: 1,
-            svgWidth: 260,
+            svgWidth: 165,
             theme: BUNDLE_THEME
           })}
         </div>
@@ -438,9 +455,9 @@ function buildDailyPhonicsSection(
         ${renderRuledSvgBlock({
           text: b.word,
           showShadow: true,
-          fontSize: 20,
+          fontSize: 28,
           minLines: 1,
-          svgWidth: 260,
+          svgWidth: 165,
           theme: BUNDLE_THEME
         })}
       </div>
@@ -461,9 +478,9 @@ function buildDailyPhonicsSection(
           ${renderRuledSvgBlock({
             text: sw,
             showShadow: true,
-            fontSize: 19,
+            fontSize: 28,
             minLines: 1,
-            svgWidth: 260,
+            svgWidth: 165,
             theme: BUNDLE_THEME
           })}
         </div>
@@ -482,7 +499,7 @@ function buildDailyPhonicsSection(
         <div class="bd-subhead">1. 오늘의 소리 따라쓰기</div>
         <div class="bd-ph-grid2">${phHtml}</div>
         <div class="bd-subhead">2. 글자 소리 합쳐 쓰기</div>
-        <div class="bd-ph-grid3">${blendHtml}</div>
+        <div class="bd-ph-grid2">${blendHtml}</div>
         <div class="bd-subhead">3. 사이트워드 익히기</div>
         <div class="bd-ph-grid2">${sightHtml}</div>
       </div>
@@ -497,7 +514,7 @@ function buildDailyGrammarSection(
   seed: number,
   origin: string
 ): { html: string; subtitleKr: string; answerLines: string[] } {
-  const readyUnits = GRAMMAR_UNITS.filter((u) => u.stage <= 4);
+  const readyUnits = GRAMMAR_UNITS;
   let startIdx = readyUnits.findIndex((u) => u.id === grammarStartUnitId);
   if (startIdx < 0) {
     const firstInStage = getUnitsByStage(grammarStage)[0];
@@ -742,11 +759,26 @@ export function buildDailyBundleHtml(input: BundlePrintInput): BundleBuildResult
     });
   }
 
-  // 3. Answer Key pages (if selected & non-empty)
+  // 3. Answer Key pages (paginate by actual line budget so days are never clipped)
   if (input.includeAnswerKey && answerBuckets.length > 0) {
     const ansStart = pageCursor;
-    for (let i = 0; i < answerBuckets.length; i += 6) {
-      const slice = answerBuckets.slice(i, i + 6);
+    const ansPages: typeof answerBuckets[] = [];
+    let currentSlice: typeof answerBuckets = [];
+    let currentLines = 0;
+    const MAX_LINES_PER_PAGE = 32;
+    for (const bucket of answerBuckets) {
+      const weight = Math.max(2, bucket.items.length + 1);
+      if (currentSlice.length > 0 && (currentLines + weight > MAX_LINES_PER_PAGE || currentSlice.length >= 6)) {
+        ansPages.push(currentSlice);
+        currentSlice = [];
+        currentLines = 0;
+      }
+      currentSlice.push(bucket);
+      currentLines += weight;
+    }
+    if (currentSlice.length > 0) ansPages.push(currentSlice);
+
+    for (const slice of ansPages) {
       const ansBody = `
         <div class="bd-ans-grid">
           ${slice
@@ -956,24 +988,24 @@ export function buildDailyBundleHtml(input: BundlePrintInput): BundleBuildResult
     ${!bookParts ? `
       @page {
         size: ${isBooklet ? "A4 landscape" : "A4 portrait"};
-        margin: ${isBooklet ? "8mm" : "12mm"};
+        margin: ${isBooklet ? "6mm" : "7mm"};
       }
       * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       body { margin: 0; padding: 0; font-family: "Gowun Dodum", "Malgun Gothic", sans-serif; color: #0f172a; background: #e2e8f0; }
       .print-toolbar { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 18px; background: #0f172a; color: #f8fafc; font-size: 13px; font-weight: 700; }
       .print-btn { padding: 8px 18px; border: none; border-radius: 999px; background: #0284c7; color: #ffffff; font-size: 13px; font-weight: 800; cursor: pointer; }
-      .sheet-page { width: 184mm; height: 268mm; margin: 12px auto; padding: 8mm 9mm; background: #ffffff; border-radius: 8px; box-shadow: 0 4px 18px rgba(15, 23, 42, 0.12); display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; page-break-after: always; }
+      .sheet-page { width: 194mm; height: 280mm; margin: 12px auto; padding: 6mm 7mm; background: #ffffff; border-radius: 8px; box-shadow: 0 4px 18px rgba(15, 23, 42, 0.12); display: flex; flex-direction: column; justify-content: flex-start; overflow: hidden; page-break-after: always; }
       .booklet-sheet { width: 280mm; height: 192mm; margin: 12px auto; background: #ffffff; box-shadow: 0 4px 18px rgba(15, 23, 42, 0.14); display: grid; grid-template-columns: 1fr 1px 1fr; align-items: stretch; overflow: hidden; page-break-after: always; }
       .booklet-half { position: relative; width: 139mm; height: 192mm; padding: 1mm 3.5mm; overflow: hidden; }
-      .booklet-scale { width: 184mm; height: 268mm; transform: scale(0.71); transform-origin: top left; }
+      .booklet-scale { width: 194mm; height: 280mm; transform: scale(0.68); transform-origin: top left; }
       .booklet-scale .sheet-page { margin: 0; border-radius: 0; box-shadow: none; page-break-after: auto; }
       .booklet-fold-guide { border-left: 1px dashed #cbd5e1; height: 100%; }
       svg.ruled-svg { display: block; width: 100%; height: auto; overflow: visible; }
-      svg.ruled-svg text.trace-svg-text { font-family: "Andika", sans-serif; font-weight: 400; fill: rgba(100, 116, 139, 0.24); }
+      svg.ruled-svg text.trace-svg-text { font-family: "Andika", sans-serif; font-weight: 400; fill: rgba(71, 85, 105, 0.36); }
       @media print {
         body { background: #ffffff; }
         .no-print { display: none !important; }
-        .sheet-page { margin: 0; box-shadow: none; border-radius: 0; width: 100%; height: 268mm; }
+        .sheet-page { margin: 0; box-shadow: none; border-radius: 0; width: 100%; height: 280mm; }
         .booklet-sheet { margin: 0; box-shadow: none; width: 280mm; height: 192mm; }
         .sheet-page:last-child, .booklet-sheet:last-child { page-break-after: auto; }
       }
@@ -983,8 +1015,8 @@ export function buildDailyBundleHtml(input: BundlePrintInput): BundleBuildResult
       @page { size: A4 landscape; margin: 8mm; }
     ` : ""}
 
-    .sheet-page.bd-bind-odd { padding-left: 16mm; padding-right: 7mm; }
-    .sheet-page.bd-bind-even { padding-left: 7mm; padding-right: 16mm; }
+    .sheet-page.bd-bind-odd:not(.bd-cover-page) { padding-left: 14mm; padding-right: 6mm; }
+    .sheet-page.bd-bind-even:not(.bd-cover-page) { padding-left: 6mm; padding-right: 14mm; }
 
     .bd-book-day-banner {
       display: flex;
@@ -1129,12 +1161,15 @@ export function buildDailyBundleHtml(input: BundlePrintInput): BundleBuildResult
     .bd-voc-kr { font-size: 12px; font-weight: 700; color: #475569; }
     .bd-subhead { font-size: 12px; font-weight: 800; color: #0369a1; margin-top: 2px; }
     .bd-voc-match { border: 1.5px solid #e5dcc9; border-radius: 11px; background: #ffffff; padding: 7px 10px; display: flex; flex-direction: column; gap: 5px; }
-    .bd-voc-match-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 14px; }
-    .bd-voc-m-row { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; font-weight: 700; padding: 2px 4px; border-bottom: 1px dashed #e2e8f0; }
+    .bd-voc-match-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 78px; row-gap: 8px; }
+    .bd-voc-match-col { display: flex; flex-direction: column; gap: 8px; }
+    .bd-voc-m-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 700; padding: 6px 10px; border: 1.3px solid #cbd5e1; border-radius: 9px; background: #fdfaf2; min-height: 36px; }
+    .bd-voc-m-right { justify-content: flex-start; }
+    .bd-m-dot { width: 10px; height: 10px; border-radius: 999px; border: 2px solid #0284c7; background: #ffffff; flex-shrink: 0; }
     .bd-m-en { font-family: "Andika", sans-serif; color: #0f172a; }
     .bd-m-kr { color: #334155; }
     .bd-vt-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    .bd-vt-table th, .bd-vt-table td { border: 1.2px solid #cbd5e1; padding: 6px 8px; }
+    .bd-vt-table th, .bd-vt-table td { border: 1.2px solid #cbd5e1; padding: 6px 8px; height: 42px; vertical-align: middle; }
     .bd-vt-table th { background: #f8fafc; font-weight: 800; color: #0f172a; }
     .bd-vt-num { text-align: center; font-weight: 800; color: #475569; }
     .bd-vt-word { font-family: "Andika", sans-serif; font-weight: 700; font-size: 15px; }

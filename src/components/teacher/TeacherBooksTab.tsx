@@ -35,7 +35,10 @@ const STYLE_PRESET_OPTIONS: { value: BookArtStylePreset; label: string }[] = [
   { value: "storybook_watercolor", label: "따뜻한 클래식 수채 · 색연필" },
   { value: "claymation", label: "포근한 클레이 미니어처" },
   { value: "adventure_comic", label: "역동적 모험 · 코믹 스타일" },
-  { value: "cinematic_digital", label: "영화 같은 시네마틱 페인팅" }
+  { value: "cinematic_digital", label: "영화 같은 시네마틱 페인팅" },
+  { value: "sepia_ink_spot", label: "세피아 잉크 스팟 (Lv.3~4 추천)" },
+  { value: "classic_pen_ink", label: "클래식 펜화 잉크 (Lv.5~6 추천)" },
+  { value: "chapter_ornament", label: "챕터 심볼 장식 (Lv.7~8 추천)" }
 ];
 
 export const TeacherBooksTab: React.FC<TeacherBooksTabProps> = ({

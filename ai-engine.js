@@ -1052,8 +1052,112 @@ const ART_STYLE_PRESETS = {
   adventure_comic:
     "Dynamic adventure storybook comic illustration, expressive ink linework, dramatic camera angles, vibrant atmospheric lighting.",
   cinematic_digital:
-    "Atmospheric cinematic digital painting, lush painterly light and shadow, expressive depth of field, rich environmental storytelling."
+    "Atmospheric cinematic digital painting, lush painterly light and shadow, expressive depth of field, rich environmental storytelling.",
+  sepia_ink_spot:
+    "Classic early-chapter-book spot illustration in warm dark sepia ink linework with delicate muted watercolor wash tint, organic unframed vignette composition floating cleanly on warm cream book paper (#fdfaf2) with generous open paper margins.",
+  classic_pen_ink:
+    "Classic middle-grade novel pen-and-ink illustration, refined monochrome charcoal crosshatching and expressive linework, unframed spot vignette floating cleanly on warm ivory book paper (#fdfaf2) with generous white space, zero color wash.",
+  chapter_ornament:
+    "Minimalist vintage book chapter-header ink emblem depicting a single iconic symbolic object or motif from the story in crisp dark charcoal engraving linework centered on clean warm ivory paper (#fdfaf2), small balanced vignette with wide open margins, zero background scene."
 };
+
+function parseNumericBookLevel(level = "Level 2") {
+  const clean = String(level || "").trim();
+  if (/pre/i.test(clean)) return 0;
+  const m = /(\d+)/.exec(clean);
+  if (m) return Math.min(8, Math.max(0, Number(m[1])));
+  return 2;
+}
+
+/**
+ * Computes level-tiered interior illustration targets & ink style presets.
+ * Front cover (-1) always stays rich full-color bookstore quality.
+ */
+function resolveLevelIllustrationPlan(level = "Level 2", totalPages = 0, artDirection = {}) {
+  const safeTotal = Math.max(0, Math.floor(Number(totalPages) || 0));
+  const numLv = parseNumericBookLevel(level);
+  const explicitDensity = String(artDirection?.illustration_density || "auto").trim().toLowerCase();
+
+  let effectiveDensity = explicitDensity;
+  if (!["every_page", "chapter_spot", "minimal_ink", "cover_only"].includes(effectiveDensity)) {
+    if (numLv <= 2) effectiveDensity = "every_page";
+    else if (numLv <= 4) effectiveDensity = "chapter_spot";
+    else if (numLv <= 6) effectiveDensity = "minimal_ink";
+    else effectiveDensity = "cover_only";
+  }
+
+  if (safeTotal === 0) {
+    return {
+      tier: effectiveDensity,
+      levelNum: numLv,
+      targetPageIndices: [],
+      defaultInteriorPreset: "auto",
+      isSpotVignette: false,
+      isOrnamentOnly: false
+    };
+  }
+
+  if (effectiveDensity === "every_page") {
+    return {
+      tier: "picture_book",
+      levelNum: numLv,
+      targetPageIndices: Array.from({ length: safeTotal }, (_, i) => i),
+      defaultInteriorPreset: "auto",
+      isSpotVignette: false,
+      isOrnamentOnly: false
+    };
+  }
+
+  if (effectiveDensity === "chapter_spot") {
+    const step = safeTotal <= 6 ? 2 : 3;
+    const set = new Set([0]);
+    for (let i = step; i < safeTotal; i += step) {
+      set.add(i);
+    }
+    const maxCount = Math.max(1, Math.ceil(safeTotal * 0.45));
+    const indices = Array.from(set).sort((a, b) => a - b).slice(0, maxCount);
+    return {
+      tier: "early_chapter",
+      levelNum: numLv,
+      targetPageIndices: indices,
+      defaultInteriorPreset: "sepia_ink_spot",
+      isSpotVignette: true,
+      isOrnamentOnly: false
+    };
+  }
+
+  if (effectiveDensity === "minimal_ink") {
+    const set = new Set([0]);
+    if (safeTotal >= 3 && safeTotal <= 4) {
+      set.add(safeTotal - 1);
+    } else if (safeTotal >= 5) {
+      set.add(Math.floor(safeTotal / 2));
+      set.add(Math.max(2, Math.floor(safeTotal * 0.78)));
+    }
+    const indices = Array.from(set)
+      .filter((i) => i >= 0 && i < safeTotal)
+      .sort((a, b) => a - b)
+      .slice(0, 3);
+    return {
+      tier: "middle_grade",
+      levelNum: numLv,
+      targetPageIndices: indices,
+      defaultInteriorPreset: "classic_pen_ink",
+      isSpotVignette: true,
+      isOrnamentOnly: false
+    };
+  }
+
+  // cover_only (Level 7-8 paperback feel: full-color cover + single opening ink chapter ornament)
+  return {
+    tier: "novel_paperback",
+    levelNum: numLv,
+    targetPageIndices: explicitDensity === "cover_only" && numLv < 7 ? [] : [0],
+    defaultInteriorPreset: "chapter_ornament",
+    isSpotVignette: true,
+    isOrnamentOnly: true
+  };
+}
 
 const MANDATORY_SOURCE_FIDELITY_RULE =
   "MANDATORY ORIGINAL-WORK DESCRIPTION FIDELITY (HIGHEST PRIORITY): Faithfully extract and strictly apply EVERY explicit visual detail present in the book's title, story text, recognizable classic/published source material, AND any provided Character & Appearance Note — including exact clothing/outfits, garments, aprons, coats, hats, shoes, outfit colors, accessories, hair/fur/feathers, age/build, facial traits, recurring props, and historical/cultural setting. NEVER substitute random modern clothing for described or period attire, NEVER alter explicitly stated colors or species, and NEVER invent unrelated animals or mascots not present in the story. Concisely re-state every visible character's locked outfit and physical appearance inside each scene prompt so cover and every spread stay 100% consistent.";
@@ -1491,24 +1595,50 @@ async function generatePageIllustrationsWithLLM({
       }
     }
 
-    const pageJobs = pages.map((p) => {
-      const match =
-        llmPages.find((lp) => Number(lp.page_index) === p.page_index) || llmPages[p.page_index];
-      const sceneAction = (
-        flattenArtSpecToString(match?.scene_action) ||
-        flattenArtSpecToString(match?.image_prompt) ||
-        p.text
-      ).trim();
-      const visualPrompt = `${sharedPrefix} Wide horizontal 3:2 book illustration for page ${p.page_index + 1}: ${sceneAction}. Match the exact rendering style, palette, lighting, and character/attire/prop designs of the front cover. STRICTLY ZERO text, letters, words, numbers, captions, or speech bubbles anywhere in the image.`;
-      return {
-        kind: "page",
-        page_index: p.page_index,
-        scene_caption_kr: String(match?.scene_caption_kr || p.scene_note || "이야기 장면 그림"),
-        key_objects: Array.isArray(match?.key_objects) ? match.key_objects.slice(0, 5) : [],
-        prompt: visualPrompt,
-        size: "1536x1024"
-      };
-    });
+    const plan = resolveLevelIllustrationPlan(level, pages.length, artDirection);
+    const targetPageSet = new Set(plan.targetPageIndices.map((n) => Number(n)));
+
+    const activePresetKey =
+      presetKey === "auto" && plan.isSpotVignette
+        ? plan.defaultInteriorPreset
+        : presetKey;
+    const interiorPresetDesc = ART_STYLE_PRESETS[activePresetKey] || "";
+
+    const pageJobs = pages
+      .filter((p) => targetPageSet.has(Number(p.page_index)))
+      .map((p) => {
+        const match =
+          llmPages.find((lp) => Number(lp.page_index) === p.page_index) || llmPages[p.page_index];
+        const sceneAction = (
+          flattenArtSpecToString(match?.scene_action) ||
+          flattenArtSpecToString(match?.image_prompt) ||
+          p.text
+        ).trim();
+
+        let visualPrompt = "";
+        let size = "1536x1024";
+        if (plan.isOrnamentOnly && activePresetKey === "chapter_ornament") {
+          size = "1024x1024";
+          visualPrompt = `${interiorPresetDesc} Single minimalist chapter-header symbol inspired by "${title}" and scene: ${sceneAction}. Centered dark charcoal ink etching on clean solid warm ivory paper (#fdfaf2) with wide empty margins, zero border box, STRICTLY ZERO text, letters, words, or numbers anywhere.`;
+        } else if (plan.isSpotVignette) {
+          size = "1024x1024";
+          const charClause = characterSheet
+            ? ` Consistent character outfits & appearance: ${characterSheet}.`
+            : "";
+          visualPrompt = `${interiorPresetDesc}${charClause} Unframed chapter-book spot illustration for page ${p.page_index + 1}: ${sceneAction}. Organic vignette edges fading softly into solid warm ivory paper (#fdfaf2), generous empty margins, no heavy rectangular background fill. STRICTLY ZERO text, letters, words, numbers, or speech bubbles anywhere.`;
+        } else {
+          visualPrompt = `${sharedPrefix} Wide horizontal 3:2 book illustration for page ${p.page_index + 1}: ${sceneAction}. Match the exact rendering style, palette, lighting, and character/attire/prop designs of the front cover. STRICTLY ZERO text, letters, words, numbers, captions, or speech bubbles anywhere in the image.`;
+        }
+
+        return {
+          kind: "page",
+          page_index: p.page_index,
+          scene_caption_kr: String(match?.scene_caption_kr || p.scene_note || (plan.isOrnamentOnly ? "챕터 상징 일러스트" : "이야기 장면 그림")),
+          key_objects: Array.isArray(match?.key_objects) ? match.key_objects.slice(0, 5) : [],
+          prompt: visualPrompt,
+          size
+        };
+      });
 
     const coverPrompt = `${sharedPrefix} Vertical 2:3 full-bleed book front cover artwork for "${title}": ${coverScene}. Main subject framed cleanly in the middle 55%, open calm backdrop in the top 22%, uncluttered ground in the bottom 18%. STRICTLY ZERO text, title letters, words, numbers, logos, or frames anywhere in the artwork.`;
     let allJobs = [
@@ -1970,6 +2100,17 @@ function deterministicScrambleWords(rawText, seedIdx = 0) {
   return rotated;
 }
 
+function normalizeArticleAgreement(prefix, nounWord) {
+  const cleanNoun = String(nounWord || "").trim();
+  if (!prefix || !cleanNoun) return prefix;
+  const startsVowel = /^[aeiou]/i.test(cleanNoun);
+  return prefix.replace(/\b(a|an)$/i, (match) => {
+    const isCap = match[0] === match[0].toUpperCase();
+    const target = startsVowel ? "an" : "a";
+    return isCap ? target[0].toUpperCase() + target.slice(1) : target;
+  });
+}
+
 function buildPatternSwapFromSentence(sentence, krText, fallbackIdx = 0) {
   const clean = String(sentence || "").trim();
   const punct = /[.!?]$/.test(clean) ? clean.slice(-1) : ".";
@@ -1991,16 +2132,28 @@ function buildPatternSwapFromSentence(sentence, krText, fallbackIdx = 0) {
       ]
     };
   }
-  // Prefer swapping a noun near the end or concrete object word
-  const stopSet = new Set(["the", "a", "an", "on", "in", "at", "to", "by", "with", "under", "across", "through", "over", "and", "is", "are", "of", "for", "look", "see", "they", "we", "you", "it"]);
-  let swapIdx = tokens.length - 1;
+  const stopSet = new Set(["the", "a", "an", "on", "in", "at", "to", "by", "with", "under", "across", "through", "over", "and", "is", "are", "was", "were", "of", "for", "look", "see", "they", "we", "you", "it", "high", "low", "fast", "slow", "up", "down", "out", "away", "here", "there"]);
+  let swapIdx = -1;
+  // Prefer a word preceded by an article/possessive (likely a concrete noun slot).
   for (let i = tokens.length - 1; i >= 1; i -= 1) {
+    const prevBare = tokens[i - 1].toLowerCase().replace(/[^a-z]/g, "");
     const bare = tokens[i].toLowerCase().replace(/[^a-z]/g, "");
-    if (bare.length >= 3 && !stopSet.has(bare)) {
+    if (["a", "an", "the", "my", "your", "his", "her", "our"].includes(prevBare) && bare.length >= 3 && !stopSet.has(bare)) {
       swapIdx = i;
       break;
     }
   }
+  if (swapIdx === -1) {
+    for (let i = tokens.length - 1; i >= 1; i -= 1) {
+      const bare = tokens[i].toLowerCase().replace(/[^a-z]/g, "");
+      if (bare.length >= 3 && !stopSet.has(bare)) {
+        swapIdx = i;
+        break;
+      }
+    }
+  }
+  if (swapIdx === -1) swapIdx = tokens.length - 1;
+
   const targetWord = tokens[swapIdx].replace(/[^a-zA-Z'-]/g, "") || "star";
   const prefix = tokens.slice(0, swapIdx).join(" ");
   const suffix = tokens.slice(swapIdx + 1).join(" ");
@@ -2032,16 +2185,37 @@ function buildPatternSwapFromSentence(sentence, krText, fallbackIdx = 0) {
     ]
   ];
   const opts = swapPool[fallbackIdx % swapPool.length];
-  const exampleEn = `${prefix ? `${prefix} ` : ""}${opts[0].word}${suffix ? ` ${suffix}` : ""}${punct}`;
+  const fixedPrefix = normalizeArticleAgreement(prefix, opts[0].word);
+  const exampleEn = `${fixedPrefix ? `${fixedPrefix} ` : ""}${opts[0].word}${suffix ? ` ${suffix}` : ""}${punct}`;
   return {
     base_en: clean,
     base_kr: krText || "원서 표현을 내 말로 바꿔 보아요.",
     pattern_en: patternEn,
-    pattern_kr: `${krText ? `("${krText}"에서 ` : "("}'${targetWord}' 자리를 내 단어로 바꿔 말하기)`,
+    pattern_kr: krText ? `${krText} (단어 바꿔 말하기)` : `‘${targetWord}’ 자리에 다른 단어를 넣어 보아요.`,
     example_en: exampleEn,
-    example_kr: `${opts[0].meaning_kr}(으)로 바꿔 말해요.`,
+    example_kr: `${opts[0].meaning_kr}(을/를) 넣어 바꾼 문장이에요.`,
     swap_options: opts
   };
+}
+
+const WORKSHEET_STOPWORDS = new Set([
+  "a", "an", "the", "is", "am", "are", "was", "were", "be",
+  "in", "on", "at", "to", "of", "it", "and", "or", "but", "for", "with", "by", "as"
+]);
+
+function pickContentBlankIndex(tokens, fallbackRatio = 0.5) {
+  if (!Array.isArray(tokens) || tokens.length === 0) return 0;
+  const preferred = Math.max(0, Math.min(tokens.length - 1, Math.floor(tokens.length * fallbackRatio)));
+  const candidates = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const bare = String(tokens[i] || "").replace(/[^a-zA-Z]/g, "").toLowerCase();
+    if (bare.length >= 3 && !WORKSHEET_STOPWORDS.has(bare)) {
+      candidates.push(i);
+    }
+  }
+  if (candidates.length === 0) return preferred;
+  candidates.sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred));
+  return candidates[0];
 }
 
 function buildFallbackWorksheetsV2({ title, level, sentences, vocab, chunks, translations }) {
@@ -2051,41 +2225,57 @@ function buildFallbackWorksheetsV2({ title, level, sentences, vocab, chunks, tra
     const word = String(v.surface || v.word || "").trim();
     const key = word.toLowerCase().replace(/[^a-z']/g, "");
     if (!key || seenW.has(key)) continue;
-    if (/^(the|a|an|is|are|am|on|in|at|to|of|by|and)$/i.test(key)) continue;
+    if (WORKSHEET_STOPWORDS.has(key)) continue;
     seenW.add(key);
     cleanVocab.push({
       word,
-      meaning_kr: String(v.meaning_kr || word),
+      meaning_kr: String(v.meaning_kr || "").trim(),
       phonics_hint: String(v.phonetic || v.popo_tip || "")
     });
   }
   const allWordNames = cleanVocab.map((v) => v.word);
-  const genericDistractors = ["star", "water", "baby", "blue", "happy", "tree", "moon", "sun"];
+  const genericDistractors = ["star", "water", "baby", "blue", "happy", "tree", "moon", "sun", "bird", "cake"];
 
   const vocabItems = cleanVocab.slice(0, 8).map((v, idx) => {
     const miss = makeMissingWordChallenge(v.word);
-    const pool = [...allWordNames, ...genericDistractors].filter(
-      (w) => w.toLowerCase() !== v.word.toLowerCase()
-    );
-    const d1 = pool[(idx * 2) % pool.length] || "happy";
-    const d2 = pool[(idx * 2 + 1) % pool.length] || "sun";
+    const seenDist = new Set([v.word.toLowerCase()]);
+    const uniqPool = [...allWordNames, ...genericDistractors].filter((w) => {
+      const lc = String(w || "").trim().toLowerCase();
+      if (!lc || seenDist.has(lc)) return false;
+      seenDist.add(lc);
+      return true;
+    });
+    const d1 = uniqPool[(idx * 2) % uniqPool.length] || "happy";
+    const d2 = uniqPool[(idx * 2 + 1) % uniqPool.length] || uniqPool.find((w) => w !== d1) || "sun";
     return {
       word: v.word,
-      meaning_kr: v.meaning_kr,
+      meaning_kr: v.meaning_kr || v.word,
       phonics_hint: v.phonics_hint,
       missing_word: miss.missing_word,
       missing_answer: miss.missing_answer,
-      distractors: [d1, d2 === d1 ? "blue" : d2]
+      distractors: [d1, d2]
     };
   });
 
-  const chunkItems = (chunks || []).slice(0, 6).map((c, idx) => {
+  let sourceChunks = Array.isArray(chunks) && chunks.length > 0 ? chunks : [];
+  if (sourceChunks.length === 0 && Array.isArray(sentences) && sentences.length > 0) {
+    sourceChunks = sentences.slice(0, 6).map((s, idx) => {
+      const toks = String(s || "").trim().split(/\s+/).filter(Boolean);
+      const phrase = toks.length > 4 ? toks.slice(0, 4).join(" ") : toks.join(" ");
+      return { text: phrase, meaning_kr: String(translations[idx]?.kr || "").trim() };
+    });
+  }
+
+  const chunkItems = sourceChunks.slice(0, 6).map((c, idx) => {
     const en = String(c.text || "").trim();
     const kr = String(c.meaning_kr || "").trim();
     const toks = en.split(/\s+/).filter(Boolean);
-    const ansTok = (toks[toks.length - 1] || en).replace(/[^a-zA-Z0-9'-]/g, "");
+    const pickIdx = pickContentBlankIndex(toks, 0.8);
+    const rawTok = toks[pickIdx] || en;
+    const trailPunct = (/([.,!?;:]+)$/.exec(rawTok) || [])[1] || "";
+    const ansTok = rawTok.replace(/[^a-zA-Z0-9'-]/g, "");
     const blankEn = toks
-      .map((t, ti) => (ti === toks.length - 1 ? "______" : t))
+      .map((t, ti) => (ti === pickIdx ? `______${trailPunct}` : t))
       .join(" ");
     return {
       en,
@@ -2100,9 +2290,11 @@ function buildFallbackWorksheetsV2({ title, level, sentences, vocab, chunks, tra
   const sentenceItems = sentences.slice(0, 8).map((en, idx) => {
     const kr = String(translations[idx]?.kr || "").trim();
     const toks = en.split(/\s+/).filter(Boolean);
-    const pickIdx = Math.max(0, Math.min(toks.length - 1, Math.floor(toks.length / 2)));
-    const blankAns = toks[pickIdx].replace(/[^a-zA-Z0-9'-]/g, "");
-    const blankSentence = toks.map((t, i) => (i === pickIdx ? "______" : t)).join(" ");
+    const pickIdx = pickContentBlankIndex(toks, 0.55);
+    const rawTok = toks[pickIdx] || "";
+    const trailPunct = (/([.,!?;:]+)$/.exec(rawTok) || [])[1] || "";
+    const blankAns = rawTok.replace(/[^a-zA-Z0-9'-]/g, "");
+    const blankSentence = toks.map((t, i) => (i === pickIdx ? `______${trailPunct}` : t)).join(" ");
     const midpoint = Math.max(1, Math.floor(toks.length / 2));
     const chunkParts =
       toks.length >= 4
@@ -2124,7 +2316,9 @@ function buildFallbackWorksheetsV2({ title, level, sentences, vocab, chunks, tra
   });
 
   const firstKr = translations[0]?.kr || sentences[0] || title;
-  const secondKr = translations[1]?.kr || sentences[1] || firstKr;
+  const secondKr = translations[1]?.kr || sentences[1] || "";
+  const keyWord = cleanVocab[0]?.word || "";
+  const keyMeaning = cleanVocab[0]?.meaning_kr || "";
   const trueFalseItems = [
     {
       statement_kr: `이 이야기의 제목은 《${title}》입니다.`,
@@ -2132,19 +2326,21 @@ function buildFallbackWorksheetsV2({ title, level, sentences, vocab, chunks, tra
       answer: "O"
     },
     {
-      statement_kr: `${firstKr}`,
-      statement_en: sentences[0] || title,
-      answer: "O"
-    },
-    {
-      statement_kr: "이 책에는 영어 문장이 하나도 나오지 않아요.",
-      statement_en: "There are no English words in this book.",
-      answer: "X"
-    },
-    {
-      statement_kr: secondKr ? `${secondKr}` : "이야기 속 친구들은 서로 다정하게 지냅니다.",
+      statement_kr: secondKr ? `책의 내용: ${secondKr}` : `책의 첫 내용: ${firstKr}`,
       statement_en: sentences[1] || sentences[0] || title,
       answer: "O"
+    },
+    {
+      statement_kr: keyWord && keyMeaning
+        ? `책에 나오는 '${keyWord}'의 뜻은 '${keyMeaning}'입니다.`
+        : `이 이야기는 모두 ${sentences.length}개의 문장(또는 줄)으로 이어집니다.`,
+      statement_en: keyWord ? `The word "${keyWord}" appears in this story.` : sentences[0] || title,
+      answer: "O"
+    },
+    {
+      statement_kr: `이 책의 제목은 《Magic Dinosaur Park》입니다.`,
+      statement_en: `The title of this book is "Magic Dinosaur Park".`,
+      answer: "X"
     }
   ];
 
@@ -2263,45 +2459,88 @@ function normalizeAndCompleteWorksheets(parsed, ctx) {
     return String(fallbackKr || "").trim();
   };
 
+  const fbVocabByWord = new Map(
+    fb.vocab_items.map((item) => [normSentText(item.word), item])
+  );
+  const fbChunkByEn = new Map(
+    fb.chunk_items.map((item) => [normSentText(item.en), item])
+  );
+  const fbSentByEn = new Map(
+    fb.sentence_items.map((item) => [normSentText(item.en), item])
+  );
+  const genericFallbackWords = ["star", "water", "baby", "blue", "happy", "tree", "moon", "sun", "bird", "cake"];
+
   const rawVocab =
     Array.isArray(parsed.vocab_items) && parsed.vocab_items.length >= 2
       ? parsed.vocab_items.slice(0, 8).map((v, idx) => {
         const word = String(v?.word || fb.vocab_items[idx]?.word || "").trim();
-        const miss = makeMissingWordChallenge(word);
-        const fbItem = fb.vocab_items[idx % fb.vocab_items.length] || {};
-        const rawDist = Array.isArray(v?.distractors) ? v.distractors.filter(Boolean) : [];
+        const fbMatch = fbVocabByWord.get(normSentText(word)) || {};
+        const candMissing = String(v?.missing_word || "").trim();
+        const candAnswer = String(v?.missing_answer || "").trim();
+        const isValidMissing =
+          candMissing.includes("_") &&
+          candAnswer.length === 1 &&
+          /^[a-zA-Z]$/.test(candAnswer) &&
+          candMissing.replace("_", candAnswer).toLowerCase() === word.toLowerCase();
+        const miss = isValidMissing
+          ? { missing_word: candMissing, missing_answer: candAnswer }
+          : makeMissingWordChallenge(word);
+
+        const rawDist = Array.isArray(v?.distractors) ? v.distractors : [];
+        const targetLc = word.toLowerCase();
+        const seenDist = new Set([targetLc]);
+        const validDist = [];
+        for (const cand of [...rawDist, ...(fbMatch.distractors || []), ...genericFallbackWords]) {
+          const clean = String(cand || "").trim();
+          const lc = clean.toLowerCase();
+          if (!clean || seenDist.has(lc)) continue;
+          seenDist.add(lc);
+          validDist.push(clean);
+          if (validDist.length >= 2) break;
+        }
         return {
           word,
-          meaning_kr: String(v?.meaning_kr || fbItem.meaning_kr || word),
-          phonics_hint: String(v?.phonics_hint || fbItem.phonics_hint || ""),
+          meaning_kr: String(v?.meaning_kr || fbMatch.meaning_kr || word),
+          phonics_hint: String(v?.phonics_hint || fbMatch.phonics_hint || ""),
           missing_word: String(miss.missing_word || word),
           missing_answer: String(miss.missing_answer || word[0] || ""),
-          distractors:
-            rawDist.length >= 2 ? rawDist.slice(0, 2).map(String) : fbItem.distractors || ["happy", "star"]
+          distractors: validDist
         };
       })
       : fb.vocab_items;
   const vocabItems = topUpArrayByKey(rawVocab, fb.vocab_items, 6, 8, (x) => x.word);
 
+  const isSameOrder = (arr, orig) =>
+    arr.length === orig.length && arr.every((val, i) => normSentText(val) === normSentText(orig[i]));
+
   const rawChunks =
     Array.isArray(parsed.chunk_items) && parsed.chunk_items.length >= 2
       ? parsed.chunk_items.slice(0, 6).map((c, idx) => {
         const en = String(c?.en || fb.chunk_items[idx]?.en || "").trim();
-        const kr = String(c?.kr || fb.chunk_items[idx]?.kr || "").trim();
+        const fbMatch = fbChunkByEn.get(normSentText(en)) || {};
+        const kr = String(c?.kr || fbMatch.kr || "").trim();
         const toks = en.split(/\s+/).filter(Boolean);
-        const fallbackAns = (toks[toks.length - 1] || "").replace(/[^a-zA-Z0-9'-]/g, "");
+        const pickIdx = pickContentBlankIndex(toks, 0.8);
+        const rawTok = toks[pickIdx] || "";
+        const trailPunct = (/([.,!?;:]+)$/.exec(rawTok) || [])[1] || "";
+        const fallbackAns = rawTok.replace(/[^a-zA-Z0-9'-]/g, "");
+        const fallbackBlank = toks.map((t, ti) => (ti === pickIdx ? `______${trailPunct}` : t)).join(" ");
+        const candScramble = Array.isArray(c?.scrambled_words)
+          ? c.scrambled_words.map((x) => String(x || "").trim()).filter(Boolean)
+          : [];
+        const validScramble =
+          candScramble.length > 1 && !isSameOrder(candScramble, toks)
+            ? candScramble
+            : deterministicScrambleWords(en, idx);
+        const candBlank = String(c?.blank_en || "").trim();
+        const hasValidBlank = candBlank.includes("___");
         return {
           en,
           kr,
           daily_kr: String(c?.daily_kr || kr),
-          scrambled_words:
-            Array.isArray(c?.scrambled_words) && c.scrambled_words.length > 1
-              ? c.scrambled_words.map(String)
-              : deterministicScrambleWords(en, idx),
-          blank_en: String(
-            c?.blank_en || toks.map((t, ti) => (ti === toks.length - 1 ? "______" : t)).join(" ")
-          ),
-          blank_answer: String(c?.blank_answer || fallbackAns)
+          scrambled_words: validScramble,
+          blank_en: hasValidBlank ? candBlank : fbMatch.blank_en || fallbackBlank,
+          blank_answer: hasValidBlank ? String(c?.blank_answer || fallbackAns) : fbMatch.blank_answer || fallbackAns
         };
       })
       : fb.chunk_items;
@@ -2310,21 +2549,35 @@ function normalizeAndCompleteWorksheets(parsed, ctx) {
   const rawSentences =
     Array.isArray(parsed.sentence_items) && parsed.sentence_items.length >= 2
       ? parsed.sentence_items.slice(0, 8).map((s, idx) => {
-        const fbItem = fb.sentence_items[idx % fb.sentence_items.length] || {};
         const pageIdx = Number.isFinite(Number(s?.page_index)) ? Number(s.page_index) : idx;
-        const en = String(s?.en || fbItem.en || "").trim();
-        const kr = resolveTeacherKr(en, pageIdx, s?.kr || fbItem.kr || "");
+        const en = String(s?.en || fb.sentence_items[idx]?.en || "").trim();
+        const fbMatch = fbSentByEn.get(normSentText(en)) || {};
+        const kr = resolveTeacherKr(en, pageIdx, s?.kr || fbMatch.kr || "");
+        const toks = en.split(/\s+/).filter(Boolean);
+        const candChunks = Array.isArray(s?.scrambled_chunks)
+          ? s.scrambled_chunks.map((x) => String(x || "").trim()).filter(Boolean)
+          : [];
+        const rejoined = normSentText(candChunks.join(" "));
+        const isOrigChunks = rejoined === normSentText(en) && candChunks.length > 1;
+        const validChunks =
+          candChunks.length > 1 && !isOrigChunks
+            ? candChunks
+            : fbMatch.scrambled_chunks || deterministicScrambleWords(en, idx);
+        const candBlank = String(s?.blank_sentence || "").trim();
+        const hasValidBlank = candBlank.includes("___");
+        const pickIdx = pickContentBlankIndex(toks, 0.55);
+        const rawTok = toks[pickIdx] || "";
+        const trailPunct = (/([.,!?;:]+)$/.exec(rawTok) || [])[1] || "";
+        const fallbackBlank = toks.map((t, ti) => (ti === pickIdx ? `______${trailPunct}` : t)).join(" ");
+        const fallbackAns = rawTok.replace(/[^a-zA-Z0-9'-]/g, "");
         return {
           page_index: pageIdx,
           en,
           kr,
           daily_kr: kr || String(s?.daily_kr || "").trim(),
-          scrambled_chunks:
-            Array.isArray(s?.scrambled_chunks) && s.scrambled_chunks.length > 1
-              ? s.scrambled_chunks.map(String)
-              : fbItem.scrambled_chunks || deterministicScrambleWords(en, idx),
-          blank_sentence: String(s?.blank_sentence || fbItem.blank_sentence || en),
-          blank_answer: String(s?.blank_answer || fbItem.blank_answer || "")
+          scrambled_chunks: validChunks,
+          blank_sentence: hasValidBlank ? candBlank : fbMatch.blank_sentence || fallbackBlank,
+          blank_answer: hasValidBlank ? String(s?.blank_answer || fallbackAns) : fbMatch.blank_answer || fallbackAns
         };
       })
       : fb.sentence_items;
@@ -2348,7 +2601,7 @@ function normalizeAndCompleteWorksheets(parsed, ctx) {
       ? parsed.pattern_swaps.slice(0, 4).map((p, idx) => {
         const fbItem = fb.pattern_swaps[idx % fb.pattern_swaps.length];
         const baseEn = String(p?.base_en || fbItem.base_en);
-        const teacherBaseKr = resolveTeacherKr(baseEn, idx, p?.base_kr || fbItem.base_kr);
+        const teacherBaseKr = resolveTeacherKr(baseEn, null, p?.base_kr || fbItem.base_kr);
         return {
           base_en: baseEn,
           base_kr: teacherBaseKr,
@@ -2497,7 +2750,7 @@ async function generateBookWorksheetsWithLLM(book) {
                 sentences,
                 vocab: vocab.slice(0, 30),
                 chunks: chunks.slice(0, 20),
-                translations: translations.slice(0, 20)
+                translations: translations.slice(0, 40)
               })
             }
           ]
@@ -3305,6 +3558,7 @@ async function analyzeBookGrammarWithLLM(book = {}) {
 module.exports = {
   splitTextIntoSentences,
   splitSentencesIntoPages,
+  resolveLevelIllustrationPlan,
   planBookPagesWithLLM,
   analyzeTextWithLLM,
   analyzeTextWithLLMAsync,

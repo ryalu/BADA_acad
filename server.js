@@ -129,13 +129,19 @@ const {
   completeGrammarStageBoss,
   updateStudentGrammarSettings,
   seedPhonicsDecodableBooksIfNeeded,
+  seedRawBooksFromDiskIfNeeded,
   getStudentPhonicsState,
   completePhonicsDailySession,
   recordSightWordReview,
   submitPhonicsStepTest,
   updateStudentPhonicsSettings,
+  getSightWordSessionQueue,
+  completeSightWordDailySession,
+  submitSightWordCategoryTest,
   getStudentAlphabetProgress,
   saveStudentAlphabetProgress,
+  getStudentLifeBasicsProgress,
+  recordLifeBasicsCompletion,
   recordStudyLog,
   recordAlphabetTraceLog,
   resolveVocabWordLabels,
@@ -149,7 +155,10 @@ const {
   listStudentReportHistory,
   upsertStudentReport,
   listAcademyReportStatuses,
-  getPublicReportByToken
+  getPublicReportByToken,
+  seedDolchSightWordsIfEmpty,
+  getDolchSightWordSummary,
+  listDolchSightWords
 } = require("./db");
 const {
   planBookPagesWithLLM,
@@ -2168,6 +2177,21 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (pathname === "/api/sight-words/catalog" && req.method === "GET") {
+      try {
+        const category = urlObj.searchParams.get("category") || "all";
+        const search = urlObj.searchParams.get("q") || "";
+        const heartOnly = urlObj.searchParams.get("heartOnly") === "1" || urlObj.searchParams.get("heartOnly") === "true";
+        const [summary, words] = await Promise.all([
+          getDolchSightWordSummary(),
+          listDolchSightWords({ category, search, heartOnly })
+        ]);
+        return reply(200, { ok: true, summary, words });
+      } catch (err) {
+        return reply(500, { ok: false, error: err.message });
+      }
+    }
+
     if (pathname === "/api/vocab/catalog" && req.method === "GET") {
       try {
         const scope = await resolveVocabReadScope(urlObj, auth);
@@ -2950,9 +2974,111 @@ const server = http.createServer(async (req, res) => {
           trackMode: body.trackMode,
           currentStep: body.currentStep !== undefined ? Number(body.currentStep) : undefined,
           currentBookIdx: body.currentBookIdx !== undefined ? Number(body.currentBookIdx) : undefined,
+          currentSightCategory:
+            typeof body.currentSightCategory === "string" ? body.currentSightCategory : undefined,
           syncBook: body.syncBook !== undefined ? Boolean(body.syncBook) : true,
           resetTodayDone: Boolean(body.resetTodayDone),
           resetWeakItems: Boolean(body.resetWeakItems)
+        });
+        return reply(200, { ok: true, ...result });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/phonics/sight-queue" && req.method === "GET") {
+      try {
+        const resolved = await resolveTargetStudentId(auth, urlObj.searchParams.get("userId"), {
+          allowUnlockedFamily: true
+        });
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const category = String(urlObj.searchParams.get("category") || "").trim();
+        const data = await getSightWordSessionQueue(resolved.userId, category);
+        return reply(200, { ok: true, ...data });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/phonics/sight-session-complete" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const items = Array.isArray(body.results) ? body.results : [];
+        const category = String(body.category || "").trim();
+        const result = await completeSightWordDailySession({
+          userId: resolved.userId,
+          results: items,
+          category
+        });
+        if (items.length > 0) {
+          const correct = items.filter((it) => (it?.ok !== undefined ? Boolean(it.ok) : true)).length;
+          const weakItems = items
+            .filter((it) => it?.ok === false)
+            .map((it) => String(it?.word || "").trim())
+            .filter(Boolean);
+          await logStudy({
+            userId: resolved.userId,
+            academyId: resolveLogAcademyId(auth, resolved),
+            sessionType: "phonics_sight_review",
+            targetId: category ? `dolch_${category}` : "dolch_sight_words",
+            targetLabel: `사이트워드 연습${category ? ` (${category})` : ""}`,
+            scorePct: Math.round((correct / items.length) * 100),
+            correctCount: correct,
+            totalCount: items.length,
+            progressPct: 100,
+            weakItems,
+            meta: {
+              category,
+              graduatedToGrammar: Boolean(result.graduatedToGrammar),
+              source: resolveLogSource(auth)
+            }
+          });
+        }
+        return reply(200, { ok: true, ...result });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/phonics/sight-category-test" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const items = Array.isArray(body.results) ? body.results : [];
+        const total = Math.max(1, Number(body.totalCount) || items.length || 10);
+        const correct = Math.min(total, Math.max(0, Number(body.correctCount) || 0));
+        const category = String(body.category || "").trim();
+        const result = await submitSightWordCategoryTest({
+          userId: resolved.userId,
+          category,
+          correctCount: correct,
+          totalCount: total,
+          results: items
+        });
+        await logStudy({
+          userId: resolved.userId,
+          academyId: resolveLogAcademyId(auth, resolved),
+          sessionType: "phonics_step_test",
+          targetId: `dolch_${result.category}`,
+          targetLabel: `사이트워드 단계 평가 (${result.category})`,
+          scorePct: result.scorePct,
+          correctCount: correct,
+          totalCount: total,
+          weakItems: items
+            .filter((it) => it?.ok === false)
+            .map((it) => String(it?.word || "").trim())
+            .filter(Boolean),
+          meta: {
+            category: result.category,
+            passed: Boolean(result.passed),
+            outcome: result.outcome,
+            nextCategory: result.nextCategory,
+            graduatedToGrammar: Boolean(result.graduatedToGrammar),
+            source: resolveLogSource(auth)
+          }
         });
         return reply(200, { ok: true, ...result });
       } catch (err) {
@@ -3040,6 +3166,69 @@ const server = http.createServer(async (req, res) => {
             }).catch(() => null);
           }
         }
+        return reply(200, { ok: true, progress });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    // 4-G. Standalone Life Basics Session Progress APIs (5 Themes)
+    if (pathname === "/api/life-basics/progress" && req.method === "GET") {
+      try {
+        const resolved = await resolveTargetStudentId(auth, urlObj.searchParams.get("userId"), {
+          allowUnlockedFamily: true
+        });
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const progress = await getStudentLifeBasicsProgress(resolved.userId);
+        return reply(200, { ok: true, progress });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/life-basics/complete" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body?.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const themeId = String(body?.themeId || "").trim().toLowerCase();
+        const total = Math.max(1, Number(body?.totalCount) || 1);
+        const correct = Math.min(total, Math.max(0, Number(body?.correctCount) || 0));
+        const progress = await recordLifeBasicsCompletion({
+          userId: resolved.userId,
+          themeId,
+          correctCount: correct,
+          totalCount: total
+        });
+        const labelMap = {
+          everyday: "색 · 모양 · 계절 · 날씨",
+          feelings: "기분 · 상태 · 오감",
+          opposites: "반대말 짝꿍",
+          numbers: "숫자 · 순서",
+          positions: "위치 · 방향 말하기",
+          calendar: "요일 · 달 · 날짜 · 연도",
+          clock: "시계 읽기",
+          classroom: "교실 영어 · 기본 예절",
+          punctuation: "문장 부호 · 기호",
+          math_money: "산수 기호 · 돈 · 실전 숫자"
+        };
+        await logStudy({
+          userId: resolved.userId,
+          academyId: resolveLogAcademyId(auth, resolved),
+          sessionType: "life_basics",
+          targetId: `life_${themeId}`,
+          targetLabel: `생활 기초 · ${labelMap[themeId] || themeId}`,
+          scorePct: Math.round((correct / total) * 100),
+          correctCount: correct,
+          totalCount: total,
+          progressPct: Math.round((progress.mastered_theme_count / 10) * 100),
+          meta: {
+            themeId,
+            masteredThemeCount: progress.mastered_theme_count,
+            completedThemeCount: progress.completed_theme_count,
+            source: resolveLogSource(auth)
+          }
+        });
         return reply(200, { ok: true, progress });
       } catch (err) {
         return reply(400, { ok: false, error: err.message });
@@ -3480,6 +3669,28 @@ async function startServer() {
   if (phonicsBookSeedRes) {
     console.log(
       `📖 [BADA Phonics] 파닉스 Decodable Book ${phonicsBookSeedRes.count}권 준비 완료 (${phonicsBookSeedRes.engine})`
+    );
+  }
+  const rawBookSeedRes = await seedRawBooksFromDiskIfNeeded().catch((err) => {
+    console.warn("[BADA RawBooks] 원서 파일 동기화 오류:", err.message);
+    return null;
+  });
+  if (rawBookSeedRes && rawBookSeedRes.imported > 0) {
+    console.log(
+      `[BADA RawBooks] data/books 신규 원서 ${rawBookSeedRes.imported}권 등록 완료 (기존 유지: ${rawBookSeedRes.skipped}권, ${rawBookSeedRes.engine})`
+    );
+  } else if (rawBookSeedRes) {
+    console.log(
+      `[BADA RawBooks] data/books 원서 ${rawBookSeedRes.total}권 준비 완료 (기존 유지: ${rawBookSeedRes.skipped}권, ${rawBookSeedRes.engine})`
+    );
+  }
+  const dolchSeedRes = await seedDolchSightWordsIfEmpty().catch((err) => {
+    console.warn("[BADA SightWords] Dolch 315 시드 오류:", err.message);
+    return null;
+  });
+  if (dolchSeedRes) {
+    console.log(
+      `[BADA SightWords] Dolch 사이트워드 ${dolchSeedRes.total}개 준비 완료 (하트워드 ${dolchSeedRes.summary?.heartTotal ?? 0}개, 그림 연동 ${dolchSeedRes.summary?.imageTotal ?? 0}개, ${dolchSeedRes.engine})`
     );
   }
   const info = getDbEngineInfo();

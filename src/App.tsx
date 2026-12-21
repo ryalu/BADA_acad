@@ -18,6 +18,7 @@ import { getStudentCurrentWeek } from "./utils/bookHelpers";
 import { clearAuthToken } from "./utils/auth";
 import { isPhonicsDecodableBookId } from "./data/phonicsKindergarten";
 import { EntryPortal } from "./components/EntryPortal";
+import { LandingPage } from "./components/LandingPage";
 import { AdminConsole, type AdminTab } from "./components/AdminConsole";
 import { FamilyProfilePicker } from "./components/FamilyProfilePicker";
 import { FamilyDashboard } from "./components/FamilyDashboard";
@@ -32,6 +33,7 @@ import { VocabGradingPage } from "./components/vocab/VocabGradingPage";
 import { PublicReportPage } from "./components/PublicReportPage";
 import { SeasonalSongStudio } from "./components/song/SeasonalSongStudio";
 import { AlphabetStudio } from "./components/alphabet/AlphabetStudio";
+import { LifeBasicsStudio } from "./components/lifeBasics/LifeBasicsStudio";
 import { TreasureBookshelf } from "./components/TreasureBookshelf";
 import { TeacherDashboard, type TeacherTab } from "./components/TeacherDashboard";
 import { TeacherWorksheetsTab } from "./components/teacher/TeacherWorksheetsTab";
@@ -103,6 +105,10 @@ export default function App() {
     PlatformSettings | undefined
   >(undefined);
   const [route, setRoute] = useState<string>(() => window.location.pathname || "/");
+  const [portalPreset, setPortalPreset] = useState<{
+    view?: "login" | "register" | "academy_apply";
+    loginTab?: "email" | "student_pin";
+  }>({});
   const [currentWeek, setCurrentWeek] = useState<1 | 2 | 3 | 4>(1);
   const [learnStep, setLearnStep] = useState<1 | 2 | 3>(1);
   const [currSubview, setCurrSubview] = useState<CurrSubview>(() => {
@@ -241,7 +247,7 @@ export default function App() {
   useEffect(() => {
     if (loading || isVocabGradingRoute || isPublicReportRoute) return;
     if (!authActorType) {
-      if (route !== "/") {
+      if (route !== "/" && route !== "/login") {
         navigate("/", true);
       }
       return;
@@ -397,18 +403,34 @@ export default function App() {
     );
   }
 
-  // 1. Entry Portal (Unauthenticated)
+  // 1. Landing Page & Entry Portal (Unauthenticated)
   if (!authActorType) {
+    if (route === "/login") {
+      return (
+        <EntryPortal
+          initialView={portalPreset.view}
+          initialLoginTab={portalPreset.loginTab}
+          onBackToLanding={() => navigate("/")}
+          onAuthSuccess={async ({ actorType, isSuperAdmin }) => {
+            setLoading(true);
+            const landingPath = await loadBootstrap(true);
+            navigate(
+              landingPath ||
+                (actorType === "teacher" ? (isSuperAdmin ? "/admin" : "/teacher") : "/student"),
+              true
+            );
+          }}
+          onOpenVocabGrading={() => navigate("/vocab-check")}
+        />
+      );
+    }
+
     return (
-      <EntryPortal
-        onAuthSuccess={async ({ actorType, isSuperAdmin }) => {
-          setLoading(true);
-          const landingPath = await loadBootstrap(true);
-          navigate(
-            landingPath ||
-              (actorType === "teacher" ? (isSuperAdmin ? "/admin" : "/teacher") : "/student"),
-            true
-          );
+      <LandingPage
+        onStartLogin={(view = "login", loginTab = "email") => {
+          setPortalPreset({ view, loginTab });
+          navigate("/login");
+          window.scrollTo({ top: 0 });
         }}
         onOpenVocabGrading={() => navigate("/vocab-check")}
       />
@@ -573,7 +595,9 @@ export default function App() {
         ? "song"
         : route.includes("/alphabet")
           ? "alphabet"
-          : route.includes("/curriculum")
+          : route.includes("/life-basics")
+            ? "life_basics"
+            : route.includes("/curriculum")
             ? "curriculum"
             : route.includes("/treasure")
               ? "treasure"
@@ -712,6 +736,7 @@ export default function App() {
               navigate("/student/song");
             }}
             onOpenAlphabet={() => navigate("/student/alphabet")}
+            onOpenLifeBasics={() => navigate("/student/life-basics")}
             onOpenSettings={() => navigate("/student/settings")}
           />
         )}
@@ -773,6 +798,13 @@ export default function App() {
 
         {studentPage === "alphabet" && (
           <AlphabetStudio
+            user={currentUser}
+            onBackHome={() => navigate("/student")}
+          />
+        )}
+
+        {studentPage === "life_basics" && (
+          <LifeBasicsStudio
             user={currentUser}
             onBackHome={() => navigate("/student")}
           />

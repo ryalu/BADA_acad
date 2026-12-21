@@ -4,6 +4,7 @@ import {
   Award,
   BookOpen,
   CheckCircle2,
+  Clock,
   GraduationCap,
   Layers,
   Music,
@@ -15,12 +16,14 @@ import type {
   SeasonalSong,
   StudentAlphabetProgress,
   StudentGrammarState,
+  StudentLifeBasicsProgress,
   StudentPhonicsState,
   StudentSongProgress,
   StudentUser,
   StudentVocabState
 } from "../types";
 import { ALPHABET_ISLANDS } from "../data/alphabetCurriculum";
+import { LIFE_BASICS_THEMES } from "../data/lifeBasicsCurriculum";
 import { getStudentCurrentWeek } from "../utils/bookHelpers";
 import { GRAMMAR_STAGES } from "../data/grammarCurriculum";
 import { getPhonicsStep, isPhonicsDecodableBookId } from "../data/phonicsKindergarten";
@@ -100,6 +103,7 @@ interface StudentHomeProps {
   onOpenAgeTrack: (mode?: "phonics" | "grammar") => void;
   onOpenSeasonalSong?: (songId?: string) => void;
   onOpenAlphabet?: () => void;
+  onOpenLifeBasics?: () => void;
   onOpenSettings?: () => void;
 }
 
@@ -133,6 +137,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
   onOpenAgeTrack,
   onOpenSeasonalSong,
   onOpenAlphabet,
+  onOpenLifeBasics,
   onOpenSettings
 }) => {
   const activeWk = getStudentCurrentWeek(user);
@@ -159,6 +164,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
   const [grammarState, setGrammarState] = useState<StudentGrammarState | null>(null);
   const [phonicsState, setPhonicsState] = useState<StudentPhonicsState | null>(null);
   const [alphabetProgress, setAlphabetProgress] = useState<StudentAlphabetProgress | null>(null);
+  const [lifeBasicsProgress, setLifeBasicsProgress] = useState<StudentLifeBasicsProgress | null>(null);
   const [showTreasureModal, setShowTreasureModal] = useState(false);
   const [animPearls, setAnimPearls] = useState(0);
 
@@ -246,11 +252,24 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
         // ignore
       }
     };
+    const loadLifeBasics = async () => {
+      try {
+        const res = await fetch(`/api/life-basics/progress?userId=${encodeURIComponent(user.id)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active && data.ok && data.progress) {
+          setLifeBasicsProgress(data.progress as StudentLifeBasicsProgress);
+        }
+      } catch {
+        // ignore
+      }
+    };
     void loadVocab();
     void loadSongs();
     void loadGrammar();
     void loadPhonics();
     void loadAlphabet();
+    void loadLifeBasics();
     return () => {
       active = false;
     };
@@ -282,12 +301,20 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
     isPhonicsDecodableBookId(user.current_book_id) ||
     Number(user.age || 0) <= 7 ||
     /유치|7세|6세|미취학|Pre-Level/i.test(`${user.grade_label || ""} ${user.level || ""}`);
-  const isPhonicsTrack = phonicsState
-    ? phonicsState.progress.track_mode === "phonics"
-    : initialIsPhonicsHint;
+  const phonicsTrackMode = phonicsState
+    ? phonicsState.progress.track_mode
+    : initialIsPhonicsHint
+      ? "phonics"
+      : "grammar";
+  const isSightWordsTrack = phonicsTrackMode === "sight_words";
+  const isPhonicsTrack = phonicsTrackMode === "phonics" || isSightWordsTrack;
   const phonicsStepNum = phonicsState?.progress.current_step || 1;
   const phonicsBookIdx = phonicsState?.progress.current_book_idx || 1;
   const phonicsStepMeta = getPhonicsStep(phonicsStepNum);
+  const dolchSummary = phonicsState?.dolchSummary;
+  const activeDolchCatMeta = dolchSummary?.categories.find(
+    (c) => c.key === dolchSummary.currentCategory
+  );
   const phonicsBookMatch = /^ph_s([1-4])_b([1-3])$/.exec(book?.id || "");
   const effectiveTodayAgeDone = todayAgeDone || Boolean(phonicsState?.dailyDoneToday);
 
@@ -458,7 +485,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
             ) : vocabNeedsPronunciation ? (
               "발음 마무리 남음"
             ) : monthReady ? (
-              "파이널 테스트 가능!"
+              "월말 점검 가능"
             ) : (
               `D+${daysElapsed + 1} · 30일`
             )}
@@ -556,35 +583,38 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
         <>
           <div className={`space-y-4 ${effectiveTodayAgeDone ? "opacity-45 pointer-events-none select-none" : ""}`}>
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-800 text-xs font-extrabold">
+              <span className="inline-flex items-center gap-1.5 text-slate-800 text-xs font-extrabold">
                 <Sparkles className="w-3.5 h-3.5 text-sky-700" />
-                01 · 파닉스 &amp; 사이트워드
+                {isSightWordsTrack ? "01 · 사이트워드 마스터" : "01 · 파닉스 & 사이트워드"}
               </span>
-              <div className="flex items-center gap-1.5">
-                {!effectiveTodayAgeDone && (
-                  <span className="px-2 py-0.5 rounded-full bg-amber-100/90 border border-amber-300 text-amber-900 text-[11px] font-black">
-                    먼저 시작!
-                  </span>
-                )}
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/55 border border-white/80 text-slate-700 text-xs font-bold">
-                  {effectiveTodayAgeDone ? "탐험 완료" : `Step ${phonicsStepNum} · ${phonicsBookIdx}권`}
-                </span>
-              </div>
+              <span className="text-slate-600 text-xs font-bold tabular-nums">
+                {effectiveTodayAgeDone
+                  ? "완료"
+                  : isSightWordsTrack
+                    ? `${dolchSummary?.masteredCount ?? 0}/${dolchSummary?.total ?? 315}`
+                    : `Step ${phonicsStepNum} · ${phonicsBookIdx}권`}
+              </span>
             </div>
 
-            <div className="rounded-2xl bg-white/40 border border-white/75 backdrop-blur-sm p-4 flex items-center gap-4">
+            <div className="rounded-2xl bg-white/50 border border-[#e5dcc9] p-4 flex items-center gap-4">
               <div className="w-16 h-16 rounded-2xl surface-water-glass border border-sky-300 flex flex-col items-center justify-center shrink-0">
-                <span className="text-[10px] font-black text-sky-700">STEP</span>
+                <span className="text-[10px] font-black text-sky-700">
+                  {isSightWordsTrack ? "STAGE" : "STEP"}
+                </span>
                 <span className="storybook-font text-2xl font-black text-sky-900 leading-none">
-                  {phonicsStepNum}
+                  {isSightWordsTrack ? activeDolchCatMeta?.tierOrder ?? 1 : phonicsStepNum}
                 </span>
               </div>
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="text-xs font-bold text-sky-800">
-                  사이트워드 {phonicsState?.summary.masteredCount ?? 0}/{phonicsState?.summary.totalSightWords ?? 47} 마스터
+                  {isSightWordsTrack
+                    ? `${dolchSummary?.passedCategoryCount ?? 0}/6 단계 통과`
+                    : `사이트워드 ${phonicsState?.summary.masteredCount ?? 0}/${phonicsState?.summary.totalSightWords ?? 47}`}
                 </div>
                 <div className="text-sm font-extrabold text-slate-900 truncate">
-                  {phonicsStepMeta.titleKr}
+                  {isSightWordsTrack
+                    ? activeDolchCatMeta?.labelKr || "1단계 · 기초"
+                    : phonicsStepMeta.titleKr}
                 </div>
               </div>
             </div>
@@ -597,7 +627,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
               className="w-full py-3.5 px-5 rounded-2xl btn-clear-glass opacity-65 text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-not-allowed"
             >
               <CheckCircle2 className="w-5 h-5" />
-              탐험 완료!
+              완료
             </button>
           ) : (
             <button
@@ -605,7 +635,7 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
               onClick={() => onOpenAgeTrack("phonics")}
               className="w-full py-3.5 px-5 rounded-2xl btn-water-glass text-base font-extrabold inline-flex items-center justify-center gap-2"
             >
-              파닉스 놀이 시작
+              {isSightWordsTrack ? "사이트워드 시작" : "파닉스 놀이 시작"}
               <ArrowRight className="w-4 h-4" />
             </button>
           )}
@@ -763,6 +793,67 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
           </div>
         </section>
       )}
+
+      {/* Standalone Life Basics 10-Unit Sequential Banner */}
+      {onOpenLifeBasics && (() => {
+        const masteredCount =
+          lifeBasicsProgress?.mastered_theme_count ??
+          LIFE_BASICS_THEMES.filter((t) => {
+            const st = lifeBasicsProgress?.theme_stats?.[t.id];
+            return Boolean(st?.mastered) || Number(st?.best_score || 0) >= 80;
+          }).length;
+        const pct = Math.round((masteredCount / LIFE_BASICS_THEMES.length) * 100);
+        const curId = lifeBasicsProgress?.current_theme_id;
+        const curMeta =
+          LIFE_BASICS_THEMES.find((t) => t.id === curId) ||
+          LIFE_BASICS_THEMES.find((t) => {
+            const st = lifeBasicsProgress?.theme_stats?.[t.id];
+            return !Boolean(st?.mastered) && Number(st?.best_score || 0) < 80;
+          }) ||
+          LIFE_BASICS_THEMES[LIFE_BASICS_THEMES.length - 1];
+        const allMastered = masteredCount >= LIFE_BASICS_THEMES.length;
+
+        return (
+          <section className="card-clear-glass rounded-3xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-12 h-12 rounded-2xl bg-sky-50 border border-sky-200 text-sky-800 flex items-center justify-center shrink-0">
+                <Clock className="w-6 h-6" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-lg md:text-xl font-black text-slate-900">생활 기초 영어</h3>
+                <p className="text-xs font-semibold text-slate-600 mt-0.5 truncate">
+                  {allMastered
+                    ? "10단원 모두 마스터"
+                    : `${curMeta.unitNum}단원 · ${curMeta.titleKr}`}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-32 sm:w-36 h-2 rounded-full bg-slate-200/80 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-sky-600 transition-all duration-300"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                <span className="text-xs font-bold text-slate-700 tabular-nums whitespace-nowrap">
+                  {masteredCount} / {LIFE_BASICS_THEMES.length}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={onOpenLifeBasics}
+                className="btn-water-glass px-5 py-3 rounded-2xl text-sm font-extrabold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+              >
+                <span>시작하기</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Seasonal Bonus Special Banner (Optional, independent from 3 core daily missions) */}
       {(() => {

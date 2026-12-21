@@ -195,17 +195,34 @@ function extractNormalizedData(targetBook: Book, ws: BookWorksheets) {
       const cleanKr = isPlaceholderWordMeaning(rawKr)
         ? vocabByLower.get(lowKey)?.meaning_kr || normalizedWord
         : rawKr.replace(/\s*\((?:스토리 어휘|원서 어휘|문맥 핵심 어휘)\)\s*/g, "").trim();
-      const mid = Math.max(0, Math.floor(normalizedWord.length / 2));
+      const rawMissing = String(v.missing_word || "").trim();
+      const letterIndices: number[] = [];
+      for (let i = 0; i < normalizedWord.length; i += 1) {
+        if (/[a-zA-Z]/.test(normalizedWord[i])) letterIndices.push(i);
+      }
+      const pickIdx =
+        letterIndices.length > 0
+          ? letterIndices[Math.floor(letterIndices.length / 2)]
+          : Math.max(0, Math.floor(normalizedWord.length / 2));
+      const hasValidMissing =
+        normalizedWord.length >= 2 &&
+        rawMissing.length === normalizedWord.length &&
+        rawMissing.includes("_") &&
+        /[a-zA-Z]/.test(normalizedWord[rawMissing.indexOf("_")] || "");
+      const safeMissingWord = hasValidMissing
+        ? normalizeStoryWordForWorksheet(rawMissing)
+        : normalizedWord.length >= 2
+          ? `${normalizedWord.slice(0, pickIdx)}_${normalizedWord.slice(pickIdx + 1)}`
+          : normalizedWord;
+      const safeMissingAnswer = hasValidMissing
+        ? normalizedWord[rawMissing.indexOf("_")] || String(v.missing_answer || "")
+        : normalizedWord[pickIdx] || String(v.missing_answer || "");
       return {
         ...v,
         word: normalizedWord,
         meaning_kr: cleanKr || normalizedWord,
-        missing_word:
-          normalizedWord.length >= 2 && v.missing_word.length === normalizedWord.length
-            ? normalizeStoryWordForWorksheet(v.missing_word)
-            : normalizedWord.length >= 2
-              ? `${normalizedWord.slice(0, mid)}_${normalizedWord.slice(mid + 1)}`
-              : normalizedWord
+        missing_word: safeMissingWord,
+        missing_answer: safeMissingAnswer
       };
     })
     .filter((v) => v.word.replace(/[^a-zA-Z]/g, "").length >= 2);
@@ -274,12 +291,12 @@ function extractNormalizedData(targetBook: Book, ws: BookWorksheets) {
             answer: "O" as const
           },
           {
-            statement_kr: "이 책에는 영어 문장이 하나도 나오지 않아요.",
-            statement_en: "There are no English words in this book.",
+            statement_kr: "이 책의 제목은 《Magic Dinosaur Park》입니다.",
+            statement_en: 'The title of this book is "Magic Dinosaur Park".',
             answer: "X" as const
           },
           {
-            statement_kr: sentenceItems[1]?.kr || "이야기 속 배경과 친구들을 기억해 보세요.",
+            statement_kr: sentenceItems[1]?.kr || `이 책에는 '${vocabItems[0]?.word || "friend"}' 단어가 나옵니다.`,
             answer: "O" as const
           }
         ];
@@ -303,8 +320,8 @@ function extractNormalizedData(targetBook: Book, ws: BookWorksheets) {
             ]
           }
         ]
-  ).map((p, idx) => {
-    const syncedBaseKr = resolveTeacherTranslation(p.base_en, idx, p.base_kr);
+  ).map((p) => {
+    const syncedBaseKr = resolveTeacherTranslation(p.base_en, -1, p.base_kr);
     return {
       ...p,
       base_kr: syncedBaseKr || p.base_kr
@@ -430,11 +447,35 @@ function wrapWorksheetPage({
     </section>`;
 }
 
+function deterministicDerangement<T>(arr: T[], seed = 1): T[] {
+  if (arr.length <= 1) return [...arr];
+  const indexed = arr.map((item, idx) => ({ item, idx }));
+  let s = ((seed * 2654435761) >>> 0) || 1;
+  for (let i = indexed.length - 1; i > 0; i -= 1) {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    const tmp = indexed[i];
+    indexed[i] = indexed[j];
+    indexed[j] = tmp;
+  }
+  // Eliminate fixed points so no item aligns straight across from its own match.
+  for (let i = 0; i < indexed.length; i += 1) {
+    if (indexed[i].idx === i) {
+      const swapWith = (i + 1) % indexed.length;
+      const tmp = indexed[i];
+      indexed[i] = indexed[swapWith];
+      indexed[swapWith] = tmp;
+    }
+  }
+  return indexed.map((x) => x.item);
+}
+
 function renderMatchingColumns(
   leftItems: { labelHtml: string }[],
-  rightItems: { labelHtml: string }[]
+  rightItems: { labelHtml: string }[],
+  seed = 7
 ): string {
-  const rightRotated = rotateArray(rightItems, 1);
+  const rightRotated = deterministicDerangement(rightItems, seed + leftItems.length * 13);
   return `
     <div class="match-grid">
       <div class="match-col">
@@ -763,7 +804,7 @@ function renderAlphabetWordSearchBlock({
       </div>
     </div>
     <div class="q-block">
-      <div class="q-title"><span class="q-num" style="background:${theme.primary};">${stepNum + 1}</span> 워드서치에서 찾은 단어 2개를 3선 노트에 바르게 써 보세요.</div>
+      <div class="q-title"><span class="q-num" style="background:${theme.primary};">${stepNum + 1}</span> 워드서치에서 찾은 단어 2개를 4선 노트에 바르게 써 보세요.</div>
       <div class="two-col">
         ${renderRuledSvgBlock({ text: "", showShadow: false, fontSize: 28, maxChars: 14, svgWidth: 245, theme })}
         ${renderRuledSvgBlock({ text: "", showShadow: false, fontSize: 28, maxChars: 14, svgWidth: 245, theme })}
@@ -868,8 +909,8 @@ function renderAlphabetFullMatrixHtml({
     const isBlank = blankIndices.has(idx);
     return `<div class="alpha-az-cell${isBlank ? " alpha-az-blank" : ""}" style="border-color:${isBlank ? theme.primary : theme.softBorder};">${isBlank ? "&nbsp;" : escHtml(shown)}</div>`;
   });
-  cells.push(
-    `<div class="alpha-az-cell alpha-az-finish" style="border-color:${theme.softBorder};background:${theme.softBg};color:${theme.primaryDark};">START ~</div>`
+  cells.unshift(
+    `<div class="alpha-az-cell alpha-az-finish" style="border-color:${theme.softBorder};background:${theme.softBg};color:${theme.primaryDark};">START</div>`
   );
   cells.push(
     `<div class="alpha-az-cell alpha-az-finish" style="border-color:${theme.softBorder};background:${theme.softBg};color:${theme.primaryDark};">FINISH!</div>`
@@ -930,15 +971,20 @@ function buildAlphabetPlayfulWeekPages({
         <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 같은 알파벳의 대문자(큰 글자)와 소문자(작은 글자)를 선으로 이어 보세요.</div>
         ${renderMatchingColumns(
           pairSet.map((it) => ({
-            labelHtml: `<span class="en-word-big">${escHtml(it.letterUpper)}</span> <span class="kr-small" style="margin-left:8px;">(${escHtml(it.word)})</span>`
+            labelHtml: `<span class="en-word-big">${escHtml(it.letterUpper)}</span>${
+              it.meaning_kr && it.meaning_kr.length <= 12 && it.meaning_kr !== it.word
+                ? ` <span class="kr-small" style="margin-left:8px;">(${escHtml(it.meaning_kr)})</span>`
+                : ""
+            }`
           })),
           pairSet.map((it) => ({
             labelHtml: `<span class="en-word-big">${escHtml(it.letterLower)}</span>`
-          }))
+          })),
+          weekNum * 19 + 3
         )}
       </div>
       <div class="q-block">
-        <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 대·소문자 짝꿍을 소리 내어 읽으며 3선 노트에 바르게 따라 써 보세요.</div>
+        <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 대·소문자 짝꿍을 소리 내어 읽으며 4선 노트에 바르게 따라 써 보세요.</div>
         <div class="two-col">
           ${traceSet
             .map(
@@ -972,7 +1018,11 @@ function buildAlphabetPlayfulWeekPages({
                   <div class="choice-row" style="border-color:${theme.softBorder};">
                     <div class="choice-prompt">
                       <span class="en-word-big">${escHtml(it.letterUpper)}</span>
-                      <span class="kr-small">(${escHtml(it.word)})</span>
+                      ${
+                        it.meaning_kr && it.meaning_kr.length <= 12 && it.meaning_kr !== it.word
+                          ? `<span class="kr-small">(${escHtml(it.meaning_kr)})</span>`
+                          : ""
+                      }
                     </div>
                     <div class="choice-pills">
                       ${choices.map((c) => `<span class="circle-opt">${escHtml(c)}</span>`).join("")}
@@ -1051,7 +1101,7 @@ function buildAlphabetPlayfulWeekPages({
           theme
         })}
         <div class="q-block">
-          <div class="q-title"><span class="q-num" style="background:${theme.primary};">3</span> 대문자 옆에 짝꿍 소문자를 3선 노트에 크게 써 보세요.</div>
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">3</span> 대문자 옆에 짝꿍 소문자를 4선 노트에 크게 써 보세요.</div>
           <div class="two-col">
             ${traceSet
               .map(
@@ -1083,8 +1133,12 @@ function buildAlphabetPlayfulWeekPages({
           <div class="list-stack">
             ${traceSet
               .map((it, idx) => {
-                const d1 = allChoicesPool.find((ch) => ch !== it.letterUpper) || "A";
-                const d2 = allChoicesPool.find((ch) => ch !== it.letterUpper && ch !== d1) || "M";
+                const candidates = allChoicesPool.filter((ch) => ch !== it.letterUpper);
+                const d1 = candidates[(idx * 3 + 1) % candidates.length] || "A";
+                const d2 =
+                  candidates[(idx * 3 + 5) % candidates.length] !== d1
+                    ? candidates[(idx * 3 + 5) % candidates.length]
+                    : candidates[(idx * 3 + 6) % candidates.length] || "M";
                 const choices = shuffleChoicesDeterministic(
                   [`${it.letterUpper} ${it.letterLower}`, `${d1} ${d1.toLowerCase()}`, `${d2} ${d2.toLowerCase()}`],
                   idx + 5
@@ -1187,7 +1241,7 @@ function buildAlphabetPlayfulWeekPages({
         </div>
         ${renderAlphabetTrainBlock({
           stepNum: 2,
-          titleText: "알파벳 기차 이어 달리기! (I ~ P / i ~ p)",
+          titleText: "알파벳 대문자 기차 이어 달리기! (I ~ P)",
           startCode: 73,
           count: 8,
           blankOffsets: new Set([1, 3, 5, 7]),
@@ -1220,7 +1274,7 @@ function buildAlphabetPlayfulWeekPages({
                       </div>
                     </div>
                     <div class="missing-write">
-                      ${renderRuledSvgBlock({ text: it.word, showShadow: true, fontSize: 28, maxChars: 14, svgWidth: 250, theme })}
+                      ${renderRuledSvgBlock({ text: "", showShadow: false, fontSize: 30, maxChars: 14, svgWidth: 235, theme })}
                     </div>
                   </div>`;
               })
@@ -1542,7 +1596,7 @@ function buildWeek1Pages({
     pageLabel: "Week 1 · Day 3",
     bodyHtml: `
       <div class="q-block q-block-grow">
-        <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 알맞은 알파벳을 채우고 3선 노트에 한 번 더 써 보세요.</div>
+        <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 알맞은 알파벳을 채우고 4선 노트에 직접 써 보세요.</div>
         <div class="list-stack list-stack-grow">
           ${day3Words
             .map(
@@ -1556,7 +1610,7 @@ function buildWeek1Pages({
                   </div>
                 </div>
                 <div class="missing-write">
-                  ${renderRuledSvgBlock({ text: w.word, showShadow: true, fontSize: 29, maxChars: 15, svgWidth: 255, theme })}
+                  ${renderRuledSvgBlock({ text: "", showShadow: false, fontSize: 30, maxChars: 14, svgWidth: 235, theme })}
                 </div>
               </div>`
             )
@@ -1584,7 +1638,11 @@ function buildWeek1Pages({
         </div>
       </div>
       <div class="q-block q-block-grow">
-        <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> Look at the picture and write the English word.</div>
+        <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> ${
+          day4Words.some((w) => w.image_url)
+            ? "Look at the picture and write the English word."
+            : "우리말 뜻을 보고 Word Box에서 알맞은 영어 단어를 찾아 써 보세요."
+        }</div>
         <div class="two-col two-col-grow">
           ${day4Words
             .map(
@@ -1595,11 +1653,11 @@ function buildWeek1Pages({
                   <strong class="kr-label">${escHtml(w.meaning_kr)}</strong>
                 </div>
                 ${renderRuledSvgBlock({
-                  text: w.word,
-                  showShadow: supportEarlyShadow,
+                  text: "",
+                  showShadow: false,
                   fontSize: 30,
                   maxChars: 14,
-                  svgWidth: 245,
+                  svgWidth: 235,
                   theme
                 })}
               </div>`
@@ -1813,8 +1871,16 @@ function buildWeek2Pages({
     origin
   );
   const pairChunks = setA.slice(0, 2);
-  const altChunkA = chunks[2]?.en || chunks[1]?.en || data.vocabItems[0]?.word || "";
-  const altChunkB = chunks[3]?.en || chunks[0]?.en || data.vocabItems[1]?.word || "";
+  const pickAltChunk = (targetEn: string, offset: number) => {
+    const pool = [...chunks.map((c) => c.en), ...data.vocabItems.map((v) => v.word)].filter(
+      (s) => s && s.trim().toLowerCase() !== targetEn.trim().toLowerCase()
+    );
+    return pool[offset % Math.max(1, pool.length)] || "";
+  };
+  const altChunkA = pickAltChunk(pairChunks[0]?.en || "", 2);
+  const altChunkB = pickAltChunk(pairChunks[1]?.en || "", 3);
+  const optsA = shuffleChoicesDeterministic([pairChunks[0]?.en || "", altChunkA], 3);
+  const optsB = shuffleChoicesDeterministic([pairChunks[1]?.en || "", altChunkB], 6);
 
   const day2 = wrapWorksheetPage({
     bookTitle: targetBook.title,
@@ -1836,8 +1902,7 @@ function buildWeek2Pages({
             }
             <div class="kr-caption">${escHtml(pairChunks[0]?.daily_kr || pairChunks[0]?.kr || "")}</div>
             <div class="choice-pills-col">
-              <span class="circle-opt">${escHtml(pairChunks[0]?.en || "")}</span>
-              <span class="circle-opt">${escHtml(altChunkA)}</span>
+              ${optsA.map((o) => `<span class="circle-opt">${escHtml(o)}</span>`).join("")}
             </div>
           </div>
           <div class="scene-quiz-card" style="border-color:${theme.softBorder};">
@@ -1848,8 +1913,7 @@ function buildWeek2Pages({
             }
             <div class="kr-caption">${escHtml(pairChunks[1]?.daily_kr || pairChunks[1]?.kr || "")}</div>
             <div class="choice-pills-col">
-              <span class="circle-opt">${escHtml(altChunkB)}</span>
-              <span class="circle-opt">${escHtml(pairChunks[1]?.en || "")}</span>
+              ${optsB.map((o) => `<span class="circle-opt">${escHtml(o)}</span>`).join("")}
             </div>
           </div>
         </div>
@@ -1895,7 +1959,7 @@ function buildWeek2Pages({
                 <div class="scramble-row">
                   ${(c.scrambled_words || []).map((w) => `<span class="word-tile">${escHtml(w)}</span>`).join("")}
                 </div>
-                ${renderRuledSvgBlock({ text: c.en, showShadow: true, fontSize: 27, maxChars: 30, svgWidth: 490, theme })}
+                ${renderRuledSvgBlock({ text: "", showShadow: false, fontSize: 28, maxChars: 28, svgWidth: 430, theme })}
               </div>`
             )
             .join("")}
@@ -1927,11 +1991,11 @@ function buildWeek2Pages({
                 </div>
                 <div class="blank-line-en">${escHtml(c.blank_en)}</div>
                 ${renderRuledSvgBlock({
-                  text: c.en,
-                  showShadow: supportEarlyShadow,
-                  fontSize: 26,
-                  maxChars: 32,
-                  svgWidth: 490,
+                  text: "",
+                  showShadow: false,
+                  fontSize: 28,
+                  maxChars: 28,
+                  svgWidth: 430,
                   theme
                 })}
               </div>`
@@ -1943,7 +2007,11 @@ function buildWeek2Pages({
 
   // Week 2 · Day 5 (EN · Review)
   const day5Chunks = chunks.slice(0, 4);
-  const bankChunks = rotateArray(day5Chunks.map((c) => c.blank_answer).filter(Boolean), 1);
+  const day5FillChunks = day5Chunks.slice(0, 3);
+  const bankChunks = deterministicDerangement(
+    day5FillChunks.map((c) => c.blank_answer).filter(Boolean),
+    13
+  );
   const day5 = wrapWorksheetPage({
     bookTitle: targetBook.title,
     weekNum: 2,
@@ -1957,7 +2025,8 @@ function buildWeek2Pages({
         <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> Match Korean and English!</div>
         ${renderMatchingColumns(
           day5Chunks.map((c) => ({ labelHtml: `<span class="kr-label">${escHtml(c.daily_kr || c.kr)}</span>` })),
-          day5Chunks.map((c) => ({ labelHtml: `<span class="en-chunk">${escHtml(c.en)}</span>` }))
+          day5Chunks.map((c) => ({ labelHtml: `<span class="en-chunk">${escHtml(c.en)}</span>` })),
+          21
         )}
       </div>
       <div class="q-block">
@@ -1969,14 +2038,13 @@ function buildWeek2Pages({
           </div>
         </div>
         <div class="list-stack">
-          ${day5Chunks.slice(0, 3)
+          ${day5FillChunks
             .map(
               (c) => `
-              <div class="choice-row" style="border-color:${theme.softBorder};">
-                <div>
-                  <div class="kr-label">${escHtml(c.daily_kr || c.kr)}</div>
-                  <div class="blank-line-en">${escHtml(c.blank_en)}</div>
-                </div>
+              <div class="trace-card" style="border-color:${theme.softBorder};">
+                <div class="kr-label">${escHtml(c.daily_kr || c.kr)}</div>
+                <div class="blank-line-en">${escHtml(c.blank_en)}</div>
+                ${renderRuledSvgBlock({ text: "", showShadow: false, fontSize: 27, maxChars: 30, svgWidth: 430, theme })}
               </div>`
             )
             .join("")}
@@ -2057,7 +2125,7 @@ function buildWeek3Pages({
                 (s) => `
                 <div class="trace-card" style="border-color:${theme.softBorder};">
                   <div class="trace-head"><strong class="kr-label">${escHtml(s.kr)}</strong></div>
-                  ${renderRuledSvgBlock({ text: s.en, showShadow: showShadowW34, fontSize: 24, maxChars: 34, svgWidth: 490, theme })}
+                  ${renderRuledSvgBlock({ text: s.en, showShadow: showShadowW34, fontSize: 27, maxChars: 30, minLines: 2, svgWidth: 430, theme })}
                 </div>`
               )
               .join("")}
@@ -2065,14 +2133,19 @@ function buildWeek3Pages({
         </div>`
     });
   } else {
-    // Week 3 · Day 1 (KR): 이야기 장면 순서 번호 매기기 + 핵심 문장 쓰기 (Pre~Lv3 그림자)
-    const sceneCards = sents.slice(0, 4).map((s, idx) => ({
-      idx,
-      en: s.en,
-      kr: s.kr,
-      img: toAssetUrl(pageIllustrations[idx]?.image_url || theme.coverImageUrl, origin)
-    }));
-    const mixedScenes = rotateArray(sceneCards, 1);
+    // Week 3 · Day 1 (KR): 이야기 장면 순서 번호 매기기 + 핵심 문장 쓰기
+    const sceneCards = sents.slice(0, 4).map((s, idx) => {
+      const pi = Number.isFinite(Number(s.page_index)) ? Number(s.page_index) : idx;
+      const illus = pageIllustrations.find((p) => Number(p.page_index) === pi) || pageIllustrations[idx];
+      return {
+        idx,
+        en: s.en,
+        kr: s.kr,
+        img: toAssetUrl(illus?.image_url || theme.coverImageUrl, origin)
+      };
+    });
+    const mixedScenes = deterministicDerangement(sceneCards, 31);
+    const maxOrderLabel = Array.from({ length: mixedScenes.length }, (_, i) => i + 1).join(", ");
 
     day1 = wrapWorksheetPage({
       bookTitle: targetBook.title,
@@ -2084,7 +2157,7 @@ function buildWeek3Pages({
       pageLabel: "Week 3 · Day 1",
       bodyHtml: `
         <div class="q-block">
-          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 원서 이야기 순서대로 ( ) 안에 1, 2, 3 번호를 적어 보세요.</div>
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 원서 이야기 순서대로 ( ) 안에 ${maxOrderLabel} 번호를 적어 보세요.</div>
           <div class="two-col">
             ${mixedScenes
               .map(
@@ -2105,7 +2178,7 @@ function buildWeek3Pages({
           </div>
         </div>
         <div class="q-block">
-          <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 이야기 문장을 3선 노트에 바르게 써 보세요.</div>
+          <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 이야기 문장을 4선 노트에 바르게 써 보세요.</div>
           <div class="list-stack">
             ${sents.slice(0, 2)
               .map(
@@ -2115,7 +2188,7 @@ function buildWeek3Pages({
                     <strong class="kr-label">${escHtml(s.kr)}</strong>
                   </div>
                   ${showShadowW34 ? "" : `<div class="model-line-en">${escHtml(s.en)}</div>`}
-                  ${renderRuledSvgBlock({ text: s.en, showShadow: showShadowW34, fontSize: 24, maxChars: 34, svgWidth: 490, theme })}
+                  ${renderRuledSvgBlock({ text: s.en, showShadow: showShadowW34, fontSize: 27, maxChars: 30, svgWidth: 430, theme })}
                 </div>`
               )
               .join("")}
@@ -2168,9 +2241,14 @@ function buildWeek3Pages({
       </div>`
   });
 
-  // Week 3 · Day 3 (KR): 패턴 바꿔 끼우기 ①
+  // Week 3 · Day 3 (KR): 패턴 바꿔 끼우기
   const swapA = data.patternSwaps[0];
-  const swapB = data.patternSwaps[1] || data.patternSwaps[0];
+  const swapB =
+    data.patternSwaps.length > 1 &&
+    data.patternSwaps[1].pattern_en.trim().toLowerCase() !== swapA.pattern_en.trim().toLowerCase()
+      ? data.patternSwaps[1]
+      : null;
+  const swapAHasImgs = (swapA.swap_options || []).some((opt) => Boolean(opt.image_url));
   const day3 = wrapWorksheetPage({
     bookTitle: targetBook.title,
     weekNum: 3,
@@ -2181,7 +2259,11 @@ function buildWeek3Pages({
     pageLabel: "Week 3 · Day 3",
     bodyHtml: `
       <div class="q-block">
-        <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> 아래 그림 단어를 골라 내 문장으로 바꾸어 써 보세요.</div>
+        <div class="q-title"><span class="q-num" style="background:${theme.primary};">1</span> ${
+          swapAHasImgs
+            ? "아래 그림 단어를 골라 내 문장으로 바꾸어 써 보세요."
+            : "아래 단어 카드 중 하나를 골라 내 문장으로 바꾸어 써 보세요."
+        }</div>
         <div class="pattern-box" style="border-color:${theme.softBorder};background:${theme.softBg};">
           <div class="pattern-line-base">${escHtml(swapA.base_en)} <span class="kr-small">(${escHtml(swapA.base_kr)})</span></div>
           <div class="pattern-slot" style="color:${theme.primaryDark};">${escHtml(swapA.pattern_en)}</div>
@@ -2198,18 +2280,39 @@ function buildWeek3Pages({
               )
               .join("")}
           </div>
-          ${renderRuledSvgBlock({ text: swapA.example_en, showShadow: showShadowW34, fontSize: 24, maxChars: 34, svgWidth: 490, theme })}
-          ${renderRuledSvgBlock({ text: "", showShadow: false, fontSize: 24, maxChars: 34, svgWidth: 490, theme })}
+          ${renderRuledSvgBlock({ text: swapA.example_en, showShadow: showShadowW34, fontSize: 27, maxChars: 30, svgWidth: 430, theme })}
+          ${renderRuledSvgBlock({ text: "", showShadow: false, fontSize: 27, maxChars: 30, svgWidth: 430, theme })}
         </div>
       </div>
+      ${
+        swapB
+          ? `
       <div class="q-block">
         <div class="q-title"><span class="q-num" style="background:${theme.primary};">2</span> 또 다른 표현도 내 단어로 바꿔 써 보세요.</div>
         <div class="pattern-box" style="border-color:${theme.softBorder};">
-          <div class="pattern-line-base">${escHtml(swapB.base_en)}</div>
+          <div class="pattern-line-base">${escHtml(swapB.base_en)}${swapB.base_kr ? ` <span class="kr-small">(${escHtml(swapB.base_kr)})</span>` : ""}</div>
           <div class="pattern-slot" style="color:${theme.primaryDark};">${escHtml(swapB.pattern_en)}</div>
-          ${renderRuledSvgBlock({ text: "", showShadow: false, fontSize: 24, maxChars: 34, svgWidth: 490, theme })}
+          ${
+            swapB.swap_options && swapB.swap_options.length > 0
+              ? `<div class="swap-gallery">
+                  ${swapB.swap_options
+                    .slice(0, 4)
+                    .map(
+                      (opt) => `
+                      <div class="swap-card">
+                        <div class="swap-word">${escHtml(opt.word)}</div>
+                        <div class="swap-kr">${escHtml(opt.meaning_kr)}</div>
+                      </div>`
+                    )
+                    .join("")}
+                </div>`
+              : ""
+          }
+          ${renderRuledSvgBlock({ text: "", showShadow: false, fontSize: 27, maxChars: 30, minLines: 2, svgWidth: 430, theme })}
         </div>
       </div>`
+          : ""
+      }`
   });
 
   // Week 3 · Day 4 (EN): Draw your own picture and write your sentence!
@@ -2262,11 +2365,11 @@ function buildWeek3Pages({
                 <div class="kr-label" style="margin-bottom:4px;">${escHtml(s.daily_kr || s.kr)}</div>
                 <div class="blank-line-en">${escHtml(s.blank_sentence)}</div>
                 ${renderRuledSvgBlock({
-                  text: s.en,
-                  showShadow: showShadowW34,
-                  fontSize: 24,
-                  maxChars: 34,
-                  svgWidth: 490,
+                  text: "",
+                  showShadow: false,
+                  fontSize: 28,
+                  maxChars: 28,
+                  svgWidth: 430,
                   theme
                 })}
               </div>`
@@ -2384,11 +2487,11 @@ function buildWeek4Pages({
                     ${(s.scrambled_chunks || []).map((p) => `<span class="word-tile">${escHtml(p)}</span>`).join("")}
                   </div>
                   ${renderRuledSvgBlock({
-                    text: s.en,
-                    showShadow: showShadowW34,
-                    fontSize: 24,
-                    maxChars: 34,
-                    svgWidth: 490,
+                    text: "",
+                    showShadow: false,
+                    fontSize: 28,
+                    maxChars: 28,
+                    svgWidth: 430,
                     theme
                   })}
                 </div>`
@@ -2426,11 +2529,11 @@ function buildWeek4Pages({
                   <div class="check-trio"><span>□</span><span>□</span><span>□</span></div>
                 </div>
                 ${renderRuledSvgBlock({
-                  text: it.en,
-                  showShadow: showShadowW34,
-                  fontSize: 24,
-                  maxChars: 34,
-                  svgWidth: 490,
+                  text: "",
+                  showShadow: false,
+                  fontSize: 28,
+                  maxChars: 28,
+                  svgWidth: 430,
                   theme
                 })}
               </div>`
@@ -2487,8 +2590,8 @@ function buildWeek4Pages({
               <div class="trace-card" style="border-color:${theme.softBorder};">
                 <div class="qa-en"><strong>Q${idx + 1}.</strong> ${escHtml(qa.question_en)}</div>
                 <div class="kr-small">${escHtml(qa.question_kr)}</div>
-                <div class="starter-line">${escHtml(qa.starter_en)} __________________________</div>
-                ${renderRuledSvgBlock({ text: "", showShadow: false, fontSize: 25, maxChars: 34, svgWidth: 490, theme })}
+                ${qa.starter_en ? `<div class="starter-tag" style="margin-left:0;margin-top:4px;">시작 힌트: ${escHtml(qa.starter_en)} ...</div>` : ""}
+                ${renderRuledSvgBlock({ text: "", showShadow: false, fontSize: 28, maxChars: 28, minLines: 2, svgWidth: 430, theme })}
               </div>`
             )
             .join("")}
@@ -2639,7 +2742,7 @@ export function buildBookWorksheetCss(theme: WorksheetTheme, isBooklet: boolean)
   return `
   @page {
     size: ${isBooklet ? "A4 landscape" : "A4 portrait"};
-    margin: ${isBooklet ? "8mm" : "12mm"};
+    margin: ${isBooklet ? "6mm" : "7mm"};
   }
   * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body {
@@ -2675,16 +2778,16 @@ export function buildBookWorksheetCss(theme: WorksheetTheme, isBooklet: boolean)
   }
 
   .sheet-page {
-    width: 184mm;
-    height: 268mm;
+    width: 194mm;
+    height: 280mm;
     margin: 12px auto;
-    padding: 8mm 9mm;
+    padding: 6mm 7mm;
     background: #ffffff;
     border-radius: 8px;
     box-shadow: 0 4px 18px rgba(15, 23, 42, 0.12);
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
+    justify-content: flex-start;
     overflow: hidden;
     page-break-after: always;
   }
@@ -2710,9 +2813,9 @@ export function buildBookWorksheetCss(theme: WorksheetTheme, isBooklet: boolean)
     overflow: hidden;
   }
   .booklet-scale {
-    width: 184mm;
-    height: 268mm;
-    transform: scale(0.71);
+    width: 194mm;
+    height: 280mm;
+    transform: scale(0.68);
     transform-origin: top left;
   }
   .booklet-scale .sheet-page {
@@ -2764,8 +2867,8 @@ export function buildBookWorksheetCss(theme: WorksheetTheme, isBooklet: boolean)
     flex: 1;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    gap: 16px;
+    justify-content: flex-start;
+    gap: 14px;
     padding: 4px 0;
     overflow: hidden;
   }
@@ -2826,7 +2929,7 @@ export function buildBookWorksheetCss(theme: WorksheetTheme, isBooklet: boolean)
   .list-stack { display: flex; flex-direction: column; gap: 13px; }
   .list-stack-grow { flex: 1; justify-content: space-between; }
 
-  .match-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 50px; row-gap: 12px; }
+  .match-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 82px; row-gap: 13px; }
   .match-col { display: flex; flex-direction: column; gap: 12px; }
   .match-card {
     display: flex;
@@ -2898,7 +3001,7 @@ export function buildBookWorksheetCss(theme: WorksheetTheme, isBooklet: boolean)
   svg.ruled-svg text.trace-svg-text {
     font-family: "Andika", sans-serif;
     font-weight: 400;
-    fill: rgba(100, 116, 139, 0.24);
+    fill: rgba(71, 85, 105, 0.36);
     letter-spacing: 0.015em;
   }
 
@@ -3114,7 +3217,7 @@ export function buildBookWorksheetCss(theme: WorksheetTheme, isBooklet: boolean)
     font-weight: 700;
     color: #1e293b;
   }
-  .alpha-train-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .alpha-train-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
   .alpha-train-car {
     display: flex;
     align-items: center;
@@ -3309,7 +3412,7 @@ export function buildBookWorksheetCss(theme: WorksheetTheme, isBooklet: boolean)
       box-shadow: none;
       border-radius: 0;
       width: 100%;
-      height: 268mm;
+      height: 280mm;
     }
     .booklet-sheet {
       margin: 0;

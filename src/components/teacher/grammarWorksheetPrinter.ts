@@ -62,6 +62,25 @@ function resolveAssetUrl(url: string | null | undefined, origin: string): string
   return `${cleanOrigin}${raw.startsWith("/") ? raw : `/${raw}`}`;
 }
 
+function sanitizePaperPrompt(prompt: string): string {
+  return String(prompt || "")
+    .replace(/방울을\s*눌러\s*보세요/g, "알맞은 말에 동그라미(○) 하세요")
+    .replace(/방울을\s*눌러/g, "알맞은 말에 ○ 표 해")
+    .replace(/끌어다\s*놓아요/g, "빈칸에 써 넣으세요")
+    .replace(/끌어다\s*놓으세요/g, "빈칸에 써 넣으세요")
+    .replace(/눌러\s*보세요/g, "동그라미(○) 해 보세요");
+}
+
+function shuffleNotIdentical<T>(items: T[], seed: number): T[] {
+  if (items.length <= 1) return [...items];
+  const out = seededShuffle(items, seed);
+  if (out.every((v, idx) => v === items[idx])) {
+    const first = out.shift()!;
+    out.push(first);
+  }
+  return out;
+}
+
 export const GRAMMAR_PRINT_CSS = `
   .gr-concept-box {
     display: flex;
@@ -274,17 +293,17 @@ export const GRAMMAR_PRINT_CSS = `
     border: 1.6px dashed #64748b;
     border-radius: 10px;
     background: #fdfaf2;
-    padding: 6px 9px;
-    min-height: 44px;
+    padding: 7px 10px;
+    min-height: 64px;
   }
   .gr-bin-label {
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 800;
     color: #0f172a;
-    margin-bottom: 4px;
+    margin-bottom: 5px;
   }
   .gr-bin-line {
-    height: 17px;
+    height: 28px;
     border-bottom: 1.2px solid #cbd5e1;
     margin-top: 3px;
   }
@@ -296,48 +315,48 @@ export const GRAMMAR_PRINT_CSS = `
   }
   .gr-train-car {
     flex: 1;
-    min-width: 72px;
+    min-width: 78px;
     border: 1.6px solid #0284c7;
     border-radius: 9px;
     background: #f0f9ff;
-    padding: 4px 6px;
+    padding: 5px 7px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    min-height: 36px;
+    min-height: 50px;
   }
   .gr-train-slot {
-    font-size: 10px;
+    font-size: 10.5px;
     font-weight: 800;
     color: #0369a1;
   }
   .gr-train-blank {
-    height: 16px;
+    height: 28px;
     border-bottom: 1.4px dashed #38bdf8;
   }
   .gr-scene-list {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 7px;
+    gap: 8px;
   }
   .gr-scene-item {
     border: 1.4px solid #cbd5e1;
     border-radius: 9px;
-    padding: 6px;
+    padding: 7px;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     background: #fdfaf2;
   }
   .gr-scene-img {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     object-fit: contain;
   }
   .gr-scene-blank {
     width: 100%;
-    height: 18px;
+    height: 28px;
     border-bottom: 1.5px solid #475569;
   }
   .gr-choice-row {
@@ -453,9 +472,9 @@ export function renderGrammarConceptCardHtml(
         ${renderRuledSvgBlock({
           text: "",
           showShadow: false,
-          fontSize: 22,
+          fontSize: 28,
           minLines: 2,
-          svgWidth: 540,
+          svgWidth: 430,
           theme: GRAMMAR_THEME
         })}
       </div>
@@ -473,8 +492,13 @@ export function renderGrammarRoundHtml(
   let answerText = "";
 
   if (round.type === "drag_sort") {
-    const shuffledItems = seededShuffle(round.items, seed + qNum * 7);
+    const shuffledItems = shuffleNotIdentical(round.items, seed + qNum * 7);
     const cols = Math.min(3, Math.max(2, round.bins.length));
+    const maxPerBin = Math.max(
+      2,
+      ...round.bins.map((b) => round.items.filter((it) => it.targetBinId === b.id).length)
+    );
+    const binLinesCount = Math.min(5, maxPerBin + 1);
     bodyHtml = `
       <div class="gr-chip-row">
         ${shuffledItems
@@ -489,8 +513,7 @@ export function renderGrammarRoundHtml(
           .map(
             (b) => `<div class="gr-bin-box">
               <div class="gr-bin-label">${escHtml(b.labelKr)}</div>
-              <div class="gr-bin-line"></div>
-              <div class="gr-bin-line"></div>
+              ${Array.from({ length: binLinesCount }).map(() => `<div class="gr-bin-line"></div>`).join("")}
             </div>`
           )
           .join("")}
@@ -506,7 +529,7 @@ export function renderGrammarRoundHtml(
       })
       .join(" / ");
   } else if (round.type === "drag_train") {
-    const shuffledTokens = seededShuffle(round.answerTokens, seed + qNum * 11);
+    const shuffledTokens = shuffleNotIdentical(round.answerTokens, seed + qNum * 11);
     const roundImg = resolveAssetUrl(round.image, origin);
     bodyHtml = `
       <div class="gr-chip-row">
@@ -542,21 +565,22 @@ export function renderGrammarRoundHtml(
               ${helperTokens
                 .map((c, idx) => `<span class="gr-choice-opt">${CIRCLED_NUMS[idx] || idx + 1} ${escHtml(c)}</span>`)
                 .join("")}
+              <span style="font-size:11.5px;font-weight:700;color:#0369a1;margin-left:auto;">알맞은 말을 골라 아래에 질문 문장을 다시 써 보세요.</span>
             </div>`
           : `<div style="font-size:12px;font-weight:700;color:#0369a1;">알맞은 단어를 맨 앞이나 빈자리에 옮겨 질문 문장을 써 보세요.</div>`
       }
       ${renderRuledSvgBlock({
         text: "",
         showShadow: false,
-        fontSize: 20,
+        fontSize: 28,
         minLines: 1,
-        svgWidth: 540,
+        svgWidth: 430,
         theme: GRAMMAR_THEME
       })}
     `;
     answerText = round.resultTokens.join(" ");
   } else if (round.type === "drag_scene") {
-    const shuffledStickers = seededShuffle(round.stickers, seed + qNum * 13);
+    const shuffledStickers = shuffleNotIdentical(round.stickers, seed + qNum * 13);
     bodyHtml = `
       <div class="gr-chip-row">
         <span style="font-size:11.5px;font-weight:800;color:#475569;">보기:</span>
@@ -589,11 +613,12 @@ export function renderGrammarRoundHtml(
       answerText = targetWords.join(", ");
     } else {
       const choices = round.fixChoices || [];
+      const isDeleteFix = String(round.answer || "").includes("없애기");
       bodyHtml = `
         <div class="gr-sentence-line">
           ${round.words
             .map((w, idx) =>
-              idx === round.brokenIdx
+              idx === round.brokenIdx && !/^_+$/.test(String(w || "").trim())
                 ? `<span class="gr-broken-word">${escHtml(w)}</span>`
                 : escHtml(w)
             )
@@ -603,13 +628,21 @@ export function renderGrammarRoundHtml(
           ${choices
             .map((c, idx) => `<span class="gr-choice-opt">${CIRCLED_NUMS[idx] || idx + 1} ${escHtml(c)}</span>`)
             .join("")}
-          <span style="font-size:12.5px;font-weight:700;color:#475569;margin-left:auto;">고친 말: ______________</span>
+          ${
+            isDeleteFix
+              ? `<span style="font-size:12px;font-weight:700;color:#475569;margin-left:auto;">지울 단어에 빗금(/) 긋기</span>`
+              : `<span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#475569;margin-left:auto;">고친 말: <span style="display:inline-block;width:120px;height:28px;border-bottom:1.5px solid #475569;"></span></span>`
+          }
         </div>
       `;
       answerText = String(round.answer || "");
     }
   } else {
     const img = resolveAssetUrl(round.image, origin);
+    const shuffledOptions = seededShuffle(round.options || [], seed + qNum * 17);
+    const ansIdx = shuffledOptions.findIndex(
+      (o) => String(o.label || "").trim().toLowerCase() === String(round.answer || "").trim().toLowerCase()
+    );
     bodyHtml = `
       <div class="gr-chip-row">
         ${img ? `<img src="${escHtml(img)}" alt="" class="gr-compare-thumb" style="width:40px;height:40px;" />` : ""}
@@ -620,12 +653,12 @@ export function renderGrammarRoundHtml(
         }
       </div>
       <div class="gr-choice-row">
-        ${round.options
+        ${shuffledOptions
           .map((o, idx) => `<span class="gr-choice-opt">${CIRCLED_NUMS[idx] || idx + 1} ${escHtml(o.label)}</span>`)
           .join("")}
       </div>
     `;
-    answerText = round.answer;
+    answerText = ansIdx >= 0 ? `${CIRCLED_NUMS[ansIdx] || ansIdx + 1} ${round.answer}` : round.answer;
   }
 
   return {
@@ -633,7 +666,7 @@ export function renderGrammarRoundHtml(
       <div class="gr-round-card">
         <div class="gr-round-head">
           <span class="gr-round-num">${qNum}</span>
-          <div class="gr-round-prompt">${escHtml(round.promptKr)}</div>
+          <div class="gr-round-prompt">${escHtml(sanitizePaperPrompt(round.promptKr))}</div>
         </div>
         <div class="gr-round-body">${bodyHtml}</div>
       </div>
@@ -688,7 +721,9 @@ export function countGrammarWorksheetPages(options: PrintGrammarWorksheetOptions
   if (pagesPerUnit === 0) return 0;
   let total = units.length * pagesPerUnit;
   if (options.includeAnswerKey && (options.includePracticeSheet !== false || options.includeReviewSheet)) {
-    total += Math.max(1, Math.ceil(units.length / 2));
+    const sectionsPerUnit =
+      (options.includePracticeSheet !== false ? 1 : 0) + (options.includeReviewSheet ? 1 : 0);
+    total += Math.max(1, Math.ceil((units.length * sectionsPerUnit) / 2));
   }
   return total;
 }
@@ -831,7 +866,7 @@ export function buildGrammarWorksheetHtml(options: PrintGrammarWorksheetOptions)
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Andika:wght@400;700&family=Fredoka:wght@500;600;700&family=Gowun+Dodum&family=Jua&display=swap" rel="stylesheet" />
 <style>
-  @page { size: A4 portrait; margin: 12mm; }
+  @page { size: A4 portrait; margin: 7mm; }
   * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body {
     margin: 0;
@@ -865,16 +900,16 @@ export function buildGrammarWorksheetHtml(options: PrintGrammarWorksheetOptions)
     cursor: pointer;
   }
   .sheet-page {
-    width: 184mm;
-    height: 268mm;
+    width: 194mm;
+    height: 280mm;
     margin: 12px auto;
-    padding: 8mm 9mm;
+    padding: 6mm 7mm;
     background: #ffffff;
     border-radius: 8px;
     box-shadow: 0 4px 18px rgba(15, 23, 42, 0.12);
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
+    justify-content: flex-start;
     overflow: hidden;
     page-break-after: always;
   }
@@ -895,8 +930,8 @@ export function buildGrammarWorksheetHtml(options: PrintGrammarWorksheetOptions)
     flex: 1;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    gap: 8px;
+    justify-content: flex-start;
+    gap: 12px;
     overflow: hidden;
   }
   .sheet-footer {
@@ -910,11 +945,12 @@ export function buildGrammarWorksheetHtml(options: PrintGrammarWorksheetOptions)
     flex-shrink: 0;
   }
   .ruled-svg { width: 100%; height: auto; display: block; margin-top: 4px; }
+  svg.ruled-svg text.trace-svg-text { font-family: "Andika", sans-serif; font-weight: 400; fill: rgba(71, 85, 105, 0.36); }
   ${GRAMMAR_PRINT_CSS}
   @media print {
     body { background: #ffffff; }
     .no-print { display: none !important; }
-    .sheet-page { margin: 0; box-shadow: none; border-radius: 0; width: 100%; height: 268mm; }
+    .sheet-page { margin: 0; box-shadow: none; border-radius: 0; width: 100%; height: 280mm; }
     .sheet-page:last-child { page-break-after: auto; }
   }
 </style>
