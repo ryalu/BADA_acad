@@ -611,3 +611,9 @@ CREATE TABLE IF NOT EXISTS student_life_basics_progress (
   total_sessions INTEGER NOT NULL DEFAULT 0,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- ============================================================================
+-- PHASE 7: SUPER-ADMIN QA PREVIEW / IMPERSONATION
+-- ============================================================================
+ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS impersonate_actor_type VARCHAR(20);
+ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS impersonate_actor_id VARCHAR(80);

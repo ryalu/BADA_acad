@@ -3,12 +3,15 @@ import { ArrowLeft, Compass, Lock, LogOut, Settings, Users } from "lucide-react"
 import type {
   Academy,
   AcademyJoinRequest,
+  AdminImpersonationState,
   Book,
   FamilyProfileSummary,
   FamilySessionInfo,
   PendingJoinRequest,
   PhonicsCurriculumTier,
   PlatformSettings,
+  QaJumpPreset,
+  QaRoleKey,
   SeasonalSong,
   StudentUser,
   TeacherAccount,
@@ -20,6 +23,7 @@ import { isPhonicsDecodableBookId } from "./data/phonicsKindergarten";
 import { EntryPortal } from "./components/EntryPortal";
 import { LandingPage } from "./components/LandingPage";
 import { AdminConsole, type AdminTab } from "./components/AdminConsole";
+import { QaPreviewBar } from "./components/admin/QaPreviewBar";
 import { FamilyProfilePicker } from "./components/FamilyProfilePicker";
 import { FamilyDashboard } from "./components/FamilyDashboard";
 import { StudentHome } from "./components/StudentHome";
@@ -89,6 +93,8 @@ export default function App() {
   const [pendingJoinRequest, setPendingJoinRequest] = useState<PendingJoinRequest | null>(null);
   const [family, setFamily] = useState<FamilySessionInfo | null>(null);
   const [familyProfiles, setFamilyProfiles] = useState<FamilyProfileSummary[]>([]);
+  const [impersonation, setImpersonation] = useState<AdminImpersonationState | null>(null);
+  const [qaNonce, setQaNonce] = useState(0);
 
   const [users, setUsers] = useState<StudentUser[]>([]);
   const [teachers, setTeachers] = useState<TeacherAccount[]>([]);
@@ -149,6 +155,7 @@ export default function App() {
     setPendingJoinRequest(null);
     setFamily(null);
     setFamilyProfiles([]);
+    setImpersonation(null);
     setLoggedTeacher(null);
     setAdminVocabVisibility(undefined);
     setAdminPlatformSettings(undefined);
@@ -179,6 +186,7 @@ export default function App() {
       setPendingJoinRequest(data.pendingJoinRequest || null);
       setFamily(data.family || null);
       setFamilyProfiles(Array.isArray(data.familyProfiles) ? data.familyProfiles : []);
+      setImpersonation(data.impersonation || null);
       setAdminVocabVisibility(data.vocabVisibility || undefined);
       setAdminPlatformSettings(data.platformSettings || undefined);
 
@@ -437,6 +445,55 @@ export default function App() {
     );
   }
 
+  const handleStartQaPreview = async (roleKey: QaRoleKey) => {
+    const res = await fetch("/api/admin/qa/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ roleKey })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      window.alert(data.error || "체험 모드로 전환하지 못했습니다.");
+      return;
+    }
+    setQaNonce((n) => n + 1);
+    await loadBootstrap(false);
+    navigate(data.targetPath || "/student", true);
+  };
+
+  const handleStopQaPreview = async () => {
+    const res = await fetch("/api/admin/qa/stop", { method: "POST" });
+    if (!res.ok) return;
+    setQaNonce((n) => n + 1);
+    await loadBootstrap(false);
+    navigate("/admin/qa", true);
+  };
+
+  const handleQaJump = async (preset: QaJumpPreset, targetUserId?: string) => {
+    const res = await fetch("/api/admin/qa/jump", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preset, targetUserId })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      window.alert(data.error || "상태 점프에 실패했습니다.");
+      return;
+    }
+    setQaNonce((n) => n + 1);
+    await loadBootstrap(false);
+  };
+
+  const qaBar = impersonation?.active ? (
+    <QaPreviewBar
+      impersonation={impersonation}
+      activeUserId={currentUser?.id}
+      onSwitchRole={handleStartQaPreview}
+      onJumpState={handleQaJump}
+      onExitPreview={handleStopQaPreview}
+    />
+  ) : null;
+
   // 2-A. Platform Super-Admin Console (/admin*)
   if (authActorType === "teacher" && loggedTeacher?.is_super_admin) {
     const adminTab: AdminTab = route.includes("/personal")
@@ -447,11 +504,13 @@ export default function App() {
           ? "orders"
           : route.includes("/content")
             ? "content"
-            : route.includes("/account")
-              ? "account"
-              : route.includes("/audit")
-                ? "audit"
-                : "academies";
+            : route.includes("/qa")
+              ? "qa"
+              : route.includes("/account")
+                ? "account"
+                : route.includes("/audit")
+                  ? "audit"
+                  : "academies";
 
     return (
       <AdminConsole
@@ -462,6 +521,7 @@ export default function App() {
         seasonalSongs={seasonalSongs}
         initialVocabVisibility={adminVocabVisibility}
         initialPlatformSettings={adminPlatformSettings}
+        onStartQaPreview={handleStartQaPreview}
         onDataUpdated={(payload) => {
           if (payload.books) setBooks(payload.books);
           if (payload.seasonalSongs) setSeasonalSongs(payload.seasonalSongs);
@@ -490,7 +550,8 @@ export default function App() {
                   : "home";
 
     return (
-      <>
+      <div key={`qa_tch_${qaNonce}`}>
+        {qaBar}
         <OceanBackdrop />
         <TeacherDashboard
           activeTab={teacherTab}
@@ -515,7 +576,7 @@ export default function App() {
           }}
           onLogout={() => void handleLogout()}
         />
-      </>
+      </div>
     );
   }
 
@@ -536,38 +597,44 @@ export default function App() {
 
   if (authActorType === "student" && family?.isOwnerSession && route.startsWith("/family/profiles")) {
     return (
-      <FamilyProfilePicker
-        family={family}
-        profiles={familyProfiles}
-        activeProfileId={family.activeProfileUserId || currentUser?.id || ""}
-        onSelectProfile={handleSelectFamilyProfile}
-        onOpenParentConsole={() => navigate("/family")}
-        onLogout={handleLogout}
-      />
+      <div key={`qa_fampick_${qaNonce}`}>
+        {qaBar}
+        <FamilyProfilePicker
+          family={family}
+          profiles={familyProfiles}
+          activeProfileId={family.activeProfileUserId || currentUser?.id || ""}
+          onSelectProfile={handleSelectFamilyProfile}
+          onOpenParentConsole={() => navigate("/family")}
+          onLogout={handleLogout}
+        />
+      </div>
     );
   }
 
   if (authActorType === "student" && family?.isOwnerSession && route.startsWith("/family")) {
     return (
-      <FamilyDashboard
-        family={family}
-        profiles={familyProfiles}
-        books={books}
-        onUnlocked={async () => {
-          await loadBootstrap(false);
-        }}
-        onLocked={async () => {
-          await loadBootstrap(false);
-        }}
-        onSelectProfileAndStudy={handleSelectFamilyProfile}
-        onOpenProfilePicker={() => navigate("/family/profiles")}
-        onBackToStudy={() => navigate("/student")}
-        onDataUpdated={(payload) => {
-          if (payload.books) setBooks(payload.books);
-        }}
-        onAccountDeleted={() => handleLogout()}
-        onLogout={handleLogout}
-      />
+      <div key={`qa_fam_${qaNonce}`}>
+        {qaBar}
+        <FamilyDashboard
+          family={family}
+          profiles={familyProfiles}
+          books={books}
+          onUnlocked={async () => {
+            await loadBootstrap(false);
+          }}
+          onLocked={async () => {
+            await loadBootstrap(false);
+          }}
+          onSelectProfileAndStudy={handleSelectFamilyProfile}
+          onOpenProfilePicker={() => navigate("/family/profiles")}
+          onBackToStudy={() => navigate("/student")}
+          onDataUpdated={(payload) => {
+            if (payload.books) setBooks(payload.books);
+          }}
+          onAccountDeleted={() => handleLogout()}
+          onLogout={handleLogout}
+        />
+      </div>
     );
   }
 
@@ -608,7 +675,8 @@ export default function App() {
                   : "home";
 
   return (
-    <div className="min-h-screen bg-transparent flex flex-col">
+    <div key={`qa_stu_${qaNonce}`} className="min-h-screen bg-transparent flex flex-col">
+      {qaBar}
       <OceanBackdrop />
       {(studentPage === "home" || studentPage === "treasure" || studentPage === "settings") && (
         <header className="bg-[#fbf8f2]/80 backdrop-blur-md border-b border-[#e8dfd1] px-4 md:px-8 py-2.5 sticky top-0 z-40">

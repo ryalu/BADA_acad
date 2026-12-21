@@ -1402,9 +1402,20 @@ export interface LifeBasicsThemeStat {
   last_date?: string | null;
 }
 
+export interface LifeBasicsItemMastery {
+  box: number;
+  seen: number;
+  correct: number;
+  wrong: number;
+  last_date: string | null;
+}
+
 export interface StudentLifeBasicsProgress {
   user_id: string;
   theme_stats: Record<string, LifeBasicsThemeStat>;
+  item_mastery?: Record<string, LifeBasicsItemMastery>;
+  mastered_item_count?: number;
+  seen_item_count?: number;
   daily_done_date?: string | null;
   total_sessions: number;
   completed_theme_count: number;
@@ -1412,6 +1423,28 @@ export interface StudentLifeBasicsProgress {
   total_themes?: number;
   current_theme_id?: LifeBasicsThemeId;
   updated_at?: string;
+}
+
+export type QaRoleKey = "student_phonics" | "student_elem" | "family" | "teacher";
+
+export type QaJumpPreset =
+  | "phonics_step1"
+  | "phonics_step4"
+  | "sight_words_1"
+  | "sight_words_6"
+  | "grammar_stage1"
+  | "life_basics_all"
+  | "life_basics_reset"
+  | "clear_today_done";
+
+export interface AdminImpersonationState {
+  active: boolean;
+  realAdminId: string;
+  realAdminName: string;
+  realAdminEmail?: string | null;
+  targetType: "teacher" | "student";
+  targetId: string;
+  targetLabel: string;
 }
 
 

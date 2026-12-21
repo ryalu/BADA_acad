@@ -23,7 +23,6 @@ import type {
   StudentVocabState
 } from "../types";
 import { ALPHABET_ISLANDS } from "../data/alphabetCurriculum";
-import { LIFE_BASICS_THEMES } from "../data/lifeBasicsCurriculum";
 import { getStudentCurrentWeek } from "../utils/bookHelpers";
 import { GRAMMAR_STAGES } from "../data/grammarCurriculum";
 import { getPhonicsStep, isPhonicsDecodableBookId } from "../data/phonicsKindergarten";
@@ -695,6 +694,84 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
     </section>
   );
 
+  const nextMission = (() => {
+    if (isPhonicsTrack) {
+      if (!effectiveTodayAgeDone) {
+        return {
+          eyebrow: "지금 할 학습",
+          title: isSightWordsTrack ? "사이트워드 놀이" : `파닉스 Step ${phonicsStepNum}`,
+          desc: isSightWordsTrack
+            ? "오늘의 필수 단어를 소리 내어 익혀요"
+            : phonicsStepMeta.titleKr,
+          cta: "바로 시작하기",
+          onStart: () => onOpenAgeTrack("phonics")
+        };
+      }
+      if (!todayBookDone && book) {
+        return {
+          eyebrow: "지금 할 학습",
+          title: book.title,
+          desc: `${activeWk}주차 · ${WEEK_SHORT_TITLE[activeWk]}`,
+          cta: "원서 읽기 시작",
+          onStart: () => onStartWeek(activeWk)
+        };
+      }
+      if (!todayVocabDone) {
+        return {
+          eyebrow: "지금 할 학습",
+          title: "오늘의 영단어",
+          desc: vocabNeedsPronunciation
+            ? "발음 확인만 마치면 오늘 단어 완료!"
+            : "오늘의 단어를 가볍게 익혀요",
+          cta: "영단어 시작하기",
+          onStart: onOpenVocab
+        };
+      }
+    } else {
+      if (!todayBookDone && book) {
+        return {
+          eyebrow: "지금 할 학습",
+          title: book.title,
+          desc: `${activeWk}주차 · ${WEEK_SHORT_TITLE[activeWk]}`,
+          cta: "원서 읽기 시작",
+          onStart: () => onStartWeek(activeWk)
+        };
+      }
+      if (!todayVocabDone) {
+        return {
+          eyebrow: "지금 할 학습",
+          title: "오늘의 영단어",
+          desc: vocabNeedsPronunciation
+            ? "발음 확인만 마치면 오늘 단어 완료!"
+            : "오늘의 단어를 가볍게 익혀요",
+          cta: "영단어 시작하기",
+          onStart: onOpenVocab
+        };
+      }
+      if (!effectiveTodayAgeDone) {
+        return {
+          eyebrow: "지금 할 학습",
+          title: `문장·문법 Stage ${grammarStageNum}`,
+          desc: grammarStageMeta.titleKr,
+          cta: "문장 탐험 시작",
+          onStart: () => onOpenAgeTrack("grammar")
+        };
+      }
+    }
+
+    if (onOpenLifeBasics) {
+      return {
+        eyebrow: "오늘 미션 완료",
+        title: "생활 기초 영어 한 판 해볼까요?",
+        desc: "짧은 놀이로 생활 속 영어 표현을 익혀요",
+        cta: "바로 시작하기",
+        onStart: onOpenLifeBasics
+      };
+    }
+
+    return null;
+  })();
+
   return (
     <div className="space-y-7">
       {/* Compact Hero Greeting Strip */}
@@ -733,6 +810,29 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
           보물함 {totalPearls}/12 진주
         </button>
       </div>
+
+      {/* Next Up Primary Focus Card */}
+      {nextMission && (
+        <section className="card-clear-glass rounded-3xl p-5 sm:p-6 border border-sky-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1 min-w-0">
+            <p className="text-xs font-extrabold text-sky-700">{nextMission.eyebrow}</p>
+            <h3 className="text-lg sm:text-xl font-black text-slate-900 truncate">
+              {nextMission.title}
+            </h3>
+            <p className="text-xs sm:text-sm font-semibold text-slate-600 truncate">
+              {nextMission.desc}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={nextMission.onStart}
+            className="btn-water-glass px-6 py-3.5 rounded-2xl text-base font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer shrink-0"
+          >
+            <span>{nextMission.cta}</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </section>
+      )}
 
       {/* 3-Column Bento Mission Board (Phonics-first order for phonics track; Clear Frosted Glass + Popo Stamp) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
@@ -794,24 +894,9 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
         </section>
       )}
 
-      {/* Standalone Life Basics 10-Unit Sequential Banner */}
+      {/* Standalone Life Basics Direct-Play Banner */}
       {onOpenLifeBasics && (() => {
-        const masteredCount =
-          lifeBasicsProgress?.mastered_theme_count ??
-          LIFE_BASICS_THEMES.filter((t) => {
-            const st = lifeBasicsProgress?.theme_stats?.[t.id];
-            return Boolean(st?.mastered) || Number(st?.best_score || 0) >= 80;
-          }).length;
-        const pct = Math.round((masteredCount / LIFE_BASICS_THEMES.length) * 100);
-        const curId = lifeBasicsProgress?.current_theme_id;
-        const curMeta =
-          LIFE_BASICS_THEMES.find((t) => t.id === curId) ||
-          LIFE_BASICS_THEMES.find((t) => {
-            const st = lifeBasicsProgress?.theme_stats?.[t.id];
-            return !Boolean(st?.mastered) && Number(st?.best_score || 0) < 80;
-          }) ||
-          LIFE_BASICS_THEMES[LIFE_BASICS_THEMES.length - 1];
-        const allMastered = masteredCount >= LIFE_BASICS_THEMES.length;
+        const masteredItems = Number(lifeBasicsProgress?.mastered_item_count || 0);
 
         return (
           <section className="card-clear-glass rounded-3xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -822,35 +907,21 @@ export const StudentHome: React.FC<StudentHomeProps> = ({
               <div className="min-w-0">
                 <h3 className="text-lg md:text-xl font-black text-slate-900">생활 기초 영어</h3>
                 <p className="text-xs font-semibold text-slate-600 mt-0.5 truncate">
-                  {allMastered
-                    ? "10단원 모두 마스터"
-                    : `${curMeta.unitNum}단원 · ${curMeta.titleKr}`}
+                  {masteredItems > 0
+                    ? `지금까지 익힌 표현 ${masteredItems}개`
+                    : "지금 바로 짧게 시작해 보세요"}
                 </p>
               </div>
             </div>
 
-            <div className="flex flex-wrap sm:flex-nowrap items-center gap-4">
-              <div className="flex items-center gap-2.5">
-                <div className="w-32 sm:w-36 h-2 rounded-full bg-slate-200/80 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-sky-600 transition-all duration-300"
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-                <span className="text-xs font-bold text-slate-700 tabular-nums whitespace-nowrap">
-                  {masteredCount} / {LIFE_BASICS_THEMES.length}
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={onOpenLifeBasics}
-                className="btn-water-glass px-5 py-3 rounded-2xl text-sm font-extrabold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
-              >
-                <span>시작하기</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={onOpenLifeBasics}
+              className="btn-water-glass px-5 py-3 rounded-2xl text-sm font-extrabold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shrink-0"
+            >
+              <span>바로 시작</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
           </section>
         );
       })()}

@@ -8,6 +8,7 @@ const connection = require("./db/connection");
 const usersMod = require("./db/users");
 const academiesMod = require("./db/academies");
 const adminMod = require("./db/admin");
+const adminQaMod = require("./db/adminQa");
 const authMod = require("./db/auth");
 const familyMod = require("./db/family");
 const booksMod = require("./db/books");
@@ -345,6 +346,11 @@ module.exports = {
   revokeSessionsForActor: authMod.revokeSessionsForActor,
   setSessionActiveProfile: authMod.setSessionActiveProfile,
   setSessionParentUnlocked: authMod.setSessionParentUnlocked,
+  setSessionImpersonation: authMod.setSessionImpersonation,
+  QA_ROLES: adminQaMod.QA_ROLES,
+  ensureQaSandboxAccounts: adminQaMod.ensureQaSandboxAccounts,
+  applyQaStateJump: adminQaMod.applyQaStateJump,
+  resetQaSandboxData: adminQaMod.resetQaSandboxData,
   getSessionContext: authMod.getSessionContext,
   verifyEmailLogin: authMod.verifyEmailLogin,
   verifyAcademyStudentPinLogin: authMod.verifyAcademyStudentPinLogin,
@@ -481,6 +487,7 @@ module.exports = {
   saveStudentAlphabetProgress: alphabetMod.saveStudentAlphabetProgress,
   getStudentLifeBasicsProgress: lifeBasicsMod.getStudentLifeBasicsProgress,
   recordLifeBasicsCompletion: lifeBasicsMod.recordLifeBasicsCompletion,
+  recordLifeBasicsLesson: lifeBasicsMod.recordLifeBasicsLesson,
   // Daily study logs
   recordStudyLog: studyLogsMod.recordStudyLog,
   recordAlphabetTraceLog: studyLogsMod.recordAlphabetTraceLog,

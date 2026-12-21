@@ -168,6 +168,193 @@ async function setSessionParentUnlocked(tokenHash, unlockedUntilIsoOrNull) {
     .run(untilVal, cleanHash);
 }
 
+async function setSessionImpersonation(tokenHash, actorTypeOrNull, actorIdOrNull) {
+  const cleanHash = String(tokenHash || "").trim();
+  if (!cleanHash) return;
+  const nextType =
+    actorTypeOrNull === "teacher" || actorTypeOrNull === "student" ? actorTypeOrNull : null;
+  const nextId = nextType && actorIdOrNull ? String(actorIdOrNull).trim() : null;
+  const pgPool = getPgPool();
+  if (pgPool) {
+    await pgPool.query(
+      `UPDATE auth_sessions
+       SET impersonate_actor_type = $1,
+           impersonate_actor_id = $2,
+           active_profile_user_id = NULL,
+           parent_unlocked_until = NULL
+       WHERE token_hash = $3`,
+      [nextType, nextId, cleanHash]
+    );
+    return;
+  }
+  getSqliteDb()
+    .prepare(
+      `UPDATE auth_sessions
+       SET impersonate_actor_type = ?,
+           impersonate_actor_id = ?,
+           active_profile_user_id = NULL,
+           parent_unlocked_until = NULL
+       WHERE token_hash = ?`
+    )
+    .run(nextType, nextId, cleanHash);
+}
+
+async function resolveTeacherContextById(pgPool, tokenHash, teacherId) {
+  const tRow = pgPool
+    ? (await pgPool.query("SELECT * FROM teachers WHERE id = $1 LIMIT 1", [teacherId])).rows[0]
+    : getSqliteDb().prepare("SELECT * FROM teachers WHERE id = ? LIMIT 1").get(teacherId);
+  if (!tRow) return null;
+
+  const teacher = formatTeacherRow(tRow);
+  const academy = await getAcademyById(teacher.academy_id || DEFAULT_ACADEMY_ID);
+  if (!teacher.is_super_admin && (!academy || academy.status !== "active")) {
+    return null;
+  }
+  return {
+    tokenHash,
+    actorType: "teacher",
+    actorId: teacher.id,
+    academyId: academy?.id || teacher.academy_id || DEFAULT_ACADEMY_ID,
+    academy,
+    isSuperAdmin: teacher.is_super_admin,
+    teacher
+  };
+}
+
+async function resolveStudentContextById(pgPool, tokenHash, sessionRow, studentId) {
+  const baseUserRow = pgPool
+    ? (
+        await pgPool.query(
+          "SELECT * FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1",
+          [studentId]
+        )
+      ).rows[0]
+    : getSqliteDb()
+        .prepare("SELECT * FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1")
+        .get(studentId);
+  if (!baseUserRow) return null;
+  if ((baseUserRow.status || "active") !== "active") {
+    return null;
+  }
+
+  const familyRow = pgPool
+    ? (
+        await pgPool.query(
+          "SELECT * FROM families WHERE owner_user_id = $1 LIMIT 1",
+          [baseUserRow.id]
+        )
+      ).rows[0]
+    : getSqliteDb()
+        .prepare("SELECT * FROM families WHERE owner_user_id = ? LIMIT 1")
+        .get(baseUserRow.id);
+
+  if (!familyRow) {
+    const accountType = baseUserRow.account_type || "academy";
+    let academy = null;
+    if (accountType === "academy") {
+      academy = baseUserRow.academy_id ? await getAcademyById(baseUserRow.academy_id) : null;
+      if (!academy || academy.status !== "active") {
+        return null;
+      }
+    }
+    return {
+      tokenHash,
+      actorType: "student",
+      sessionActorId: baseUserRow.id,
+      sessionActorEmail: baseUserRow.email || null,
+      sessionActorName: baseUserRow.name || null,
+      actorId: baseUserRow.id,
+      academyId: academy ? academy.id : null,
+      academy,
+      isSuperAdmin: false,
+      family: null,
+      familyAcademyIds: [],
+      user: formatUserRow(baseUserRow, { includeSecrets: false })
+    };
+  }
+
+  let effectiveUserRow = baseUserRow;
+  const requestedProfileId = sessionRow.active_profile_user_id
+    ? String(sessionRow.active_profile_user_id).trim()
+    : "";
+  if (requestedProfileId && requestedProfileId !== baseUserRow.id) {
+    const childRow = pgPool
+      ? (
+          await pgPool.query(
+            "SELECT * FROM users WHERE id = $1 AND family_id = $2 AND deleted_at IS NULL LIMIT 1",
+            [requestedProfileId, familyRow.id]
+          )
+        ).rows[0]
+      : getSqliteDb()
+          .prepare("SELECT * FROM users WHERE id = ? AND family_id = ? AND deleted_at IS NULL LIMIT 1")
+          .get(requestedProfileId, familyRow.id);
+    if (childRow && (childRow.status || "active") === "active") {
+      effectiveUserRow = childRow;
+    }
+  }
+
+  let academy = null;
+  if ((effectiveUserRow.account_type || "academy") === "academy" && effectiveUserRow.academy_id) {
+    const candAcademy = await getAcademyById(effectiveUserRow.academy_id);
+    if (candAcademy && candAcademy.status === "active") {
+      academy = candAcademy;
+    }
+  }
+
+  const unlockMs = sessionRow.parent_unlocked_until
+    ? new Date(sessionRow.parent_unlocked_until).getTime()
+    : 0;
+  const isUnlocked = Number.isFinite(unlockMs) && unlockMs > Date.now();
+
+  let familyAcademyIds = [];
+  if (isUnlocked) {
+    if (pgPool) {
+      const faRes = await pgPool.query(
+        `SELECT DISTINCT u.academy_id
+         FROM users u
+         JOIN academies a ON a.id = u.academy_id
+         WHERE u.family_id = $1 AND u.account_type = 'academy' AND u.deleted_at IS NULL AND a.status = 'active'`,
+        [familyRow.id]
+      );
+      familyAcademyIds = faRes.rows.map((r) => r.academy_id).filter(Boolean);
+    } else {
+      const faRows = getSqliteDb()
+        .prepare(
+          `SELECT DISTINCT u.academy_id
+           FROM users u
+           JOIN academies a ON a.id = u.academy_id
+           WHERE u.family_id = ? AND u.account_type = 'academy' AND u.deleted_at IS NULL AND a.status = 'active'`
+        )
+        .all(familyRow.id);
+      familyAcademyIds = faRows.map((r) => r.academy_id).filter(Boolean);
+    }
+  }
+
+  return {
+    tokenHash,
+    actorType: "student",
+    sessionActorId: baseUserRow.id,
+    sessionActorEmail: baseUserRow.email || null,
+    sessionActorName: baseUserRow.name || null,
+    actorId: effectiveUserRow.id,
+    academyId: academy ? academy.id : null,
+    academy,
+    isSuperAdmin: false,
+    family: {
+      id: familyRow.id,
+      ownerUserId: familyRow.owner_user_id,
+      familyName: familyRow.family_name || `${baseUserRow.name} 가족`,
+      activeProfileUserId: effectiveUserRow.id,
+      isOwnerSession: true,
+      isOwnerProfile: effectiveUserRow.id === familyRow.owner_user_id,
+      isUnlocked,
+      unlockedUntil: isUnlocked ? new Date(unlockMs).toISOString() : null
+    },
+    familyAcademyIds,
+    user: formatUserRow(effectiveUserRow, { includeSecrets: false })
+  };
+}
+
 async function getSessionContext(rawToken) {
   const cleanToken = String(rawToken || "").trim();
   if (!cleanToken) return null;
@@ -191,158 +378,58 @@ async function getSessionContext(rawToken) {
   }
 
   if (sessionRow.actor_type === "teacher") {
-    const tRow = pgPool
-      ? (await pgPool.query("SELECT * FROM teachers WHERE id = $1 LIMIT 1", [sessionRow.actor_id])).rows[0]
-      : getSqliteDb().prepare("SELECT * FROM teachers WHERE id = ? LIMIT 1").get(sessionRow.actor_id);
-    if (!tRow) return null;
+    const baseCtx = await resolveTeacherContextById(pgPool, tokenHash, sessionRow.actor_id);
+    if (!baseCtx) return null;
 
-    const teacher = formatTeacherRow(tRow);
-    const academy = await getAcademyById(teacher.academy_id || DEFAULT_ACADEMY_ID);
-    if (!teacher.is_super_admin && (!academy || academy.status !== "active")) {
-      return null;
+    if (
+      baseCtx.isSuperAdmin &&
+      (sessionRow.impersonate_actor_type === "teacher" || sessionRow.impersonate_actor_type === "student") &&
+      sessionRow.impersonate_actor_id
+    ) {
+      const impType = sessionRow.impersonate_actor_type;
+      const impId = String(sessionRow.impersonate_actor_id).trim();
+      const targetCtx =
+        impType === "teacher"
+          ? await resolveTeacherContextById(pgPool, tokenHash, impId)
+          : await resolveStudentContextById(pgPool, tokenHash, sessionRow, impId);
+
+      if (targetCtx) {
+        const targetLabel =
+          impType === "teacher"
+            ? `${targetCtx.teacher?.name || "선생님"} (${targetCtx.academy?.name || "체험 학원"})`
+            : targetCtx.family
+              ? `${targetCtx.family.familyName} (활성: ${targetCtx.user?.name || "프로필"})`
+              : `${targetCtx.user?.name || "체험 학생"}`;
+        return {
+          ...targetCtx,
+          isSuperAdmin: false,
+          impersonation: {
+            active: true,
+            realAdminId: baseCtx.teacher.id,
+            realAdminName: baseCtx.teacher.name,
+            realAdminEmail: baseCtx.teacher.email || null,
+            targetType: impType,
+            targetId: impId,
+            targetLabel
+          }
+        };
+      }
+      // Fallback: clear stale impersonation pointer
+      await setSessionImpersonation(tokenHash, null, null).catch(() => {});
     }
+
     return {
-      tokenHash,
-      actorType: "teacher",
-      actorId: teacher.id,
-      academyId: academy?.id || teacher.academy_id || DEFAULT_ACADEMY_ID,
-      academy,
-      isSuperAdmin: teacher.is_super_admin,
-      teacher
+      ...baseCtx,
+      impersonation: null
     };
   }
 
   if (sessionRow.actor_type === "student") {
-    const baseUserRow = pgPool
-      ? (
-          await pgPool.query(
-            "SELECT * FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1",
-            [sessionRow.actor_id]
-          )
-        ).rows[0]
-      : getSqliteDb()
-          .prepare("SELECT * FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1")
-          .get(sessionRow.actor_id);
-    if (!baseUserRow) return null;
-    if ((baseUserRow.status || "active") !== "active") {
-      return null;
-    }
-
-    const familyRow = pgPool
-      ? (
-          await pgPool.query(
-            "SELECT * FROM families WHERE owner_user_id = $1 LIMIT 1",
-            [baseUserRow.id]
-          )
-        ).rows[0]
-      : getSqliteDb()
-          .prepare("SELECT * FROM families WHERE owner_user_id = ? LIMIT 1")
-          .get(baseUserRow.id);
-
-    if (!familyRow) {
-      const accountType = baseUserRow.account_type || "academy";
-      let academy = null;
-      if (accountType === "academy") {
-        academy = baseUserRow.academy_id ? await getAcademyById(baseUserRow.academy_id) : null;
-        if (!academy || academy.status !== "active") {
-          return null;
-        }
-      }
-      return {
-        tokenHash,
-        actorType: "student",
-        sessionActorId: baseUserRow.id,
-        sessionActorEmail: baseUserRow.email || null,
-        sessionActorName: baseUserRow.name || null,
-        actorId: baseUserRow.id,
-        academyId: academy ? academy.id : null,
-        academy,
-        isSuperAdmin: false,
-        family: null,
-        familyAcademyIds: [],
-        user: formatUserRow(baseUserRow, { includeSecrets: false })
-      };
-    }
-
-    let effectiveUserRow = baseUserRow;
-    const requestedProfileId = sessionRow.active_profile_user_id
-      ? String(sessionRow.active_profile_user_id).trim()
-      : "";
-    if (requestedProfileId && requestedProfileId !== baseUserRow.id) {
-      const childRow = pgPool
-        ? (
-            await pgPool.query(
-              "SELECT * FROM users WHERE id = $1 AND family_id = $2 AND deleted_at IS NULL LIMIT 1",
-              [requestedProfileId, familyRow.id]
-            )
-          ).rows[0]
-        : getSqliteDb()
-            .prepare("SELECT * FROM users WHERE id = ? AND family_id = ? AND deleted_at IS NULL LIMIT 1")
-            .get(requestedProfileId, familyRow.id);
-      if (childRow && (childRow.status || "active") === "active") {
-        effectiveUserRow = childRow;
-      }
-    }
-
-    let academy = null;
-    if ((effectiveUserRow.account_type || "academy") === "academy" && effectiveUserRow.academy_id) {
-      const candAcademy = await getAcademyById(effectiveUserRow.academy_id);
-      if (candAcademy && candAcademy.status === "active") {
-        academy = candAcademy;
-      }
-    }
-
-    const unlockMs = sessionRow.parent_unlocked_until
-      ? new Date(sessionRow.parent_unlocked_until).getTime()
-      : 0;
-    const isUnlocked = Number.isFinite(unlockMs) && unlockMs > Date.now();
-
-    let familyAcademyIds = [];
-    if (isUnlocked) {
-      if (pgPool) {
-        const faRes = await pgPool.query(
-          `SELECT DISTINCT u.academy_id
-           FROM users u
-           JOIN academies a ON a.id = u.academy_id
-           WHERE u.family_id = $1 AND u.account_type = 'academy' AND u.deleted_at IS NULL AND a.status = 'active'`,
-          [familyRow.id]
-        );
-        familyAcademyIds = faRes.rows.map((r) => r.academy_id).filter(Boolean);
-      } else {
-        const faRows = getSqliteDb()
-          .prepare(
-            `SELECT DISTINCT u.academy_id
-             FROM users u
-             JOIN academies a ON a.id = u.academy_id
-             WHERE u.family_id = ? AND u.account_type = 'academy' AND u.deleted_at IS NULL AND a.status = 'active'`
-          )
-          .all(familyRow.id);
-        familyAcademyIds = faRows.map((r) => r.academy_id).filter(Boolean);
-      }
-    }
-
+    const stuCtx = await resolveStudentContextById(pgPool, tokenHash, sessionRow, sessionRow.actor_id);
+    if (!stuCtx) return null;
     return {
-      tokenHash,
-      actorType: "student",
-      sessionActorId: baseUserRow.id,
-      sessionActorEmail: baseUserRow.email || null,
-      sessionActorName: baseUserRow.name || null,
-      actorId: effectiveUserRow.id,
-      academyId: academy ? academy.id : null,
-      academy,
-      isSuperAdmin: false,
-      family: {
-        id: familyRow.id,
-        ownerUserId: familyRow.owner_user_id,
-        familyName: familyRow.family_name || `${baseUserRow.name} 가족`,
-        activeProfileUserId: effectiveUserRow.id,
-        isOwnerSession: true,
-        isOwnerProfile: effectiveUserRow.id === familyRow.owner_user_id,
-        isUnlocked,
-        unlockedUntil: isUnlocked ? new Date(unlockMs).toISOString() : null
-      },
-      familyAcademyIds,
-      user: formatUserRow(effectiveUserRow, { includeSecrets: false })
+      ...stuCtx,
+      impersonation: null
     };
   }
 
@@ -1204,6 +1291,7 @@ module.exports = {
   revokeSessionsForActor,
   setSessionActiveProfile,
   setSessionParentUnlocked,
+  setSessionImpersonation,
   getSessionContext,
   verifyEmailLogin,
   verifyAcademyStudentPinLogin,

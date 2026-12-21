@@ -204,6 +204,7 @@ async function getAdminOverview() {
               (SELECT t.name FROM teachers t WHERE t.academy_id = a.id AND t.role = 'director' ORDER BY t.created_at ASC LIMIT 1) AS director_name,
               (SELECT t.email FROM teachers t WHERE t.academy_id = a.id AND t.role = 'director' ORDER BY t.created_at ASC LIMIT 1) AS director_email
        FROM academies a
+       WHERE a.id <> 'acad_qa_sandbox'
        ORDER BY CASE WHEN a.status = 'pending' THEN 0 WHEN a.id = $3 THEN 1 WHEN a.status = 'active' THEN 2 ELSE 3 END, a.created_at DESC`,
       [sevenDaysAgoIso, monthStartIso, DEFAULT_ACADEMY_ID]
     );
@@ -228,12 +229,12 @@ async function getAdminOverview() {
 
     const sRes = await pgPool.query(
       `SELECT
-         (SELECT COUNT(*)::int FROM academies WHERE status = 'active') AS active_academies,
-         (SELECT COUNT(*)::int FROM academies WHERE status = 'pending') AS pending_academies,
-         (SELECT COUNT(*)::int FROM users WHERE deleted_at IS NULL AND account_type = 'academy') AS total_academy_students,
-         (SELECT COUNT(*)::int FROM users WHERE deleted_at IS NULL AND account_type = 'personal') AS total_personal_users,
-         (SELECT COUNT(*)::int FROM users WHERE deleted_at IS NULL AND account_type = 'personal' AND status = 'pending') AS pending_personal_users,
-         (SELECT COUNT(*)::int FROM users WHERE deleted_at IS NULL AND status = 'active' AND last_login_at >= $1::timestamptz) AS active_7d_learners,
+         (SELECT COUNT(*)::int FROM academies WHERE status = 'active' AND id <> 'acad_qa_sandbox') AS active_academies,
+         (SELECT COUNT(*)::int FROM academies WHERE status = 'pending' AND id <> 'acad_qa_sandbox') AS pending_academies,
+         (SELECT COUNT(*)::int FROM users WHERE deleted_at IS NULL AND account_type = 'academy' AND id NOT LIKE 'stu_qa_%') AS total_academy_students,
+         (SELECT COUNT(*)::int FROM users WHERE deleted_at IS NULL AND account_type = 'personal' AND id NOT LIKE 'stu_qa_%') AS total_personal_users,
+         (SELECT COUNT(*)::int FROM users WHERE deleted_at IS NULL AND account_type = 'personal' AND status = 'pending' AND id NOT LIKE 'stu_qa_%') AS pending_personal_users,
+         (SELECT COUNT(*)::int FROM users WHERE deleted_at IS NULL AND status = 'active' AND id NOT LIKE 'stu_qa_%' AND last_login_at >= $1::timestamptz) AS active_7d_learners,
          (SELECT COUNT(*)::int FROM ai_usage_logs WHERE created_at >= $2::timestamptz) AS ai_calls_this_month`,
       [sevenDaysAgoIso, monthStartIso]
     );
@@ -262,6 +263,7 @@ async function getAdminOverview() {
                 (SELECT t.name FROM teachers t WHERE t.academy_id = a.id AND t.role = 'director' ORDER BY t.created_at ASC LIMIT 1) AS director_name,
                 (SELECT t.email FROM teachers t WHERE t.academy_id = a.id AND t.role = 'director' ORDER BY t.created_at ASC LIMIT 1) AS director_email
          FROM academies a
+         WHERE a.id <> 'acad_qa_sandbox'
          ORDER BY CASE WHEN a.status = 'pending' THEN 0 WHEN a.id = ? THEN 1 WHEN a.status = 'active' THEN 2 ELSE 3 END, a.created_at DESC`
       )
       .all(sevenDaysAgoIso, monthStartIso, DEFAULT_ACADEMY_ID);
@@ -288,12 +290,12 @@ async function getAdminOverview() {
     const s = sqliteDb
       .prepare(
         `SELECT
-           (SELECT COUNT(*) FROM academies WHERE status = 'active') AS active_academies,
-           (SELECT COUNT(*) FROM academies WHERE status = 'pending') AS pending_academies,
-           (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL AND account_type = 'academy') AS total_academy_students,
-           (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL AND account_type = 'personal') AS total_personal_users,
-           (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL AND account_type = 'personal' AND status = 'pending') AS pending_personal_users,
-           (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL AND status = 'active' AND last_login_at >= ?) AS active_7d_learners,
+           (SELECT COUNT(*) FROM academies WHERE status = 'active' AND id <> 'acad_qa_sandbox') AS active_academies,
+           (SELECT COUNT(*) FROM academies WHERE status = 'pending' AND id <> 'acad_qa_sandbox') AS pending_academies,
+           (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL AND account_type = 'academy' AND id NOT LIKE 'stu_qa_%') AS total_academy_students,
+           (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL AND account_type = 'personal' AND id NOT LIKE 'stu_qa_%') AS total_personal_users,
+           (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL AND account_type = 'personal' AND status = 'pending' AND id NOT LIKE 'stu_qa_%') AS pending_personal_users,
+           (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL AND status = 'active' AND id NOT LIKE 'stu_qa_%' AND last_login_at >= ?) AS active_7d_learners,
            (SELECT COUNT(*) FROM ai_usage_logs WHERE created_at >= ?) AS ai_calls_this_month`
       )
       .get(sevenDaysAgoIso, monthStartIso);
@@ -326,7 +328,7 @@ async function listPersonalUsersForAdmin() {
               COALESCE((SELECT COUNT(*) FROM users ch WHERE ch.family_id = f.id AND ch.id != u.id AND ch.deleted_at IS NULL), 0) AS child_count
        FROM users u
        LEFT JOIN families f ON f.owner_user_id = u.id
-       WHERE u.account_type = 'personal' AND u.deleted_at IS NULL AND (u.family_id IS NULL OR f.id IS NOT NULL)
+       WHERE u.account_type = 'personal' AND u.deleted_at IS NULL AND u.id NOT LIKE 'stu_qa_%' AND (u.family_id IS NULL OR f.id IS NOT NULL)
        ORDER BY CASE WHEN u.status = 'pending' THEN 0 WHEN u.status = 'active' THEN 1 ELSE 2 END,
                 u.created_at DESC NULLS LAST, u.id DESC`
     );
@@ -351,7 +353,7 @@ async function listPersonalUsersForAdmin() {
               COALESCE((SELECT COUNT(*) FROM users ch WHERE ch.family_id = f.id AND ch.id != u.id AND ch.deleted_at IS NULL), 0) AS child_count
        FROM users u
        LEFT JOIN families f ON f.owner_user_id = u.id
-       WHERE u.account_type = 'personal' AND u.deleted_at IS NULL AND (u.family_id IS NULL OR f.id IS NOT NULL)
+       WHERE u.account_type = 'personal' AND u.deleted_at IS NULL AND u.id NOT LIKE 'stu_qa_%' AND (u.family_id IS NULL OR f.id IS NOT NULL)
        ORDER BY CASE WHEN u.status = 'pending' THEN 0 WHEN u.status = 'active' THEN 1 ELSE 2 END,
                 u.created_at DESC, u.id DESC`
     )
@@ -498,7 +500,7 @@ async function listStudentsDirectoryForAdmin({ academyId = "ALL" } = {}) {
   const filter = String(academyId || "ALL").trim() || "ALL";
   const pgPool = getPgPool();
   if (pgPool) {
-    let where = "u.deleted_at IS NULL";
+    let where = "u.deleted_at IS NULL AND u.id NOT LIKE 'stu_qa_%'";
     const params = [];
     if (filter === "personal") {
       where += " AND u.account_type = 'personal'";
@@ -533,7 +535,7 @@ async function listStudentsDirectoryForAdmin({ academyId = "ALL" } = {}) {
   }
 
   const sqliteDb = getSqliteDb();
-  let where = "u.deleted_at IS NULL";
+  let where = "u.deleted_at IS NULL AND u.id NOT LIKE 'stu_qa_%'";
   const params = [];
   if (filter === "personal") {
     where += " AND u.account_type = 'personal'";

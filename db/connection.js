@@ -674,6 +674,8 @@ function initSqliteDatabase() {
     "ALTER TABLE users ADD COLUMN family_id TEXT",
     "ALTER TABLE auth_sessions ADD COLUMN active_profile_user_id TEXT",
     "ALTER TABLE auth_sessions ADD COLUMN parent_unlocked_until TEXT",
+    "ALTER TABLE auth_sessions ADD COLUMN impersonate_actor_type TEXT",
+    "ALTER TABLE auth_sessions ADD COLUMN impersonate_actor_id TEXT",
     "ALTER TABLE student_recordings ADD COLUMN reviewed_at TEXT"
   ];
   for (const sql of alterStmts) {

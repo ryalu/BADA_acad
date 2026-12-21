@@ -19,6 +19,11 @@ const {
   revokeSession,
   setSessionActiveProfile,
   setSessionParentUnlocked,
+  setSessionImpersonation,
+  QA_ROLES,
+  ensureQaSandboxAccounts,
+  applyQaStateJump,
+  resetQaSandboxData,
   getSessionContext,
   verifyEmailLogin,
   verifyAcademyStudentPinLogin,
@@ -142,6 +147,7 @@ const {
   saveStudentAlphabetProgress,
   getStudentLifeBasicsProgress,
   recordLifeBasicsCompletion,
+  recordLifeBasicsLesson,
   recordStudyLog,
   recordAlphabetTraceLog,
   resolveVocabWordLabels,
@@ -451,6 +457,10 @@ function canAccessSong(songMeta, auth) {
   return Boolean(auth.academyId && songMeta.academy_id === auth.academyId);
 }
 
+function isSuperAdminOrImpersonating(auth) {
+  return Boolean(auth && (auth.isSuperAdmin || auth.impersonation?.active));
+}
+
 function audit(auth, action, targetType, targetId, detail = "") {
   if (!auth) return;
   recordAuditLog({
@@ -711,6 +721,7 @@ const server = http.createServer(async (req, res) => {
             academy: auth.academy,
             loggedTeacher: auth.teacher,
             joinRequests,
+            impersonation: auth.impersonation || null,
             ...(vocabVisibility ? { vocabVisibility } : {}),
             ...(platformSettings ? { platformSettings } : {}),
             ...data
@@ -736,6 +747,7 @@ const server = http.createServer(async (req, res) => {
           pendingJoinRequest,
           family: auth.family || null,
           familyProfiles,
+          impersonation: auth.impersonation || null,
           ...data
         },
         { "Cache-Control": "no-store" }
@@ -1420,6 +1432,87 @@ const server = http.createServer(async (req, res) => {
         return reply(200, { ok: true, order });
       } catch (err) {
         return reply(err.statusCode || 400, { ok: false, error: err.message });
+      }
+    }
+
+    // 1-H2. Super-Admin QA Preview / Impersonation Mode
+    if (pathname === "/api/admin/qa/start" && req.method === "POST") {
+      if (!isSuperAdminOrImpersonating(auth)) {
+        return reply(403, { ok: false, error: "슈퍼 관리자만 기능 테스트 모드를 사용할 수 있습니다." });
+      }
+      try {
+        const body = await parseJsonBody(req);
+        const roleKey = String(body.roleKey || "").trim();
+        const role = QA_ROLES[roleKey];
+        if (!role) {
+          return reply(400, { ok: false, error: "유효하지 않은 체험 역할입니다." });
+        }
+        await ensureQaSandboxAccounts();
+        await setSessionImpersonation(auth.tokenHash, role.actorType, role.actorId);
+        recordAuditLog({
+          actorId: auth.impersonation?.realAdminId || auth.actorId,
+          actorEmail: auth.impersonation?.realAdminEmail || auth.teacher?.email || null,
+          actorName: auth.impersonation?.realAdminName || auth.teacher?.name || "관리자",
+          action: "admin_qa_preview",
+          targetType: role.actorType,
+          targetId: role.actorId,
+          detail: role.label
+        });
+        return reply(200, { ok: true, roleKey, targetPath: role.targetPath, label: role.label });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/admin/qa/stop" && req.method === "POST") {
+      if (!isSuperAdminOrImpersonating(auth)) {
+        return reply(403, { ok: false, error: "슈퍼 관리자만 사용할 수 있습니다." });
+      }
+      try {
+        await setSessionImpersonation(auth.tokenHash, null, null);
+        return reply(200, { ok: true, targetPath: "/admin/qa" });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/admin/qa/jump" && req.method === "POST") {
+      if (!isSuperAdminOrImpersonating(auth)) {
+        return reply(403, { ok: false, error: "슈퍼 관리자만 사용할 수 있습니다." });
+      }
+      try {
+        const body = await parseJsonBody(req);
+        const preset = String(body.preset || "").trim();
+        const fallbackUid =
+          auth.actorType === "student" && String(auth.actorId || "").startsWith("stu_qa_")
+            ? auth.actorId
+            : "stu_qa_elem";
+        const targetUserId = String(body.targetUserId || fallbackUid).trim();
+        const result = await applyQaStateJump({ targetUserId, preset });
+        return reply(200, result);
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/admin/qa/reset" && req.method === "POST") {
+      if (!isSuperAdminOrImpersonating(auth)) {
+        return reply(403, { ok: false, error: "슈퍼 관리자만 사용할 수 있습니다." });
+      }
+      try {
+        const result = await resetQaSandboxData();
+        recordAuditLog({
+          actorId: auth.impersonation?.realAdminId || auth.actorId,
+          actorEmail: auth.impersonation?.realAdminEmail || auth.teacher?.email || null,
+          actorName: auth.impersonation?.realAdminName || auth.teacher?.name || "관리자",
+          action: "admin_qa_preview",
+          targetType: "sandbox",
+          targetId: "acad_qa_sandbox",
+          detail: "QA 체험 데이터 전체 초기화"
+        });
+        return reply(200, result);
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
       }
     }
 
@@ -3226,6 +3319,44 @@ const server = http.createServer(async (req, res) => {
             themeId,
             masteredThemeCount: progress.mastered_theme_count,
             completedThemeCount: progress.completed_theme_count,
+            source: resolveLogSource(auth)
+          }
+        });
+        return reply(200, { ok: true, progress });
+      } catch (err) {
+        return reply(400, { ok: false, error: err.message });
+      }
+    }
+
+    if (pathname === "/api/life-basics/lesson-complete" && req.method === "POST") {
+      try {
+        const body = await parseJsonBody(req);
+        const resolved = await resolveTargetStudentId(auth, body?.userId);
+        if (resolved.error) return reply(resolved.error.status, { ok: false, error: resolved.error.message });
+        const rawResults = Array.isArray(body?.results) ? body.results : [];
+        if (rawResults.length === 0) {
+          return reply(400, { ok: false, error: "학습 결과 데이터가 필요합니다." });
+        }
+        const progress = await recordLifeBasicsLesson({
+          userId: resolved.userId,
+          results: rawResults
+        });
+        const total = rawResults.length;
+        const correct = rawResults.filter((r) => Boolean(r && r.ok)).length;
+        await logStudy({
+          userId: resolved.userId,
+          academyId: resolveLogAcademyId(auth, resolved),
+          sessionType: "life_basics",
+          targetId: "life_micro_lesson",
+          targetLabel: "생활 기초 · 마이크로 레슨",
+          scorePct: Math.round((correct / Math.max(1, total)) * 100),
+          correctCount: correct,
+          totalCount: total,
+          progressPct: Math.min(100, Math.round(((progress.mastered_item_count || 0) / 140) * 100)),
+          meta: {
+            mode: "micro_lesson",
+            masteredItemCount: progress.mastered_item_count || 0,
+            seenItemCount: progress.seen_item_count || 0,
             source: resolveLogSource(auth)
           }
         });
