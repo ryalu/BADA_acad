@@ -3639,11 +3639,37 @@ const server = http.createServer(async (req, res) => {
 
 async function startServer() {
   await initPostgresPoolIfConfigured();
-  await cleanupOrphanVocabChunks().catch(() => {});
-  const vocabSeedRes = await seedVocabIfEmpty().catch((err) => {
-    console.warn("⚠️ [BADA Vocab] 초기 어휘 시드 적재 오류:", err.message);
-    return null;
-  });
+  const [
+    _cleanup,
+    vocabSeedRes,
+    songSeedRes,
+    phonicsBookSeedRes,
+    rawBookSeedRes,
+    dolchSeedRes
+  ] = await Promise.all([
+    cleanupOrphanVocabChunks().catch(() => null),
+    seedVocabIfEmpty().catch((err) => {
+      console.warn("⚠️ [BADA Vocab] 초기 어휘 시드 적재 오류:", err.message);
+      return null;
+    }),
+    seedSeasonalSongsIfEmpty().catch((err) => {
+      console.warn("⚠️ [BADA Song] 시즌송 시드 적재 오류:", err.message);
+      return null;
+    }),
+    seedPhonicsDecodableBooksIfNeeded().catch((err) => {
+      console.warn("⚠️ [BADA Phonics] 파닉스 원서 시드 오류:", err.message);
+      return null;
+    }),
+    seedRawBooksFromDiskIfNeeded().catch((err) => {
+      console.warn("[BADA RawBooks] 원서 파일 동기화 오류:", err.message);
+      return null;
+    }),
+    seedDolchSightWordsIfEmpty().catch((err) => {
+      console.warn("[BADA SightWords] Dolch 315 시드 오류:", err.message);
+      return null;
+    })
+  ]);
+
   if (vocabSeedRes) {
     console.log(
       vocabSeedRes.skipped
@@ -3651,10 +3677,6 @@ async function startServer() {
         : `📚 [BADA Vocab] 어휘 DB 자동 시드 완료: ${vocabSeedRes.words}개 단어 / ${vocabSeedRes.units}개 유닛 / ${vocabSeedRes.affixItems}개 접사 (${vocabSeedRes.engine})`
     );
   }
-  const songSeedRes = await seedSeasonalSongsIfEmpty().catch((err) => {
-    console.warn("⚠️ [BADA Song] 시즌송 시드 적재 오류:", err.message);
-    return null;
-  });
   if (songSeedRes) {
     console.log(
       songSeedRes.skipped
@@ -3662,19 +3684,11 @@ async function startServer() {
         : `🎵 [BADA Song] 크리스마스 시즌송 2곡 시드 완료 (${songSeedRes.engine})`
     );
   }
-  const phonicsBookSeedRes = await seedPhonicsDecodableBooksIfNeeded().catch((err) => {
-    console.warn("⚠️ [BADA Phonics] 파닉스 원서 시드 오류:", err.message);
-    return null;
-  });
   if (phonicsBookSeedRes) {
     console.log(
       `📖 [BADA Phonics] 파닉스 Decodable Book ${phonicsBookSeedRes.count}권 준비 완료 (${phonicsBookSeedRes.engine})`
     );
   }
-  const rawBookSeedRes = await seedRawBooksFromDiskIfNeeded().catch((err) => {
-    console.warn("[BADA RawBooks] 원서 파일 동기화 오류:", err.message);
-    return null;
-  });
   if (rawBookSeedRes && rawBookSeedRes.imported > 0) {
     console.log(
       `[BADA RawBooks] data/books 신규 원서 ${rawBookSeedRes.imported}권 등록 완료 (기존 유지: ${rawBookSeedRes.skipped}권, ${rawBookSeedRes.engine})`
@@ -3684,13 +3698,11 @@ async function startServer() {
       `[BADA RawBooks] data/books 원서 ${rawBookSeedRes.total}권 준비 완료 (기존 유지: ${rawBookSeedRes.skipped}권, ${rawBookSeedRes.engine})`
     );
   }
-  const dolchSeedRes = await seedDolchSightWordsIfEmpty().catch((err) => {
-    console.warn("[BADA SightWords] Dolch 315 시드 오류:", err.message);
-    return null;
-  });
   if (dolchSeedRes) {
     console.log(
-      `[BADA SightWords] Dolch 사이트워드 ${dolchSeedRes.total}개 준비 완료 (하트워드 ${dolchSeedRes.summary?.heartTotal ?? 0}개, 그림 연동 ${dolchSeedRes.summary?.imageTotal ?? 0}개, ${dolchSeedRes.engine})`
+      dolchSeedRes.skipped
+        ? `[BADA SightWords] Dolch 사이트워드 ${dolchSeedRes.total}개 준비 완료 (기존 시드 유지, ${dolchSeedRes.engine})`
+        : `[BADA SightWords] Dolch 사이트워드 ${dolchSeedRes.total}개 준비 완료 (하트워드 ${dolchSeedRes.summary?.heartTotal ?? 0}개, 그림 연동 ${dolchSeedRes.summary?.imageTotal ?? 0}개, ${dolchSeedRes.engine})`
     );
   }
   const info = getDbEngineInfo();

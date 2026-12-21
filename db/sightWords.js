@@ -66,16 +66,20 @@ async function seedDolchSightWordsIfEmpty() {
   const master = loadDolchMaster();
   const words = Array.isArray(master.words) ? master.words : [];
   const pgPool = getPgPool();
-  const imageMap = await loadExistingVocabImagesMap();
-  const now = new Date().toISOString();
-
-  let inserted = 0;
 
   if (pgPool) {
+    const preCountRes = await pgPool.query("SELECT COUNT(*)::int AS cnt FROM dolch_sight_words");
+    const preCount = Number(preCountRes.rows[0]?.cnt || 0);
+    if (preCount >= words.length && words.length > 0) {
+      return { skipped: true, inserted: 0, total: preCount, engine: "postgresql" };
+    }
+
+    const imageMap = await loadExistingVocabImagesMap();
+    const now = new Date().toISOString();
     for (const w of words) {
       const lower = String(w.word).trim().toLowerCase();
       const imgUrl = imageMap.get(lower) || null;
-      const res = await pgPool.query(
+      await pgPool.query(
         `INSERT INTO dolch_sight_words (
            id, word, word_lower, category, category_label_kr, tier_order, sort_order,
            meaning_kr, short_meaning_kr, is_heart_word, heart_part, heart_tip_kr,
@@ -103,18 +107,22 @@ async function seedDolchSightWordsIfEmpty() {
           now
         ]
       );
-      if (res.rowCount && res.rowCount > 0) {
-        // Detect true inserts by checking existing separately below if needed
-      }
     }
     const countRes = await pgPool.query("SELECT COUNT(*)::int AS cnt FROM dolch_sight_words");
-    const total = countRes.rows[0]?.cnt || 0;
+    const total = Number(countRes.rows[0]?.cnt || 0);
     const summary = await getDolchSightWordSummary();
-    return { total, summary, engine: "postgresql" };
+    return { skipped: false, inserted: Math.max(0, total - preCount), total, summary, engine: "postgresql" };
   }
 
   const db = getSqliteDb();
-  const before = db.prepare("SELECT COUNT(*) AS cnt FROM dolch_sight_words").get().cnt;
+  const before = Number(db.prepare("SELECT COUNT(*) AS cnt FROM dolch_sight_words").get().cnt || 0);
+  if (before >= words.length && words.length > 0) {
+    return { skipped: true, inserted: 0, total: before, engine: "sqlite" };
+  }
+
+  const imageMap = await loadExistingVocabImagesMap();
+  const now = new Date().toISOString();
+  let inserted = 0;
   const insertStmt = db.prepare(`
     INSERT INTO dolch_sight_words (
       id, word, word_lower, category, category_label_kr, tier_order, sort_order,

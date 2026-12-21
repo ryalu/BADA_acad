@@ -983,7 +983,9 @@ async function initPostgresPoolIfConfigured() {
   const poolConfig = dbUrl
     ? {
         connectionString: dbUrl,
-        connectionTimeoutMillis: 6000,
+        connectionTimeoutMillis: 15000,
+        idleTimeoutMillis: 30000,
+        keepAlive: true,
         ssl: process.env.PGSSLMODE === "require" || (dbUrl.includes("supabase") || dbUrl.includes("neon.tech"))
           ? { rejectUnauthorized: false }
           : false
@@ -994,7 +996,9 @@ async function initPostgresPoolIfConfigured() {
         user: process.env.PGUSER || "postgres",
         password: process.env.PGPASSWORD || "postgres",
         database: process.env.PGDATABASE || "bada_english",
-        connectionTimeoutMillis: 6000
+        connectionTimeoutMillis: 15000,
+        idleTimeoutMillis: 30000,
+        keepAlive: true
       };
 
   const MAX_CONNECT_ATTEMPTS = 8;
@@ -1123,6 +1127,41 @@ async function initPostgresPoolIfConfigured() {
     }
 
     await backfillMultiAcademyPostgres(candidatePool);
+
+    candidatePool.on("error", (err) => {
+      console.warn("[BADA DB] PG idle pool error:", formatPgError(err));
+    });
+
+    const isTransientPgError = (err) => {
+      if (!err) return false;
+      const codes = new Set(["ETIMEDOUT", "ECONNREFUSED", "ECONNRESET", "EPIPE", "57P01", "57P03"]);
+      if (codes.has(err.code)) return true;
+      if (Array.isArray(err.errors) && err.errors.some((e) => codes.has(e?.code))) return true;
+      const msg = String(err.message || "");
+      return /Connection terminated|timeout expired|too many clients|socket hang up/i.test(msg);
+    };
+
+    const rawQuery = candidatePool.query.bind(candidatePool);
+    candidatePool.query = async (...args) => {
+      const sqlText = typeof args[0] === "string" ? args[0] : String(args[0]?.text || "");
+      const isTxControl = /^\s*(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)/i.test(sqlText);
+      const maxAttempts = isTxControl ? 1 : 3;
+      let lastErr = null;
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        try {
+          return await rawQuery(...args);
+        } catch (err) {
+          lastErr = err;
+          if (!isTransientPgError(err) || attempt >= maxAttempts) {
+            throw err;
+          }
+          const waitMs = 1200 * attempt;
+          console.warn(`[BADA DB] 일시적 연결 오류 재시도 (${attempt}/${maxAttempts}, ${waitMs}ms): ${formatPgError(err)}`);
+          await new Promise((resolve) => setTimeout(resolve, waitMs));
+        }
+      }
+      throw lastErr;
+    };
 
     pgPool = candidatePool;
     activeDbEngine = "postgresql";
