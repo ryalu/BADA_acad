@@ -1118,6 +1118,13 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
     };
   }, [hoveredWordInfo, weekNum, activeWordInfo, cleanActiveWord, activeChunk, activeSent, activeSentenceKr]);
 
+  const bookLevelNum = useMemo(() => {
+    const clean = String(book.level || "").trim();
+    if (/pre/i.test(clean)) return 0;
+    const m = /(\d+)/.exec(clean);
+    return m ? Number(m[1]) : 2;
+  }, [book.level]);
+
   if (showMiniQuiz) {
     return (
       <div className="py-4 md:py-6 px-2 min-h-[calc(100vh-40px)] flex flex-col justify-center">
@@ -1186,12 +1193,6 @@ export const StorybookReader: React.FC<StorybookReaderProps> = ({
     );
   }
 
-  const bookLevelNum = useMemo(() => {
-    const clean = String(book.level || "").trim();
-    if (/pre/i.test(clean)) return 0;
-    const m = /(\d+)/.exec(clean);
-    return m ? Number(m[1]) : 2;
-  }, [book.level]);
   const isChapterBook = bookLevelNum >= 3;
   const isNovelOrnament = bookLevelNum >= 7;
   const hasArtOnPage = Boolean(illustrationImageUrl);
