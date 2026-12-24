@@ -1,5 +1,4 @@
 import {
-  BODY_PARTS,
   CLASSROOM_PHRASES,
   CLOCK_PRESETS,
   DAYS_OF_WEEK,
@@ -19,7 +18,6 @@ import {
   NUMBER_CARDINALS,
   NUMBER_ORDINALS,
   OPPOSITE_PAIRS,
-  PHONE_EXAMPLES,
   POSITION_ITEMS,
   PUNCTUATION_MARKS,
   PUNCTUATION_SENTENCE_CHALLENGES,
@@ -244,8 +242,8 @@ export const LIFE_BASICS_CALENDAR_MONTHS: CalendarMonthKit[] = [
     dailyRoutineKr: "나는 귀로 들어요!",
     velcroTipKr: "오감 동사 카드와 몸 부위 카드를 짝지어 'I see with my eyes!'처럼 문장을 완성해 보세요.",
     sentenceFrame: {
-      labelKr: "오감 문장 만들기",
-      slots: ["I", "오감 카드", "with my", "몸 부위 카드"]
+      labelKr: "몸 부위 소개하기",
+      slots: ["This is", "몸 부위 카드", "."]
     },
     sections: [
       {
@@ -259,13 +257,19 @@ export const LIFE_BASICS_CALENDAR_MONTHS: CalendarMonthKit[] = [
         }))
       },
       {
-        titleKr: "몸 부위 (10 Body Parts)",
-        cards: BODY_PARTS.map((b) => ({
-          id: `m5_body_${b.id}`,
-          en: b.word,
-          kr: b.meaningKr,
-          speakText: b.word
-        }))
+        titleKr: "몸 부위 (10 Body Parts · 단수 + 관사)",
+        cards: [
+          { id: "m5_body_head", en: "a head", kr: "머리", speakText: "a head" },
+          { id: "m5_body_eye", en: "an eye", kr: "눈", speakText: "an eye" },
+          { id: "m5_body_nose", en: "a nose", kr: "코", speakText: "a nose" },
+          { id: "m5_body_mouth", en: "a mouth", kr: "입", speakText: "a mouth" },
+          { id: "m5_body_ear", en: "an ear", kr: "귀", speakText: "an ear" },
+          { id: "m5_body_hand", en: "a hand", kr: "손", speakText: "a hand" },
+          { id: "m5_body_arm", en: "an arm", kr: "팔", speakText: "an arm" },
+          { id: "m5_body_leg", en: "a leg", kr: "다리", speakText: "a leg" },
+          { id: "m5_body_knee", en: "a knee", kr: "무릎", speakText: "a knee" },
+          { id: "m5_body_foot", en: "a foot", kr: "발", speakText: "a foot" }
+        ]
       }
     ]
   },
@@ -344,7 +348,7 @@ export const LIFE_BASICS_CALENDAR_MONTHS: CalendarMonthKit[] = [
     velcroTipKr: "카드 시트의 시계 바늘 2개를 할핀(또는 자석)으로 중앙에 고정하면 직접 돌리는 연습 시계가 됩니다.",
     sentenceFrame: {
       labelKr: "지금 시각 말하기",
-      slots: ["It is", "시각 카드", "Good", "시간대 카드"]
+      slots: ["It is", "시 카드", "분 카드", "· Good", "시간대 카드"]
     },
     specialCutout: "clock_hands",
     sections: [
@@ -356,10 +360,11 @@ export const LIFE_BASICS_CALENDAR_MONTHS: CalendarMonthKit[] = [
           const m = found ? found.minute : minute;
           const info = formatTimeEnglish(h, m);
           const dig = formatTimeDigital(h, m);
+          const spokenPhrase = info.americanEn.replace(/^It's\s+/i, "").replace(/\.$/, "");
           return {
             id: `m8_clk_${h}_${String(m).padStart(2, "0")}`,
-            en: dig,
-            subEn: info.americanEn,
+            en: spokenPhrase,
+            subEn: dig,
             kr: info.meaningKr,
             speakText: info.americanEn,
             clockHour: h,
@@ -478,12 +483,12 @@ export const LIFE_BASICS_CALENDAR_MONTHS: CalendarMonthKit[] = [
         }))
       },
       {
-        titleKr: "문장 부호 퀴즈 문장 (Sentence Examples)",
-        cards: PUNCTUATION_SENTENCE_CHALLENGES.slice(0, 4).map((ps) => ({
+        titleKr: "문장 부호 도장 붙이기 (8 Sentences)",
+        cards: PUNCTUATION_SENTENCE_CHALLENGES.map((ps) => ({
           id: `m11_ps_${ps.id}`,
-          en: `${ps.beforeBlank} ___`,
+          en: ps.afterBlank ? `${ps.beforeBlank} ___ ${ps.afterBlank}` : `${ps.beforeBlank} ___`,
           subEn: ps.answerSymbol,
-          kr: ps.meaningKr,
+          kr: "",
           speakText: ps.speakText
         }))
       }
@@ -520,23 +525,34 @@ export const LIFE_BASICS_CALENDAR_MONTHS: CalendarMonthKit[] = [
       },
       {
         titleKr: "미국 동전과 가격 (Money)",
-        cards: MONEY_ITEMS.map((m) => ({
-          id: `m12_mny_${m.id}`,
-          en: m.spokenEn,
-          symbol: m.display,
-          kr: m.meaningKr,
-          speakText: m.spokenEn
-        }))
+        cards: MONEY_ITEMS.map((m) => {
+          let label = m.spokenEn;
+          if (m.id === "p_150") label = "one dollar\nfifty";
+          else if (m.id === "p_225") label = "two dollars\ntwenty-five";
+          else if (m.id === "p_1099") label = "ten dollars\nninety-nine";
+          return {
+            id: `m12_mny_${m.id}`,
+            en: label,
+            symbol: m.display,
+            kr: m.meaningKr,
+            speakText: m.spokenEn
+          };
+        })
       },
       {
-        titleKr: "전화번호 읽기 (Phone Numbers)",
-        cards: PHONE_EXAMPLES.map((ph) => ({
-          id: `m12_phn_${ph.id}`,
-          en: ph.spokenEn,
-          symbol: ph.display,
-          kr: ph.noteKr,
-          speakText: ph.spokenEn
-        }))
+        titleKr: "전화번호 숫자 읽기 (0=oh ~ 9)",
+        cards: [
+          { id: "m12_phn_0", symbol: "0", en: "oh", kr: "0 (오우)", speakText: "oh" },
+          { id: "m12_phn_1", symbol: "1", en: "one", kr: "1", speakText: "one" },
+          { id: "m12_phn_2", symbol: "2", en: "two", kr: "2", speakText: "two" },
+          { id: "m12_phn_3", symbol: "3", en: "three", kr: "3", speakText: "three" },
+          { id: "m12_phn_4", symbol: "4", en: "four", kr: "4", speakText: "four" },
+          { id: "m12_phn_5", symbol: "5", en: "five", kr: "5", speakText: "five" },
+          { id: "m12_phn_6", symbol: "6", en: "six", kr: "6", speakText: "six" },
+          { id: "m12_phn_7", symbol: "7", en: "seven", kr: "7", speakText: "seven" },
+          { id: "m12_phn_8", symbol: "8", en: "eight", kr: "8", speakText: "eight" },
+          { id: "m12_phn_9", symbol: "9", en: "nine", kr: "9", speakText: "nine" }
+        ]
       }
     ]
   }

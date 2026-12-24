@@ -8,7 +8,9 @@ import {
 import { speakEnglish } from "../../utils/speech";
 import {
   printLifeBasicsCalendarKitHtml,
-  type LifeBasicsCalendarBoardMode
+  type LifeBasicsCalendarBoardMode,
+  type LifeBasicsCalendarKitVariant,
+  type LifeBasicsCalendarPaperSize
 } from "./lifeBasicsCalendarPrinter";
 
 interface TeacherLifeBasicsKitStudioProps {
@@ -19,8 +21,11 @@ export const TeacherLifeBasicsKitStudio: React.FC<TeacherLifeBasicsKitStudioProp
   academyName
 }) => {
   const [selectedMonth, setSelectedMonth] = useState<number>(1);
+  const [kitVariant, setKitVariant] = useState<LifeBasicsCalendarKitVariant>("velcro");
   const [boardMode, setBoardMode] = useState<LifeBasicsCalendarBoardMode>("both");
+  const [paperSize, setPaperSize] = useState<LifeBasicsCalendarPaperSize>("B3");
   const [includeCutoutCards, setIncludeCutoutCards] = useState(true);
+  const [packCutoutSheets, setPackCutoutSheets] = useState(true);
   const [includeQrAudio, setIncludeQrAudio] = useState(true);
   const [printingKey, setPrintingKey] = useState<string | null>(null);
 
@@ -28,7 +33,7 @@ export const TeacherLifeBasicsKitStudio: React.FC<TeacherLifeBasicsKitStudioProp
   const activeCards = useMemo(() => getAllCardsForMonth(activeKit), [activeKit]);
 
   const handlePrint = async (months: number[], key: string, includeCoverAndGuide: boolean) => {
-    const preWin = window.open("", "_blank", "width=1160,height=860");
+    const preWin = window.open("", "_blank", "width=900,height=1080");
     if (preWin) {
       preWin.document.write(
         `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>교구 준비 중...</title></head>` +
@@ -42,8 +47,11 @@ export const TeacherLifeBasicsKitStudio: React.FC<TeacherLifeBasicsKitStudioProp
     try {
       await printLifeBasicsCalendarKitHtml({
         months,
+        kitVariant,
         boardMode,
-        includeCutoutCards,
+        paperSize,
+        includeCutoutCards: kitVariant === "velcro" && includeCutoutCards,
+        packCutoutSheets,
         includeQrAudio,
         includeCoverAndGuide,
         academyName,
@@ -65,17 +73,64 @@ export const TeacherLifeBasicsKitStudio: React.FC<TeacherLifeBasicsKitStudioProp
             <div className="inline-flex rounded-xl bg-[#f2ece1] p-1 border border-[#e5dcc9]">
               {(
                 [
-                  { id: "both" as const, label: "앞·뒷면 모두" },
-                  { id: "guided" as const, label: "익히기판만" },
-                  { id: "challenge" as const, label: "챌린지판만" }
+                  { id: "velcro" as const, label: "카드 부착형 (벨크로)" },
+                  { id: "poster" as const, label: "보기용 포스터 달력 (12장)" }
                 ]
               ).map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => setBoardMode(opt.id)}
+                  onClick={() => setKitVariant(opt.id)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                    boardMode === opt.id
+                    kitVariant === opt.id
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {kitVariant === "velcro" && (
+              <div className="inline-flex rounded-xl bg-[#f2ece1] p-1 border border-[#e5dcc9]">
+                {(
+                  [
+                    { id: "both" as const, label: "앞·뒷면 모두" },
+                    { id: "guided" as const, label: "익히기판만" },
+                    { id: "challenge" as const, label: "챌린지판만" }
+                  ]
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setBoardMode(opt.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                      boardMode === opt.id
+                        ? "bg-white text-slate-900 shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="inline-flex rounded-xl bg-[#f2ece1] p-1 border border-[#e5dcc9]">
+              {(
+                [
+                  { id: "B3" as const, label: "B3 벽걸이 (추천)" },
+                  { id: "A3" as const, label: "A3 학원 복합기" },
+                  { id: "A4" as const, label: "A4 가정용" }
+                ]
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setPaperSize(opt.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    paperSize === opt.id
                       ? "bg-white text-slate-900 shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
                   }`}
@@ -87,15 +142,30 @@ export const TeacherLifeBasicsKitStudio: React.FC<TeacherLifeBasicsKitStudioProp
           </div>
 
           <div className="flex flex-wrap items-center gap-4 text-xs font-semibold text-slate-700">
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={includeCutoutCards}
-                onChange={(e) => setIncludeCutoutCards(e.target.checked)}
-                className="accent-sky-600 w-4 h-4 rounded"
-              />
-              <span>오려 쓰는 단어 카드 포함</span>
-            </label>
+            {kitVariant === "velcro" && (
+              <>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeCutoutCards}
+                    onChange={(e) => setIncludeCutoutCards(e.target.checked)}
+                    className="accent-sky-600 w-4 h-4 rounded"
+                  />
+                  <span>오려 쓰는 단어 카드 포함</span>
+                </label>
+                {includeCutoutCards && (
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={packCutoutSheets}
+                      onChange={(e) => setPackCutoutSheets(e.target.checked)}
+                      className="accent-sky-600 w-4 h-4 rounded"
+                    />
+                    <span>1:1 카드 시트 모아찍기 (12달 종이 절약)</span>
+                  </label>
+                )}
+              </>
+            )}
             <label className="inline-flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
@@ -105,6 +175,11 @@ export const TeacherLifeBasicsKitStudio: React.FC<TeacherLifeBasicsKitStudioProp
               />
               <span>QR 오디오 코드 포함</span>
             </label>
+            <span className="text-[11px] font-bold text-sky-700">
+              {kitVariant === "poster"
+                ? "표지 + 12개월 보기용 벽걸이 포스터 (총 13쪽 · 오리기 없음)"
+                : "B3 벽걸이 추천 (A3/A4 선택 가능 · 전 사이즈 1:1 카드 일치)"}
+            </span>
           </div>
         </div>
 
@@ -121,7 +196,13 @@ export const TeacherLifeBasicsKitStudio: React.FC<TeacherLifeBasicsKitStudioProp
           className="btn-water-glass px-5 py-3 rounded-2xl text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 shrink-0"
         >
           <Printer className="w-4 h-4" />
-          <span>{printingKey === "all" ? "생성 중..." : "12개월 전체 세트 인쇄"}</span>
+          <span>
+            {printingKey === "all"
+              ? "생성 중..."
+              : kitVariant === "poster"
+                ? "12개월 포스터 달력 인쇄"
+                : "12개월 전체 세트 인쇄"}
+          </span>
         </button>
       </div>
 
