@@ -207,6 +207,8 @@ const rateLimitMap = new Map();
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const RATE_LIMIT_MAX_ANON = 60;
 const RATE_LIMIT_MAX_AUTH = 180;
+const TTS_RATE_LIMIT_MAX_ANON = 360;
+const TTS_RATE_LIMIT_MAX_AUTH = 480;
 
 // Failed login brute-force protection: 10 attempts per 5 minutes per IP + identifier
 const failedLoginMap = new Map();
@@ -218,9 +220,17 @@ function getClientIp(req) {
   return (typeof forwarded === "string" ? forwarded.split(",")[0].trim() : req.socket?.remoteAddress) || "unknown";
 }
 
-function checkRateLimit(req, auth) {
-  const key = auth ? `${auth.actorType}:${auth.actorId}` : getClientIp(req);
-  const limit = auth ? RATE_LIMIT_MAX_AUTH : RATE_LIMIT_MAX_ANON;
+function checkRateLimit(req, auth, bucket = "default") {
+  const actorKey = auth ? `${auth.actorType}:${auth.actorId}` : getClientIp(req);
+  const isTts = bucket === "tts";
+  const key = isTts ? `tts:${actorKey}` : actorKey;
+  const limit = isTts
+    ? auth
+      ? TTS_RATE_LIMIT_MAX_AUTH
+      : TTS_RATE_LIMIT_MAX_ANON
+    : auth
+      ? RATE_LIMIT_MAX_AUTH
+      : RATE_LIMIT_MAX_ANON;
   const now = Date.now();
   const entry = rateLimitMap.get(key);
   if (!entry || now - entry.start > RATE_LIMIT_WINDOW_MS) {
@@ -670,7 +680,7 @@ const server = http.createServer(async (req, res) => {
       ? await getSessionContext(extractBearerOrCookieToken(req))
       : null;
 
-    if (req.method === "POST" && !checkRateLimit(req, auth)) {
+    if (req.method === "POST" && !checkRateLimit(req, auth, pathname === "/api/tts" ? "tts" : "default")) {
       return reply(429, { error: "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요." });
     }
 
@@ -3622,22 +3632,27 @@ const server = http.createServer(async (req, res) => {
           ? `v5_phoneme_short_a|${voice}|${speed.toFixed(2)}`
           : `v4|${voice}|${speed.toFixed(2)}|${text}`;
       const cacheKey = crypto.createHash("sha256").update(rawKey).digest("hex");
+      const minValidBytes = isPhonemeShortA ? 4000 : text.length <= 2 ? 7000 : 12000;
       if (!global.__badaTtsCache) global.__badaTtsCache = new Map();
       const cache = global.__badaTtsCache;
 
-      if (cache.has(cacheKey)) {
+      const memAudio = cache.get(cacheKey);
+      if (memAudio && memAudio.length >= minValidBytes) {
         res.writeHead(200, {
           ...SECURITY_HEADERS,
           ...getCorsHeaders(req),
           "Content-Type": "audio/mpeg",
           "Cache-Control": "public, max-age=86400"
         });
-        res.end(cache.get(cacheKey));
+        res.end(memAudio);
         return;
+      }
+      if (memAudio) {
+        cache.delete(cacheKey);
       }
 
       const dbAudio = await getCachedTtsAudio(cacheKey);
-      if (dbAudio) {
+      if (dbAudio && dbAudio.length >= minValidBytes) {
         if (cache.size >= 1200) cache.delete(cache.keys().next().value);
         cache.set(cacheKey, dbAudio);
         res.writeHead(200, {
@@ -3658,7 +3673,7 @@ const server = http.createServer(async (req, res) => {
             ? "Speak with a bright, sweet, youthful voice like a friendly young older-sister or teen storyteller. Pronounce this single English word clearly, crisply, and at a cheerful, confident volume so elementary phonics beginners can hear every sound distinctly. Always pronounce the word naturally as a spoken English word—never spell it out letter by letter unless the input is a single alphabet letter."
             : "Read aloud with a bright, sweet, youthful voice like a friendly young storyteller reading a picture book to kids. Use lively natural melody, gentle pauses at commas, warm enthusiasm, and crisp articulation.";
 
-      let ttsRes = await fetch("https://api.openai.com/v1/audio/speech", {
+      const ttsRes = await fetch("https://api.openai.com/v1/audio/speech", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -3673,8 +3688,10 @@ const server = http.createServer(async (req, res) => {
         })
       });
 
-      if (!ttsRes.ok) {
-        ttsRes = await fetch("https://api.openai.com/v1/audio/speech", {
+      let audioBuf = ttsRes.ok ? Buffer.from(await ttsRes.arrayBuffer()) : Buffer.alloc(0);
+
+      if (!ttsRes.ok || audioBuf.length < minValidBytes) {
+        const fallbackRes = await fetch("https://api.openai.com/v1/audio/speech", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -3687,21 +3704,28 @@ const server = http.createServer(async (req, res) => {
             speed
           })
         });
+        if (fallbackRes.ok) {
+          const fallbackBuf = Buffer.from(await fallbackRes.arrayBuffer());
+          if (fallbackBuf.length > audioBuf.length) {
+            audioBuf = fallbackBuf;
+          }
+        }
       }
 
-      if (!ttsRes.ok) {
+      if (audioBuf.length === 0) {
         res.writeHead(204, { ...SECURITY_HEADERS, ...getCorsHeaders(req) });
         res.end();
         return;
       }
 
-      const audioBuf = Buffer.from(await ttsRes.arrayBuffer());
-      if (cache.size >= 1200) {
-        const oldestKey = cache.keys().next().value;
-        cache.delete(oldestKey);
+      if (audioBuf.length >= Math.min(minValidBytes, 6000)) {
+        if (cache.size >= 1200) {
+          const oldestKey = cache.keys().next().value;
+          cache.delete(oldestKey);
+        }
+        cache.set(cacheKey, audioBuf);
+        saveCachedTtsAudio(cacheKey, audioBuf).catch(() => {});
       }
-      cache.set(cacheKey, audioBuf);
-      saveCachedTtsAudio(cacheKey, audioBuf).catch(() => {});
 
       res.writeHead(200, {
         ...SECURITY_HEADERS,

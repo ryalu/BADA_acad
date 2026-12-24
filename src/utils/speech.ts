@@ -254,7 +254,7 @@ async function playAudioFromServerTts(
         return false;
       }
       const blob = await res.blob();
-      if (!blob || blob.size === 0) return false;
+      if (!blob || blob.size < 3000) return false;
       url = URL.createObjectURL(blob);
       audioBlobCache.set(cacheKey, url);
     }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { BookOpen, Layers, Package, PenTool, RefreshCw, Search, Sparkles, Volume2 } from "lucide-react";
+import { BookOpen, Calendar, Layers, Package, PenTool, RefreshCw, Search, Sparkles, Volume2 } from "lucide-react";
 import type { Book, StudentUser } from "../../types";
 import { ALL_BADA_LEVELS } from "../../utils/bookHelpers";
 import { getBookLevelRank } from "./worksheetThemes";
@@ -13,6 +13,7 @@ import { TeacherAlphabetWorksheetStudio } from "./TeacherAlphabetWorksheetStudio
 import { TeacherPhonicsWorksheetStudio } from "./TeacherPhonicsWorksheetStudio";
 import { TeacherGrammarWorksheetStudio } from "./TeacherGrammarWorksheetStudio";
 import { TeacherBundleWorksheetStudio } from "./TeacherBundleWorksheetStudio";
+import { TeacherLifeBasicsKitStudio } from "./TeacherLifeBasicsKitStudio";
 
 export type WorksheetSectionId =
   | "bundle"
@@ -20,7 +21,8 @@ export type WorksheetSectionId =
   | "vocab"
   | "alphabet"
   | "phonics"
-  | "grammar";
+  | "grammar"
+  | "life_kit";
 
 interface TeacherWorksheetsTabProps {
   users: StudentUser[];
@@ -170,7 +172,7 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
         <div>
           <h2 className="text-2xl font-bold text-slate-900">오프라인 학습지 관리</h2>
           <p className="text-sm text-slate-600 mt-1">
-            원서 4주 활동책, 영단어, 알파벳, 파닉스 학습지를 PDF로 인쇄할 수 있습니다.
+            원서 4주 활동책, 영단어, 알파벳, 파닉스, 생활영어 12개월 달력 교구를 PDF로 인쇄할 수 있습니다.
           </p>
         </div>
 
@@ -289,9 +291,23 @@ export const TeacherWorksheetsTab: React.FC<TeacherWorksheetsTabProps> = ({
           <Sparkles className="w-3.5 h-3.5" />
           문법 학습지
         </button>
+        <button
+          type="button"
+          onClick={() => setActiveSection("life_kit")}
+          className={`px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer ${
+            activeSection === "life_kit"
+              ? "btn-slate-glass"
+              : "bg-[#f2ece1] hover:bg-[#e8dfd1] text-slate-700"
+          }`}
+        >
+          <Calendar className="w-3.5 h-3.5" />
+          생활영어 12개월 달력
+        </button>
       </div>
 
-      {activeSection === "bundle" ? (
+      {activeSection === "life_kit" ? (
+        <TeacherLifeBasicsKitStudio academyName={academyName} />
+      ) : activeSection === "bundle" ? (
         <TeacherBundleWorksheetStudio
           users={users}
           books={books}

@@ -283,14 +283,16 @@ async function saveCachedTtsAudio(cacheKey, audioBuf) {
     await pgPool.query(
       `INSERT INTO tts_audio_cache (cache_key, content_type, audio_bytes)
        VALUES ($1, 'audio/mpeg', $2)
-       ON CONFLICT (cache_key) DO NOTHING`,
+       ON CONFLICT (cache_key) DO UPDATE SET
+         content_type = EXCLUDED.content_type,
+         audio_bytes = EXCLUDED.audio_bytes`,
       [cacheKey, audioBuf]
     );
     return;
   }
   getSqliteDb()
     .prepare(
-      `INSERT OR IGNORE INTO tts_audio_cache (cache_key, content_type, audio_bytes, created_at)
+      `INSERT OR REPLACE INTO tts_audio_cache (cache_key, content_type, audio_bytes, created_at)
        VALUES (?, 'audio/mpeg', ?, ?)`
     )
     .run(cacheKey, audioBuf, new Date().toISOString());

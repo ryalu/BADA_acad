@@ -38,6 +38,7 @@ import { PublicReportPage } from "./components/PublicReportPage";
 import { SeasonalSongStudio } from "./components/song/SeasonalSongStudio";
 import { AlphabetStudio } from "./components/alphabet/AlphabetStudio";
 import { LifeBasicsStudio } from "./components/lifeBasics/LifeBasicsStudio";
+import { LifeBasicsKitAudioPage } from "./components/lifeBasics/LifeBasicsKitAudioPage";
 import { TreasureBookshelf } from "./components/TreasureBookshelf";
 import { TeacherDashboard, type TeacherTab } from "./components/TeacherDashboard";
 import { TeacherWorksheetsTab } from "./components/teacher/TeacherWorksheetsTab";
@@ -132,6 +133,12 @@ export default function App() {
   const bootstrapStartedRef = useRef(false);
 
   const isVocabGradingRoute = route === "/vocab-check" || route.startsWith("/vocab-check/");
+  const lifeKitMatch = route.match(/^\/life-kit(?:\/(\d{1,2}))?\/?$/);
+  const isLifeKitRoute = Boolean(lifeKitMatch);
+  const lifeKitMonth =
+    lifeKitMatch && lifeKitMatch[1]
+      ? Math.min(12, Math.max(1, Number(lifeKitMatch[1]) || 1))
+      : 1;
   const publicReportMatch = route.match(/^\/r\/([A-Za-z0-9_-]{8,48})\/?$/);
   const publicReportToken = publicReportMatch ? publicReportMatch[1] : null;
   const isPublicReportRoute = Boolean(publicReportToken);
@@ -237,11 +244,11 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!isVocabGradingRoute && !isPublicReportRoute && !bootstrapStartedRef.current) {
+    if (!isVocabGradingRoute && !isPublicReportRoute && !isLifeKitRoute && !bootstrapStartedRef.current) {
       bootstrapStartedRef.current = true;
       void loadBootstrap();
     }
-  }, [isVocabGradingRoute, isPublicReportRoute]);
+  }, [isVocabGradingRoute, isPublicReportRoute, isLifeKitRoute]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -253,7 +260,7 @@ export default function App() {
 
   // Enforce clean URL matching authenticated role (never expose stale /student, /teacher, or /admin routes)
   useEffect(() => {
-    if (loading || isVocabGradingRoute || isPublicReportRoute) return;
+    if (loading || isVocabGradingRoute || isPublicReportRoute || isLifeKitRoute) return;
     if (!authActorType) {
       if (route !== "/" && route !== "/login") {
         navigate("/", true);
@@ -281,7 +288,7 @@ export default function App() {
         navigate(family?.isOwnerSession ? "/family/profiles" : "/student", true);
       }
     }
-  }, [loading, isVocabGradingRoute, isPublicReportRoute, authActorType, loggedTeacher?.is_super_admin, family?.isOwnerSession, route]);
+  }, [loading, isVocabGradingRoute, isPublicReportRoute, isLifeKitRoute, authActorType, loggedTeacher?.is_super_admin, family?.isOwnerSession, route]);
 
   const handleLogout = async () => {
     try {
@@ -366,6 +373,19 @@ export default function App() {
       <>
         <OceanBackdrop />
         <VocabGradingPage />
+      </>
+    );
+  }
+
+  // 0-C. Public 12-Month Life Basics Wall Calendar QR Audio Page (/life-kit/:month)
+  if (isLifeKitRoute) {
+    return (
+      <>
+        <OceanBackdrop />
+        <LifeBasicsKitAudioPage
+          initialMonth={lifeKitMonth}
+          onNavigateMonth={(m) => navigate(`/life-kit/${m}`)}
+        />
       </>
     );
   }
